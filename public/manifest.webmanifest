@@ -1,0 +1,11 @@
+{
+  "name": "Hub",
+  "short_name": "Hub",
+  "description": "Hub pessoal de hábitos, rotinas e metas.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F7F7F6",
+  "theme_color": "#F7F7F6",
+  "lang": "pt-BR"
+}
