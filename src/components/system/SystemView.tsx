@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Copy, RotateCcw, Send } from 'lucide-react';
 import { useHub } from '@/core/HubProvider';
@@ -11,6 +11,7 @@ import {
   localNotificationDispatcher,
 } from '@/core/notifications';
 import { formatShortDate, formatTimePtBr } from '@/core/time';
+import type { PublicAiStatus } from '@/core/ai/config';
 import { PageHeader } from '@/components/shell/PageHeader';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -42,6 +43,23 @@ export function SystemView() {
   const [thresholdMsg, setThresholdMsg] = useState('');
   const [confirmReset, setConfirmReset] = useState(false);
   const [notifMsg, setNotifMsg] = useState('');
+  const [aiStatus, setAiStatus] = useState<PublicAiStatus | null>(null);
+  const [aiStatusError, setAiStatusError] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/system/status', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error('status'))))
+      .then((data: PublicAiStatus) => {
+        if (active && data?.ok) setAiStatus(data);
+      })
+      .catch(() => {
+        if (active) setAiStatusError(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const adapters = useMemo(() => localNotificationDispatcher.listAdapters(), []);
   const telegramText = useMemo(
@@ -347,6 +365,46 @@ export function SystemView() {
             ))}
           </div>
         )}
+
+        <SectionHeader title="Camada de IA (dormente)" />
+        <Card compact>
+          <div className={styles.sectionCard}>
+            <div className={styles.kvGrid}>
+              <div className={styles.kvBox}>
+                <span className={styles.kvLabel}>IA configurada</span>
+                <span className={styles.kvValue}>
+                  {aiStatusError
+                    ? 'Indisponível'
+                    : aiStatus
+                    ? `${aiStatus.aiConfigured ? 'Sim' : 'Não'} — ${aiStatus.aiEnabled ? 'Ativa' : 'Dormente'}`
+                    : 'Verificando...'}
+                </span>
+              </div>
+              <div className={styles.kvBox}>
+                <span className={styles.kvLabel}>Modelo padrão</span>
+                <span className={styles.kvValue}>
+                  {aiStatus ? aiStatus.defaultModel : '—'}
+                </span>
+              </div>
+              <div className={styles.kvBox}>
+                <span className={styles.kvLabel}>Modelo lite</span>
+                <span className={styles.kvValue}>
+                  {aiStatus ? aiStatus.liteModel : '—'}
+                </span>
+              </div>
+              <div className={styles.kvBox}>
+                <span className={styles.kvLabel}>Flag no servidor</span>
+                <span className={styles.kvValue}>
+                  {aiStatus ? (aiStatus.aiEnabled ? 'true' : 'false') : '—'}
+                </span>
+              </div>
+            </div>
+            <p className={styles.channelDesc}>
+              Status somente leitura de <code>/api/system/status</code>. Nenhuma feature ou chamada
+              de IA está ativa na interface.
+            </p>
+          </div>
+        </Card>
       </div>
     </>
   );

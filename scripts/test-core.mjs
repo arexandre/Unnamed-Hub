@@ -10,7 +10,7 @@ const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-core-test-'));
 
 try {
   execSync(
-    `npx tsc src/core/types.ts src/core/time.ts src/core/streak.ts --outDir "${outDir}" --module commonjs --target ES2022 --moduleResolution node --esModuleInterop --strict --skipLibCheck`,
+    `npx tsc src/core/types.ts src/core/time.ts src/core/streak.ts src/core/ai/config.ts --outDir "${outDir}" --module commonjs --target ES2022 --moduleResolution node --esModuleInterop --strict --skipLibCheck`,
     { stdio: 'inherit' }
   );
 
@@ -22,6 +22,13 @@ try {
     DEFAULT_DAILY_FLOOR,
     DEFAULT_DAILY_FULL_GOAL,
   } = require(path.join(outDir, 'streak.js'));
+  const {
+    resolveAiConfigFromEnv,
+    assertAiCallable,
+    toPublicAiStatus,
+    DEFAULT_GEMINI_MODEL,
+    DEFAULT_GEMINI_MODEL_LITE,
+  } = require(path.join(outDir, 'ai', 'config.js'));
 
   const makeSettings = (overrides = {}) => ({
     dailyFloor: DEFAULT_DAILY_FLOOR,
@@ -128,7 +135,40 @@ try {
   assert.equal(after15.currentStreak, 15);
   assert.equal(after15.shields, 2);
 
-  console.log('CORE_TESTS_PASSED (4 suites)');
+  // 5) Dormant Gemini client configuration & safety lock
+  const emptyCfg = resolveAiConfigFromEnv({});
+  assert.equal(emptyCfg.defaultModel, DEFAULT_GEMINI_MODEL);
+  assert.equal(emptyCfg.liteModel, DEFAULT_GEMINI_MODEL_LITE);
+  assert.equal(emptyCfg.aiConfigured, false);
+  assert.equal(emptyCfg.aiEnabled, false);
+  assert.throws(() => assertAiCallable(emptyCfg), { code: 'AI_DISABLED' });
+
+  const disabledWithKey = resolveAiConfigFromEnv({
+    GEMINI_API_KEY: 'dummy-test-key-value',
+    AI_FEATURES_ENABLED: 'false',
+  });
+  assert.equal(disabledWithKey.aiConfigured, true);
+  assert.equal(disabledWithKey.aiEnabled, false);
+  assert.throws(() => assertAiCallable(disabledWithKey), { code: 'AI_DISABLED' });
+
+  const enabledWithoutKey = resolveAiConfigFromEnv({
+    AI_FEATURES_ENABLED: 'true',
+  });
+  assert.equal(enabledWithoutKey.aiConfigured, false);
+  assert.equal(enabledWithoutKey.aiEnabled, true);
+  assert.throws(() => assertAiCallable(enabledWithoutKey), { code: 'AI_NOT_CONFIGURED' });
+
+  const publicStatus = toPublicAiStatus(disabledWithKey);
+  assert.deepEqual(Object.keys(publicStatus).sort(), [
+    'aiConfigured',
+    'aiEnabled',
+    'defaultModel',
+    'liteModel',
+    'ok',
+  ]);
+  assert.equal(JSON.stringify(publicStatus).includes('dummy-test-key-value'), false);
+
+  console.log('CORE_TESTS_PASSED (5 suites)');
 } finally {
   fs.rmSync(outDir, { recursive: true, force: true });
 }

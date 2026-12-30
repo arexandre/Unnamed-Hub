@@ -1,9 +1,16 @@
 node_modules
 .next
 out
+.open-next/
+.wrangler/
+cloudflare-env.d.ts
 .DS_Store
 *.log
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
 .env
 .env.local
+.env.*.local
 next-env.d.ts
 *.tsbuildinfo
