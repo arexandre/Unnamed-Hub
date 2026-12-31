@@ -1,0 +1,79 @@
+import { NextResponse, type NextRequest } from 'next/server';
+import {
+  parseCookieHeader,
+  SESSION_COOKIE_NAME,
+  verifySessionToken,
+} from '@/core/auth/session';
+
+const ROBOTS_HEADER = 'noindex, nofollow, noarchive, nosnippet';
+
+function withRobotsHeader(response: NextResponse): NextResponse {
+  response.headers.set('X-Robots-Tag', ROBOTS_HEADER);
+  return response;
+}
+
+function isPublicPath(pathname: string): boolean {
+  if (
+    pathname === '/login' ||
+    pathname === '/api/auth/login' ||
+    pathname === '/api/auth/logout' ||
+    pathname === '/robots.txt' ||
+    pathname === '/manifest.webmanifest' ||
+    pathname === '/favicon.ico'
+  ) {
+    return true;
+  }
+  return pathname.startsWith('/_next/') || pathname.startsWith('/icons/');
+}
+
+function isResidentAllowedPath(pathname: string): boolean {
+  if (pathname === '/inara/morador') return true;
+  if (pathname === '/api/auth/me' || pathname === '/api/auth/logout') return true;
+  if (pathname === '/api/events' || pathname.startsWith('/api/events/')) return true;
+  if (pathname.startsWith('/api/household/')) return true;
+  return false;
+}
+
+export async function middleware(request: NextRequest) {
+  const { pathname } = request.nextUrl;
+
+  if (isPublicPath(pathname)) {
+    return withRobotsHeader(NextResponse.next());
+  }
+
+  const sessionSecret = process.env.AUTH_SESSION_SECRET;
+  const token = parseCookieHeader(request.headers.get('cookie'), SESSION_COOKIE_NAME);
+  const claims = await verifySessionToken(token, sessionSecret);
+
+  if (!claims) {
+    if (pathname.startsWith('/api/')) {
+      return withRobotsHeader(
+        NextResponse.json({ ok: false, error: 'Autenticação necessária.' }, { status: 401 })
+      );
+    }
+    const loginUrl = request.nextUrl.clone();
+    loginUrl.pathname = '/login';
+    if (pathname !== '/') {
+      loginUrl.searchParams.set('next', pathname);
+    }
+    return withRobotsHeader(NextResponse.redirect(loginUrl));
+  }
+
+  if (claims.role === 'restricted_resident' && !isResidentAllowedPath(pathname)) {
+    if (pathname.startsWith('/api/')) {
+      return withRobotsHeader(
+        NextResponse.json({ ok: false, error: 'Acesso restrito ao morador.' }, { status: 403 })
+      );
+    }
+    const moradorUrl = request.nextUrl.clone();
+    moradorUrl.pathname = '/inara/morador';
+    moradorUrl.search = '';
+    return withRobotsHeader(NextResponse.redirect(moradorUrl));
+  }
+
+  return withRobotsHeader(NextResponse.next());
+}
+
+export const config = {
+  matcher: ['/((?!_next/static|_next/image|favicon.ico).*)'],
+};

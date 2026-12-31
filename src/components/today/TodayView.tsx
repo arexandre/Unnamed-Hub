@@ -1,263 +1,351 @@
 'use client';
 
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { CalendarDays, Shield } from 'lucide-react';
+import { Check, Shield } from 'lucide-react';
 import { useHub } from '@/core/HubProvider';
-import { getEnabledModules } from '@/core/moduleRegistry';
-import {
-  formatLogicalDatePtBr,
-  formatShortDate,
-  formatWeekdayInitial,
-} from '@/core/time';
+import { useSession } from '@/core/SessionProvider';
+import { getEnabledModules, MODULE_MAP } from '@/core/moduleRegistry';
+import { formatLogicalDatePtBr, formatShortDate, getCurrentTurn } from '@/core/time';
+import { formatSaoPauloHhmm, getActiveTimeWindow } from '@/core/timeWindows';
 import type { ModuleId } from '@/core/types';
+import { ModuleIcon } from '@/components/shell/moduleIcons';
 import { PageHeader } from '@/components/shell/PageHeader';
-import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ProgressBar } from '@/components/ui/ProgressBar';
 import { SectionHeader } from '@/components/ui/SectionHeader';
-import { Button } from '@/components/ui/Button';
-import { AcademiaTodayCard } from '@/modules/academia/AcademiaTodayCard';
-import { AvencaTodayCard } from '@/modules/avenca/AvencaTodayCard';
-import { CompaneroTodayCard } from '@/modules/companero/CompaneroTodayCard';
-import { FinancasTodayCard } from '@/modules/financas/FinancasTodayCard';
-import { computeGoalProgress } from '@/modules/goals/logic';
-import { InaraTodayCard } from '@/modules/inara/InaraTodayCard';
-import { LayersTodayCard } from '@/modules/layers/LayersTodayCard';
-import { LeituraTodayCard } from '@/modules/leitura/LeituraTodayCard';
 import styles from './TodayView.module.scss';
 
-function renderModuleCard(moduleId: ModuleId) {
-  switch (moduleId) {
-    case 'academia':
-      return <AcademiaTodayCard key={moduleId} />;
-    case 'leitura':
-      return <LeituraTodayCard key={moduleId} />;
-    case 'avenca':
-      return <AvencaTodayCard key={moduleId} />;
-    case 'companero':
-      return <CompaneroTodayCard key={moduleId} />;
-    case 'inara':
-      return <InaraTodayCard key={moduleId} />;
-    case 'layers':
-      return <LayersTodayCard key={moduleId} />;
-    case 'financas':
-      return <FinancasTodayCard key={moduleId} />;
-  }
-}
-
 export function TodayView() {
-  const { state, hydrated, logicalToday, realClock, streak } = useHub();
+  const {
+    state,
+    hydrated,
+    logicalToday,
+    realClock,
+    streak,
+    addWorkout,
+    addMeal,
+    logReading,
+    completeAvencaTurn,
+    toggleInaraTask,
+    simulateLayersLesson,
+  } = useHub();
+  const { timeWindows, sendCheckin, completedModuleTodayMap } = useSession();
+
+  const [collapsed, setCollapsed] = useState(false);
+  const [selectedWindowId, setSelectedWindowId] = useState<string>('auto');
+
+  useEffect(() => {
+    const onScroll = () => {
+      setCollapsed(window.scrollY > 40);
+    };
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  const activeWindows = useMemo(
+    () =>
+      timeWindows
+        .filter((w) => w.isActive)
+        .sort((a, b) => a.sortOrder - b.sortOrder),
+    [timeWindows]
+  );
+
+  const detectedWindow = useMemo(
+    () => getActiveTimeWindow(activeWindows, formatSaoPauloHhmm(new Date())),
+    [activeWindows]
+  );
+
+  const currentWindow =
+    selectedWindowId === 'all'
+      ? null
+      : selectedWindowId === 'auto'
+      ? detectedWindow
+      : activeWindows.find((w) => w.id === selectedWindowId) ?? detectedWindow;
 
   const enabledModules = useMemo(
     () => getEnabledModules(state.settings.enabledModules),
     [state.settings.enabledModules]
   );
 
-  const frequencyGoals = useMemo(
-    () =>
-      state.goals
-        .filter((g) => g.kind === 'frequency')
-        .slice(0, 3)
-        .map((g) => computeGoalProgress(g, state.events, logicalToday)),
-    [state.goals, state.events, logicalToday]
-  );
+  const visibleModules = useMemo(() => {
+    if (selectedWindowId === 'all' || !currentWindow) return enabledModules;
+    const set = new Set<string>(currentWindow.moduleIds);
+    const filtered = enabledModules.filter((m) => set.has(m.id));
+    return filtered.length > 0 ? filtered : enabledModules;
+  }, [enabledModules, currentWindow, selectedWindowId]);
 
-  const statusMeta = useMemo(() => {
-    switch (streak.todayStatus) {
-      case 'completed':
-        return { label: 'Dia completo', cls: styles.statusOk };
-      case 'qualified':
-        return { label: 'Piso atingido', cls: styles.statusOk };
-      case 'shielded':
-        return { label: 'Escudo usado', cls: styles.statusShield };
-      case 'missed':
-        return { label: 'Abaixo do piso', cls: styles.statusAlert };
-      default:
-        return { label: 'Em andamento', cls: '' };
-    }
-  }, [streak.todayStatus]);
-
-  const pointsRemaining = Math.max(0, streak.dailyFloor - streak.todayPoints);
   const dateSubtitle = hydrated
     ? formatLogicalDatePtBr(logicalToday)
     : 'Carregando dia lógico...';
 
+  async function handleQuickRowAction(moduleId: ModuleId) {
+    const turn = getCurrentTurn();
+    const weight = state.settings.moduleWeights[moduleId] ?? 0;
+
+    switch (moduleId) {
+      case 'academia':
+        addWorkout({
+          type: 'Superiores',
+          turn: turn === 'manha' ? 'Manhã' : 'Noite',
+          note: '',
+        });
+        await sendCheckin({
+          moduleId,
+          label: 'Treino registrado',
+          points: weight,
+          logicalDate: logicalToday,
+        });
+        break;
+      case 'leitura':
+        logReading({ unit: 'pages', amount: 15, note: '' });
+        await sendCheckin({
+          moduleId,
+          label: 'Leitura (+15 págs)',
+          points: weight,
+          logicalDate: logicalToday,
+        });
+        break;
+      case 'avenca':
+        completeAvencaTurn(turn);
+        await sendCheckin({
+          moduleId,
+          label: `Avenca (${turn === 'manha' ? 'Manhã' : 'Noite'})`,
+          points: weight,
+          logicalDate: logicalToday,
+        });
+        break;
+      case 'companero':
+        addMeal({
+          mealLabel: turn === 'manha' ? 'Café da manhã' : 'Jantar',
+          satiety: 2,
+          note: '',
+        });
+        await sendCheckin({
+          moduleId,
+          label: 'Refeição (Bem)',
+          points: weight,
+          logicalDate: logicalToday,
+        });
+        break;
+      case 'inara': {
+        const pending = state.inaraTasks.find((t) => !t.completed);
+        if (pending) {
+          toggleInaraTask(pending.id);
+          await sendCheckin({
+            moduleId,
+            label: pending.title,
+            points: weight,
+            scope: 'household',
+            logicalDate: logicalToday,
+            payload: { taskId: pending.id, label: pending.title },
+          });
+        }
+        break;
+      }
+      case 'layers':
+        simulateLayersLesson('Aula concluída (simulada)', 30);
+        await sendCheckin({
+          moduleId,
+          label: 'Aula Layers (simulada)',
+          points: weight,
+          logicalDate: logicalToday,
+        });
+        break;
+      case 'financas':
+        break;
+    }
+  }
+
+  function getRowSummary(moduleId: ModuleId): string {
+    switch (moduleId) {
+      case 'academia': {
+        const wk = state.workouts.find((w) => w.logicalDate === logicalToday);
+        return wk ? `${wk.type} · ${wk.turn}` : 'Sem check-in hoje';
+      }
+      case 'leitura': {
+        const book = state.books.find((b) => b.status === 'reading');
+        return book
+          ? book.totalPages
+            ? `${book.title} · ${book.currentPage}/${book.totalPages}`
+            : book.title
+          : 'Sem livro ativo';
+      }
+      case 'avenca': {
+        const turn = getCurrentTurn();
+        const steps = state.avencaSteps.filter((s) => s.turn === turn);
+        const checked = state.avencaDays[logicalToday]?.checkedStepIds ?? [];
+        const done = steps.filter((s) => checked.includes(s.id)).length;
+        return `${turn === 'manha' ? 'Manhã' : 'Noite'}: ${done}/${steps.length} passos`;
+      }
+      case 'companero': {
+        const count = state.meals.filter((m) => m.logicalDate === logicalToday).length;
+        return count > 0 ? `${count} refeição(ões) hoje` : 'Sem refeição hoje';
+      }
+      case 'inara': {
+        const pending = state.inaraTasks.filter((t) => !t.completed).length;
+        return pending > 0 ? `${pending} tarefa(s) pendente(s)` : 'Tudo em dia';
+      }
+      case 'layers': {
+        const count = state.layersLogs.filter((l) => l.logicalDate === logicalToday).length;
+        return count > 0 ? `${count} aula(s) hoje (ponte)` : 'Ponte externa simulada';
+      }
+      case 'financas':
+        return 'Preview · Fase 3';
+    }
+  }
+
   return (
     <>
-      <PageHeader
-        title="Hub"
-        subtitle={dateSubtitle}
-        right={
-          state.settings.simulatedDayOffset !== 0 ? (
-            <Link href="/sistema" className={styles.simLinkChip}>
-              Simulação +{state.settings.simulatedDayOffset}d
+      <PageHeader title="Hub" subtitle={dateSubtitle} />
+
+      <div className={`${styles.streakSticky} ${collapsed ? styles.streakCollapsed : ''}`}>
+        <div className={styles.streakLine}>
+          <div className={styles.streakSummary}>
+            <span>
+              {streak.todayPoints}/{streak.dailyFullGoal} pts
+            </span>
+            <span className={styles.sep}>•</span>
+            <span>{streak.currentStreak} dias</span>
+            <span className={styles.sep}>•</span>
+            <span className={styles.shieldInline}>
+              <Shield size={13} strokeWidth={1.75} aria-hidden="true" />
+              {streak.shields} {streak.shields === 1 ? 'escudo' : 'escudos'}
+            </span>
+          </div>
+          {!collapsed ? (
+            <Link href="/progresso" className={styles.streakDetail}>
+              Ver 7 dias
             </Link>
-          ) : undefined
-        }
-      />
+          ) : null}
+        </div>
+        <div className={styles.streakBarWrap}>
+          <ProgressBar
+            value={streak.todayPoints}
+            max={streak.dailyFullGoal}
+            markerValue={streak.dailyFloor}
+            thin
+            label="Progresso da ofensiva de hoje"
+          />
+        </div>
+      </div>
 
       <div className={styles.page}>
         {hydrated && realClock.isLateNightWindow && state.settings.simulatedDayOffset === 0 ? (
           <p className={styles.notice}>
-            Agora são {realClock.timeLabel} (America/Sao_Paulo). Antes das 04:00, os check-ins
-            ainda contam para o dia lógico {formatShortDate(logicalToday)}.
+            {realClock.timeLabel} (SP) — antes das 04:00, check-ins contam para{' '}
+            {formatShortDate(logicalToday)}.
           </p>
         ) : null}
 
-        {streak.lastShieldUsedDate && streak.lastShieldUsedDate === logicalToday ? (
-          <p className={`${styles.notice} ${styles.noticeShield}`}>
-            Dia fechado abaixo do piso. 1 escudo automático preservou seu streak.
-          </p>
-        ) : null}
-
-        <Card>
-          <div className={styles.batteryCard}>
-            <div className={styles.batteryTop}>
-              <span className={styles.batteryLabel}>Bateria do Dia</span>
-              <span className={`${styles.batteryStatus} ${statusMeta.cls}`}>
-                {statusMeta.label}
-              </span>
-            </div>
-
-            <div className={styles.scoreRow}>
-              <p className={styles.scoreMain}>
-                {streak.todayPoints}{' '}
-                <span className={styles.scoreDenom}>/ {streak.dailyFullGoal} pts</span>
-              </p>
-              <span className={styles.scoreMeta}>
-                {streak.todayPoints >= streak.dailyFullGoal
-                  ? 'Meta cheia alcançada'
-                  : streak.todayPoints >= streak.dailyFloor
-                  ? `Faltam ${streak.dailyFullGoal - streak.todayPoints} pts p/ completo`
-                  : `Faltam ${pointsRemaining} pt(s) p/ piso (${streak.dailyFloor})`}
-              </span>
-            </div>
-
-            <ProgressBar
-              value={streak.todayPoints}
-              max={streak.dailyFullGoal}
-              markerValue={streak.dailyFloor}
-              label="Pontos da bateria do dia"
-            />
-            <div className={styles.floorLegend}>
-              <span>0</span>
-              <span>Piso: {streak.dailyFloor} pts</span>
-              <span>Completo: {streak.dailyFullGoal} pts</span>
-            </div>
-
-            <div className={styles.metricsRow}>
-              <div className={styles.metricBox}>
-                <span className={styles.metricTitle}>
-                  <CalendarDays size={13} strokeWidth={1.75} aria-hidden="true" />
-                  Streak atual
+        <div className={styles.windowStrip} role="tablist" aria-label="Janela de horário">
+          {activeWindows.map((win) => {
+            const active = selectedWindowId !== 'all' && currentWindow?.id === win.id;
+            return (
+              <button
+                key={win.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                className={`${styles.windowChip} ${active ? styles.windowChipActive : ''}`}
+                onClick={() => setSelectedWindowId(win.id)}
+              >
+                <span>{win.name}</span>
+                <span className={styles.windowChipTime}>
+                  {win.startHhmm}–{win.endHhmm}
                 </span>
-                <span className={styles.metricValue}>{streak.currentStreak} dias</span>
-                <span className={styles.metricSub}>Recorde: {streak.longestStreak}</span>
-              </div>
-
-              <div className={styles.metricBox}>
-                <span className={styles.metricTitle}>
-                  <Shield size={13} strokeWidth={1.75} aria-hidden="true" />
-                  Escudos
-                </span>
-                <span className={styles.metricValue}>
-                  {streak.shields} / {streak.maxShields}
-                </span>
-                <span className={styles.metricSub}>
-                  {streak.shields >= streak.maxShields
-                    ? 'Reserva cheia'
-                    : `${streak.daysTowardNextShield}/${streak.shieldEveryDays} dias p/ +1`}
-                </span>
-              </div>
-            </div>
-
-            <div className={styles.daysStrip} aria-label="Histórico dos últimos 7 dias">
-              {streak.recentDays.map((day) => {
-                const isToday = day.logicalDate === logicalToday;
-                const dotClass =
-                  day.status === 'completed'
-                    ? styles.dotCompleted
-                    : day.status === 'qualified'
-                    ? styles.dotQualified
-                    : day.status === 'shielded'
-                    ? styles.dotShielded
-                    : day.status === 'missed'
-                    ? styles.dotMissed
-                    : '';
-
-                return (
-                  <div key={day.logicalDate} className={styles.dayCell}>
-                    <span
-                      className={`${styles.dayDot} ${dotClass} ${isToday ? styles.dotToday : ''}`}
-                      title={`${day.logicalDate}: ${day.points} pts (${day.status})`}
-                    >
-                      {day.status === 'shielded' ? 'E' : day.points}
-                    </span>
-                    <span className={styles.dayLabel}>
-                      {isToday ? 'Hoje' : formatWeekdayInitial(day.logicalDate)}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </Card>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={selectedWindowId === 'all'}
+            className={`${styles.windowChip} ${selectedWindowId === 'all' ? styles.windowChipActive : ''}`}
+            onClick={() => setSelectedWindowId('all')}
+          >
+            Todas
+          </button>
+        </div>
 
         <SectionHeader
-          title="Check-in rápido"
-          action={`${enabledModules.length} ativo(s)`}
-        />
-
-        {enabledModules.length === 0 ? (
-          <EmptyState
-            title="Nenhum módulo visível"
-            description="Todos os módulos estão desativados nas configurações locais."
-            action={
-              <Link href="/sistema">
-                <Button variant="primary">Gerenciar módulos</Button>
-              </Link>
-            }
-          />
-        ) : (
-          <div className={styles.cardsList}>
-            {enabledModules.map((mod) => renderModuleCard(mod.id))}
-          </div>
-        )}
-
-        <SectionHeader
-          title="Metas vinculadas"
+          title={
+            selectedWindowId === 'all' || !currentWindow
+              ? 'Todos os módulos'
+              : `Janela · ${currentWindow.name}`
+          }
           action={
-            <Link href="/metas" className={styles.inlineLink}>
-              Ver todas
+            <Link href="/ajustes/janelas" className={styles.inlineLink}>
+              Editar janelas
             </Link>
           }
         />
 
-        <Card compact>
-          {frequencyGoals.length === 0 ? (
-            <p className={styles.scoreMeta}>Nenhuma meta de frequência cadastrada.</p>
-          ) : (
-            <div className={styles.goalsSummaryList}>
-              {frequencyGoals.map((item) => (
-                <div key={item.goal.id} className={styles.goalItem}>
-                  <div className={styles.goalItemTop}>
-                    <span className={styles.goalItemTitle}>{item.goal.title}</span>
-                    <span className={styles.goalItemNumbers}>
-                      {item.current}/{item.target} {item.goal.unit}
+        {visibleModules.length === 0 ? (
+          <EmptyState
+            title="Nenhum módulo nesta janela"
+            description="Ajuste os módulos em Ajustes > Janelas de Horário ou toque em Todas."
+          />
+        ) : (
+          <div className={styles.rowsCard}>
+            {visibleModules.map((mod) => {
+              const def = MODULE_MAP[mod.id];
+              const weight = state.settings.moduleWeights[mod.id] ?? 0;
+              const pts = streak.todayByModule[mod.id] ?? 0;
+              const completedByScore = mod.countsForStreak && weight > 0 && pts >= weight;
+              const completedByAction = Boolean(completedModuleTodayMap[mod.id]);
+              const isDone = completedByScore || completedByAction;
+
+              return (
+                <div key={mod.id} className={`${styles.row} ${isDone ? styles.rowDone : ''}`}>
+                  <Link href={def.route} className={styles.rowLink}>
+                    <span className={styles.iconBox}>
+                      <ModuleIcon id={mod.id} />
                     </span>
-                  </div>
-                  <ProgressBar
-                    value={item.current}
-                    max={item.target}
-                    thin
-                    label={item.goal.title}
-                  />
+                    <span className={styles.rowCopy}>
+                      <span className={styles.rowTitle}>{def.shortName}</span>
+                      <span className={styles.rowMeta}>{getRowSummary(mod.id)}</span>
+                    </span>
+                  </Link>
+
+                  {mod.id === 'financas' ? (
+                    <Link href={def.route} className={styles.actionBtn}>
+                      Abrir
+                    </Link>
+                  ) : isDone ? (
+                    <button
+                      type="button"
+                      className={`${styles.actionBtn} ${styles.actionBtnDone}`}
+                      disabled
+                      aria-label={`${def.shortName} registrado hoje`}
+                    >
+                      <Check size={14} strokeWidth={2.25} aria-hidden="true" />
+                      <span>Feito</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className={styles.actionBtn}
+                      onClick={() => void handleQuickRowAction(mod.id)}
+                    >
+                      {weight > 0 ? `+${weight} pt` : 'Marcar'}
+                    </button>
+                  )}
                 </div>
-              ))}
-            </div>
-          )}
-        </Card>
+              );
+            })}
+          </div>
+        )}
+
+        <div className={styles.footerLinks}>
+          <Link href="/apps" className={styles.inlineLink}>
+            Abrir diretório Apps
+          </Link>
+          <Link href="/metas" className={styles.inlineLink}>
+            Ver metas
+          </Link>
+        </div>
       </div>
     </>
   );

@@ -2,11 +2,22 @@ import type { Metadata, Viewport } from 'next';
 import '@/styles/tokens.scss';
 import '@/styles/globals.scss';
 import { HubProvider } from '@/core/HubProvider';
+import { SessionProvider } from '@/core/SessionProvider';
 
 export const metadata: Metadata = {
   title: 'Hub',
-  description: 'Hub pessoal de hábitos, rotinas e metas.',
+  description: 'Hub pessoal privado.',
   manifest: '/manifest.webmanifest',
+  robots: {
+    index: false,
+    follow: false,
+    nocache: true,
+    googleBot: {
+      index: false,
+      follow: false,
+      noimageindex: true,
+    },
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: 'default',
@@ -32,7 +43,9 @@ export default function RootLayout({
   return (
     <html lang="pt-BR">
       <body>
-        <HubProvider>{children}</HubProvider>
+        <SessionProvider>
+          <HubProvider>{children}</HubProvider>
+        </SessionProvider>
       </body>
     </html>
   );

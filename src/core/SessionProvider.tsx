@@ -1,0 +1,292 @@
+'use client';
+
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import type { AuthUser } from './auth/types';
+import {
+  flushCheckinQueue,
+  sendOrQueueCheckin,
+  subscribeQueueCount,
+} from './offline/checkinQueue';
+import { DEFAULT_MODULE_ORDER } from './settings/catalog';
+import type { ResolvedSettingMeta } from './settings/cascade';
+import { DEFAULT_TIME_WINDOW_TEMPLATES, type TimeWindow } from './timeWindows';
+import type { LogicalDate, ModuleId } from './types';
+
+export interface UndoToastState {
+  clientEventId: string;
+  label: string;
+  moduleId: ModuleId;
+  queued: boolean;
+}
+
+interface SessionContextValue {
+  authUser: AuthUser | null;
+  authLoaded: boolean;
+  pendingAiCount: number;
+  settingsValues: Record<string, unknown>;
+  settingsMeta: Record<string, ResolvedSettingMeta>;
+  timeWindows: TimeWindow[];
+  pendingOfflineCount: number;
+  undoToast: UndoToastState | null;
+  completedModuleTodayMap: Record<string, string>; // moduleId -> latest clientEventId today
+
+  refreshServerState: () => Promise<void>;
+  saveUserSetting: (key: string, value: unknown) => Promise<{ ok: boolean; error?: string }>;
+  setTimeWindowsLocal: (windows: TimeWindow[]) => void;
+  setPendingAiCount: (count: number) => void;
+  flushOfflineNow: () => Promise<void>;
+  sendCheckin: (input: {
+    moduleId: ModuleId;
+    label: string;
+    points: number;
+    logicalDate: LogicalDate;
+    actionType?: string;
+    scope?: 'user' | 'household' | 'global';
+    payload?: Record<string, unknown>;
+  }) => Promise<{ clientEventId: string; synced: boolean; queued: boolean }>;
+  undoCheckin: (clientEventId?: string) => Promise<boolean>;
+  dismissUndoToast: () => void;
+  markModuleCheckedLocally: (moduleId: ModuleId, clientEventId: string) => void;
+  logout: () => Promise<void>;
+}
+
+const FALLBACK_WINDOWS: TimeWindow[] = DEFAULT_TIME_WINDOW_TEMPLATES.map((t, idx) => ({
+  id: `tw_local_${idx}`,
+  userId: 'local',
+  name: t.name,
+  startHhmm: t.startHhmm,
+  endHhmm: t.endHhmm,
+  moduleIds: t.moduleIds,
+  sortOrder: t.sortOrder,
+  isActive: true,
+}));
+
+const SessionContext = createContext<SessionContextValue | null>(null);
+
+export function SessionProvider({ children }: { children: React.ReactNode }) {
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [authLoaded, setAuthLoaded] = useState(false);
+  const [pendingAiCount, setPendingAiCount] = useState(0);
+  const [settingsValues, setSettingsValues] = useState<Record<string, unknown>>({
+    'modules.order': DEFAULT_MODULE_ORDER,
+    'modules.highlight_current_window': true,
+    'gamification.xp_levels_enabled': true,
+    'gamification.achievements_enabled': true,
+    'gamification.ai_missions_enabled': false,
+    'gamification.household_scoreboard_enabled': true,
+    'streak.daily_floor': 4,
+    'streak.daily_full_goal': 7,
+  });
+  const [settingsMeta, setSettingsMeta] = useState<Record<string, ResolvedSettingMeta>>({});
+  const [timeWindows, setTimeWindows] = useState<TimeWindow[]>(FALLBACK_WINDOWS);
+  const [pendingOfflineCount, setPendingOfflineCount] = useState(0);
+  const [undoToast, setUndoToast] = useState<UndoToastState | null>(null);
+  const [completedModuleTodayMap, setCompletedModuleTodayMap] = useState<Record<string, string>>({});
+
+  const refreshServerState = useCallback(async () => {
+    if (typeof window !== 'undefined' && window.location.pathname === '/login') {
+      setAuthLoaded(true);
+      return;
+    }
+    try {
+      const res = await fetch('/api/auth/me', { cache: 'no-store' });
+      if (!res.ok) {
+        setAuthLoaded(true);
+        return;
+      }
+      const data = (await res.json()) as {
+        ok: boolean;
+        user?: AuthUser;
+        pendingAiCount?: number;
+        settings?: {
+          values?: Record<string, unknown>;
+          meta?: Record<string, ResolvedSettingMeta>;
+        };
+        timeWindows?: TimeWindow[];
+      };
+      if (data.ok && data.user) {
+        setAuthUser(data.user);
+        setPendingAiCount(data.pendingAiCount ?? 0);
+        if (data.settings?.values) {
+          setSettingsValues((prev) => ({ ...prev, ...data.settings!.values }));
+        }
+        if (data.settings?.meta) {
+          setSettingsMeta(data.settings.meta);
+        }
+        if (Array.isArray(data.timeWindows) && data.timeWindows.length > 0) {
+          setTimeWindows(data.timeWindows);
+        }
+      }
+    } catch {
+      // Offline mode: keep existing state.
+    } finally {
+      setAuthLoaded(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshServerState();
+  }, [refreshServerState]);
+
+  useEffect(() => {
+    const unsubscribe = subscribeQueueCount((count) => setPendingOfflineCount(count));
+    const handleOnline = () => {
+      void flushCheckinQueue();
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void flushCheckinQueue();
+      }
+    };
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('focus', handleOnline);
+    document.addEventListener('visibilitychange', handleVisibility);
+    void flushCheckinQueue();
+
+    return () => {
+      unsubscribe();
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('focus', handleOnline);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, []);
+
+  const flushOfflineNow = useCallback(async () => {
+    await flushCheckinQueue();
+  }, []);
+
+  const saveUserSetting = useCallback(async (key: string, value: unknown) => {
+    try {
+      const res = await fetch('/api/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key, value }),
+      });
+      const data = (await res.json()) as {
+        ok: boolean;
+        error?: string;
+        values?: Record<string, unknown>;
+        meta?: Record<string, ResolvedSettingMeta>;
+      };
+      if (!res.ok || !data.ok) {
+        return { ok: false, error: data.error ?? 'Erro ao salvar configuração.' };
+      }
+      if (data.values) setSettingsValues(data.values);
+      if (data.meta) setSettingsMeta(data.meta);
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Sem conexão com o servidor.' };
+    }
+  }, []);
+
+  const sendCheckin = useCallback(
+    async (input: {
+      moduleId: ModuleId;
+      label: string;
+      points: number;
+      logicalDate: LogicalDate;
+      actionType?: string;
+      scope?: 'user' | 'household' | 'global';
+      payload?: Record<string, unknown>;
+    }) => {
+      const result = await sendOrQueueCheckin({
+        moduleId: input.moduleId,
+        actionType: input.actionType ?? 'quick_checkin',
+        scope: input.scope ?? (input.moduleId === 'inara' ? 'household' : 'user'),
+        points: input.points,
+        label: input.label,
+        payload: input.payload ?? { label: input.label },
+        logicalDate: input.logicalDate,
+      });
+
+      setCompletedModuleTodayMap((prev) => ({
+        ...prev,
+        [input.moduleId]: result.clientEventId,
+      }));
+      setUndoToast({
+        clientEventId: result.clientEventId,
+        label: input.label,
+        moduleId: input.moduleId,
+        queued: result.queued,
+      });
+      return result;
+    },
+    []
+  );
+
+  const undoCheckin = useCallback(
+    async (clientEventId?: string) => {
+      const targetId = clientEventId ?? undoToast?.clientEventId;
+      if (!targetId) return false;
+      const targetModule = undoToast?.moduleId;
+
+      try {
+        await fetch(`/api/events/${encodeURIComponent(targetId)}`, { method: 'DELETE' });
+      } catch {
+        // Offline undo still clears local state.
+      }
+
+      setUndoToast((prev) => (prev?.clientEventId === targetId ? null : prev));
+      if (targetModule) {
+        setCompletedModuleTodayMap((prev) => {
+          const next = { ...prev };
+          if (next[targetModule] === targetId) delete next[targetModule];
+          return next;
+        });
+      }
+      return true;
+    },
+    [undoToast]
+  );
+
+  const dismissUndoToast = useCallback(() => setUndoToast(null), []);
+
+  const markModuleCheckedLocally = useCallback((moduleId: ModuleId, clientEventId: string) => {
+    setCompletedModuleTodayMap((prev) => ({ ...prev, [moduleId]: clientEventId }));
+  }, []);
+
+  const logout = useCallback(async () => {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+    } finally {
+      window.location.href = '/login';
+    }
+  }, []);
+
+  return (
+    <SessionContext.Provider
+      value={{
+        authUser,
+        authLoaded,
+        pendingAiCount,
+        settingsValues,
+        settingsMeta,
+        timeWindows,
+        pendingOfflineCount,
+        undoToast,
+        completedModuleTodayMap,
+        refreshServerState,
+        saveUserSetting,
+        setTimeWindowsLocal: setTimeWindows,
+        setPendingAiCount,
+        flushOfflineNow,
+        sendCheckin,
+        undoCheckin,
+        dismissUndoToast,
+        markModuleCheckedLocally,
+        logout,
+      }}
+    >
+      {children}
+    </SessionContext.Provider>
+  );
+}
+
+export function useSession(): SessionContextValue {
+  const ctx = useContext(SessionContext);
+  if (!ctx) {
+    throw new Error('useSession must be used within SessionProvider');
+  }
+  return ctx;
+}
