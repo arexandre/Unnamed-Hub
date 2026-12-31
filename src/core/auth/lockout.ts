@@ -115,3 +115,26 @@ export async function clearAuthLockout(
     .bind(username, ipHash)
     .run();
 }
+
+// Fixed scope key keeps IP-only lockout compatible with PK (username, ip_hash) without a new migration.
+const PIN_LOCKOUT_KEY = '__pin__';
+
+export async function checkIpLockout(
+  db: D1Database,
+  ipHash: string,
+  nowMs = Date.now()
+): Promise<{ locked: boolean; remainingSeconds: number }> {
+  return checkAuthLockout(db, PIN_LOCKOUT_KEY, ipHash, nowMs);
+}
+
+export async function recordFailedIpLogin(
+  db: D1Database,
+  ipHash: string,
+  nowMs = Date.now()
+): Promise<{ locked: boolean; remainingSeconds: number; attempts: number }> {
+  return recordFailedLogin(db, PIN_LOCKOUT_KEY, ipHash, nowMs);
+}
+
+export async function clearIpLockout(db: D1Database, ipHash: string): Promise<void> {
+  return clearAuthLockout(db, PIN_LOCKOUT_KEY, ipHash);
+}

@@ -33,7 +33,9 @@ async function main() {
     const {
       validatePinRule,
       parseAuthUsersSecret,
+      parseAuthUsersSecretDetailed,
       findAndVerifySecretUser,
+      findAndVerifyUserByPin,
     } = require(path.join(outDir, 'auth', 'secrets.js'));
     const { signSessionToken, verifySessionToken } = require(path.join(outDir, 'auth', 'session.js'));
     const { isTimeInWindow, getActiveTimeWindow } = require(path.join(outDir, 'timeWindows.js'));
@@ -172,6 +174,33 @@ async function main() {
     assert.equal(parsedUsers.length, 2);
     assert.equal(findAndVerifySecretUser(parsedUsers, 'admin', '12345678')?.id, 'u1');
     assert.equal(findAndVerifySecretUser(parsedUsers, 'admin', '00000000'), null);
+
+    // Tolerant parsing (outer quotes, double-encoded JSON, pre-parsed array) without relaxing PIN rules
+    const rawJson = JSON.stringify([
+      { id: 'u1', username: 'admin', displayName: 'Admin', pin: '12345678', role: 'admin', inHousehold: true },
+    ]);
+    assert.equal(parseAuthUsersSecretDetailed(`  '${rawJson}'  `).ok, true);
+    assert.equal(parseAuthUsersSecretDetailed(JSON.stringify(rawJson)).ok, true);
+    assert.equal(parseAuthUsersSecretDetailed(JSON.parse(rawJson)).ok, true);
+    assert.deepEqual(parseAuthUsersSecretDetailed('   '), { ok: false, code: 'MISSING_AUTH_USERS_SECRET' });
+    assert.deepEqual(parseAuthUsersSecretDetailed('{bad json'), { ok: false, code: 'INVALID_AUTH_USERS_JSON' });
+    assert.deepEqual(
+      parseAuthUsersSecretDetailed(JSON.stringify([{ id: 'u1', username: 'admin', pin: '123456', role: 'admin' }])),
+      { ok: false, code: 'INVALID_PIN_RULES' }
+    );
+    assert.deepEqual(
+      parseAuthUsersSecretDetailed(
+        JSON.stringify([
+          { id: 'u1', username: 'admin', pin: '12345678', role: 'admin' },
+          { id: 'u2', username: 'morador', pin: '12345678', role: 'restricted_resident' },
+        ])
+      ),
+      { ok: false, code: 'DUPLICATE_PIN_CONFIG' }
+    );
+    assert.equal(findAndVerifyUserByPin(parsedUsers, '12345678')?.id, 'u1');
+    assert.equal(findAndVerifyUserByPin(parsedUsers, '654321')?.id, 'u3');
+    assert.equal(findAndVerifyUserByPin(parsedUsers, '999999'), null);
+    assert.equal(findAndVerifyUserByPin(parsedUsers, 'abcdef'), null);
 
     // 7) Web Crypto HMAC-SHA256 session token sign/verify
     const secret = 'test-session-secret-with-at-least-32-chars!!';

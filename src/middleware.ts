@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { getCloudflareContext } from '@opennextjs/cloudflare';
 import {
   parseCookieHeader,
   SESSION_COOKIE_NAME,
@@ -34,6 +35,24 @@ function isResidentAllowedPath(pathname: string): boolean {
   return false;
 }
 
+async function resolveSessionSecret(): Promise<string | undefined> {
+  try {
+    const context = await getCloudflareContext({ async: true });
+    const cfSecret = (context?.env as unknown as Record<string, unknown> | undefined)
+      ?.AUTH_SESSION_SECRET;
+    if (typeof cfSecret === 'string' && cfSecret.trim().length > 0) {
+      return cfSecret.trim();
+    }
+  } catch {
+    // Outside Cloudflare Workers context (e.g. local Node runtime).
+  }
+
+  const envSecret = process.env.AUTH_SESSION_SECRET;
+  return typeof envSecret === 'string' && envSecret.trim().length > 0
+    ? envSecret.trim()
+    : undefined;
+}
+
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
@@ -41,7 +60,7 @@ export async function middleware(request: NextRequest) {
     return withRobotsHeader(NextResponse.next());
   }
 
-  const sessionSecret = process.env.AUTH_SESSION_SECRET;
+  const sessionSecret = await resolveSessionSecret();
   const token = parseCookieHeader(request.headers.get('cookie'), SESSION_COOKIE_NAME);
   const claims = await verifySessionToken(token, sessionSecret);
 
