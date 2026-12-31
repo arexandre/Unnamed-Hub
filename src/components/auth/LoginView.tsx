@@ -25,12 +25,20 @@ export function LoginView({ nextPath = '/' }: { nextPath?: string }) {
 
       const data = (await res.json()) as {
         ok: boolean;
+        code?: string;
         error?: string;
         redirectTo?: string;
       };
 
       if (!res.ok || !data.ok) {
-        setError(data.error ?? 'Não foi possível entrar.');
+        const baseError = data.error ?? 'Não foi possível entrar.';
+        const errorText =
+          res.status === 503 || data.code
+            ? data.code
+              ? `${baseError} [${data.code}]`
+              : baseError
+            : baseError;
+        setError(errorText);
         setPin('');
         return;
       }

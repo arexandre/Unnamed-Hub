@@ -23,7 +23,7 @@ export interface D1Database {
 
 export interface WorkerEnv {
   DB?: D1Database;
-  AUTH_USERS_SECRET?: string;
+  AUTH_USERS_SECRET?: string | unknown[];
   AUTH_SESSION_SECRET?: string;
   GEMINI_API_KEY?: string;
   GEMINI_MODEL?: string;
@@ -39,8 +39,18 @@ export async function getWorkerEnv(): Promise<WorkerEnv> {
       return context.env as unknown as WorkerEnv;
     }
   } catch {
+    // Fallback to synchronous context lookup if async context isn't active.
+  }
+
+  try {
+    const syncContext = getCloudflareContext();
+    if (syncContext?.env && typeof syncContext.env === 'object') {
+      return syncContext.env as unknown as WorkerEnv;
+    }
+  } catch {
     // Outside active Cloudflare Workers request context.
   }
+
   return {};
 }
 

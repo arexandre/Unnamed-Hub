@@ -7,7 +7,10 @@ import {
   hashIpAddress,
   recordFailedLogin,
 } from '@/core/auth/lockout';
-import { findAndVerifySecretUser, parseAuthUsersSecret } from '@/core/auth/secrets';
+import {
+  findAndVerifySecretUser,
+  parseAuthUsersSecretDetailed,
+} from '@/core/auth/secrets';
 import { mapDbUser } from '@/core/auth/serverAuth';
 import {
   buildSessionCookieHeader,
@@ -55,23 +58,69 @@ export async function POST(request: Request) {
     );
   }
 
-  const { usersSecret, sessionSecret } = await readAuthSecrets();
-  if (!usersSecret || !sessionSecret) {
-    return NextResponse.json(
-      {
-        ok: false,
-        error: 'Autenticação não configurada no servidor (secrets ausentes).',
-      },
-      { status: 503 }
-    );
-  }
-
   let db;
   try {
     db = await getD1Database();
   } catch {
     return NextResponse.json(
-      { ok: false, error: 'Banco D1 indisponível neste ambiente.' },
+      {
+        ok: false,
+        code: 'MISSING_DB_BINDING',
+        error: 'Banco D1 indisponível neste ambiente.',
+      },
+      { status: 503 }
+    );
+  }
+
+  const { usersSecretRaw, sessionSecret } = await readAuthSecrets();
+  if (!usersSecretRaw) {
+    return NextResponse.json(
+      {
+        ok: false,
+        code: 'MISSING_AUTH_USERS_SECRET',
+        error: 'Segredo AUTH_USERS_SECRET não configurado no servidor.',
+      },
+      { status: 503 }
+    );
+  }
+
+  if (!sessionSecret) {
+    return NextResponse.json(
+      {
+        ok: false,
+        code: 'MISSING_AUTH_SESSION_SECRET',
+        error: 'Segredo AUTH_SESSION_SECRET não configurado no servidor.',
+      },
+      { status: 503 }
+    );
+  }
+
+  if (sessionSecret.length < 16) {
+    return NextResponse.json(
+      {
+        ok: false,
+        code: 'INVALID_AUTH_SESSION_SECRET',
+        error: 'AUTH_SESSION_SECRET precisa ter no mínimo 16 caracteres.',
+      },
+      { status: 503 }
+    );
+  }
+
+  const parsedUsers = parseAuthUsersSecretDetailed(usersSecretRaw);
+  if (!parsedUsers.ok) {
+    const errorMessage =
+      parsedUsers.code === 'INVALID_AUTH_USERS_JSON'
+        ? 'Formato JSON inválido em AUTH_USERS_SECRET.'
+        : parsedUsers.code === 'INVALID_PIN_RULES'
+        ? 'Nenhum usuário válido em AUTH_USERS_SECRET (verifique a regra de dígitos do PIN).'
+        : 'Segredo AUTH_USERS_SECRET não configurado no servidor.';
+
+    return NextResponse.json(
+      {
+        ok: false,
+        code: parsedUsers.code,
+        error: errorMessage,
+      },
       { status: 503 }
     );
   }
@@ -89,8 +138,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const secretUsers = parseAuthUsersSecret(usersSecret);
-  const verified = findAndVerifySecretUser(secretUsers, username, pin);
+  const verified = findAndVerifySecretUser(parsedUsers.users, username, pin);
 
   if (!verified) {
     const failed = await recordFailedLogin(db, username, ipHash);

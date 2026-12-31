@@ -2,6 +2,15 @@ import type { AuthRole, SecretUserEntry } from './types';
 
 const VALID_ROLES = new Set<AuthRole>(['admin', 'full_user', 'restricted_resident']);
 
+export type AuthUsersParseErrorCode =
+  | 'MISSING_AUTH_USERS_SECRET'
+  | 'INVALID_AUTH_USERS_JSON'
+  | 'INVALID_PIN_RULES';
+
+export type ParseAuthUsersResult =
+  | { ok: true; users: SecretUserEntry[] }
+  | { ok: false; code: AuthUsersParseErrorCode };
+
 export function validatePinRule(pin: string, role: AuthRole): {
   valid: boolean;
   minLength: number;
@@ -40,15 +49,61 @@ export function timingSafeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
-export function parseAuthUsersSecret(raw: string | undefined | null): SecretUserEntry[] {
-  if (!raw || typeof raw !== 'string') return [];
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return [];
+function unwrapOuterQuotes(value: string): string {
+  if (value.length >= 2) {
+    const first = value[0];
+    const last = value[value.length - 1];
+    if ((first === "'" && last === "'") || (first === '"' && last === '"')) {
+      return value.slice(1, -1).trim();
+    }
   }
-  if (!Array.isArray(parsed)) return [];
+  return value;
+}
+
+function tryParseJsonArray(rawText: string): unknown[] | null {
+  const cleaned = rawText.replace(/^\uFEFF/, '').trim();
+  if (!cleaned) return null;
+
+  const candidates = [cleaned, unwrapOuterQuotes(cleaned)];
+
+  for (const candidate of candidates) {
+    try {
+      const firstPass: unknown = JSON.parse(candidate);
+      if (Array.isArray(firstPass)) return firstPass;
+      // Handle accidental double-encoded JSON string pasted in Cloudflare Dashboard.
+      if (typeof firstPass === 'string') {
+        const secondPass: unknown = JSON.parse(firstPass.trim());
+        if (Array.isArray(secondPass)) return secondPass;
+      }
+    } catch {
+      // Try next tolerant candidate.
+    }
+  }
+
+  return null;
+}
+
+export function parseAuthUsersSecretDetailed(
+  raw: string | unknown[] | undefined | null
+): ParseAuthUsersResult {
+  if (raw === undefined || raw === null) {
+    return { ok: false, code: 'MISSING_AUTH_USERS_SECRET' };
+  }
+
+  let parsed: unknown[] | null = null;
+  if (Array.isArray(raw)) {
+    parsed = raw;
+  } else if (typeof raw === 'string') {
+    const trimmed = raw.replace(/^\uFEFF/, '').trim();
+    if (!trimmed) {
+      return { ok: false, code: 'MISSING_AUTH_USERS_SECRET' };
+    }
+    parsed = tryParseJsonArray(trimmed);
+  }
+
+  if (!parsed || parsed.length === 0) {
+    return { ok: false, code: 'INVALID_AUTH_USERS_JSON' };
+  }
 
   const users: SecretUserEntry[] = [];
   for (const item of parsed) {
@@ -69,7 +124,19 @@ export function parseAuthUsersSecret(raw: string | undefined | null): SecretUser
 
     users.push({ id, username, displayName, pin, role, inHousehold });
   }
-  return users;
+
+  if (users.length === 0) {
+    return { ok: false, code: 'INVALID_PIN_RULES' };
+  }
+
+  return { ok: true, users };
+}
+
+export function parseAuthUsersSecret(
+  raw: string | unknown[] | undefined | null
+): SecretUserEntry[] {
+  const result = parseAuthUsersSecretDetailed(raw);
+  return result.ok ? result.users : [];
 }
 
 export function findAndVerifySecretUser(

@@ -1,8 +1,23 @@
 import { getWorkerEnv } from '../db/d1';
 
 export interface AuthSecrets {
-  usersSecret: string | null;
+  usersSecretRaw: string | unknown[] | null;
   sessionSecret: string | null;
+}
+
+function readNonEmptyString(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function resolveUsersSecretValue(cfVal: unknown, procVal: unknown): string | unknown[] | null {
+  if (Array.isArray(cfVal) && cfVal.length > 0) return cfVal;
+  const cfStr = readNonEmptyString(cfVal);
+  if (cfStr) return cfStr;
+
+  if (Array.isArray(procVal) && procVal.length > 0) return procVal;
+  return readNonEmptyString(procVal);
 }
 
 export async function readAuthSecrets(): Promise<AuthSecrets> {
@@ -10,17 +25,17 @@ export async function readAuthSecrets(): Promise<AuthSecrets> {
   const procEnv: Record<string, string | undefined> =
     typeof process !== 'undefined' && process.env ? process.env : {};
 
-  const rawUsers =
-    typeof cfEnv.AUTH_USERS_SECRET === 'string'
-      ? cfEnv.AUTH_USERS_SECRET
-      : procEnv.AUTH_USERS_SECRET;
-  const rawSession =
-    typeof cfEnv.AUTH_SESSION_SECRET === 'string'
-      ? cfEnv.AUTH_SESSION_SECRET
-      : procEnv.AUTH_SESSION_SECRET;
+  const usersSecretRaw = resolveUsersSecretValue(
+    cfEnv.AUTH_USERS_SECRET,
+    procEnv.AUTH_USERS_SECRET
+  );
+
+  const sessionSecret =
+    readNonEmptyString(cfEnv.AUTH_SESSION_SECRET) ??
+    readNonEmptyString(procEnv.AUTH_SESSION_SECRET);
 
   return {
-    usersSecret: rawUsers && rawUsers.trim() ? rawUsers.trim() : null,
-    sessionSecret: rawSession && rawSession.trim() ? rawSession.trim() : null,
+    usersSecretRaw,
+    sessionSecret,
   };
 }
