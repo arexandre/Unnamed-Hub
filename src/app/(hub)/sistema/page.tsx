@@ -1,5 +1,5 @@
-import { SystemView } from '@/components/system/SystemView';
+import { redirect } from 'next/navigation';
 
-export default function SistemaPage() {
-  return <SystemView />;
+export default function SistemaRedirectPage() {
+  redirect('/ajustes');
 }

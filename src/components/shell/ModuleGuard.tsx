@@ -27,10 +27,10 @@ export function ModuleGuard({
         <div style={{ padding: 'var(--space-4)' }}>
           <EmptyState
             title={`${mod.name} está desativado`}
-            description="Seus dados continuam preservados localmente. Reative este módulo em Sistema quando quiser."
+            description="Seus dados continuam preservados. Reative este módulo em Ajustes > Módulos."
             action={
-              <Link href="/sistema">
-                <Button variant="primary">Abrir Sistema</Button>
+              <Link href="/ajustes/modulos">
+                <Button variant="primary">Abrir Ajustes</Button>
               </Link>
             }
           />

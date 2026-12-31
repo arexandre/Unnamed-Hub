@@ -1,183 +1,273 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
-  CalendarCheck,
+  BarChart3,
+  Home,
   LayoutGrid,
+  Plus,
   Settings,
-  Target,
-  UserRound,
+  X,
 } from 'lucide-react';
 import { useHub } from '@/core/HubProvider';
-import { getEnabledModules } from '@/core/moduleRegistry';
+import { useSession } from '@/core/SessionProvider';
 import { Sheet } from '@/components/ui/Sheet';
 import { ModuleIcon } from './moduleIcons';
 import styles from './AppShell.module.scss';
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { state } = useHub();
-  const [modulesOpen, setModulesOpen] = useState(false);
+  const { logicalToday, addWorkout, addMeal, logReading, completeAvencaTurn, simulateLayersLesson } =
+    useHub();
+  const {
+    pendingOfflineCount,
+    flushOfflineNow,
+    undoToast,
+    undoCheckin,
+    dismissUndoToast,
+    sendCheckin,
+  } = useSession();
 
-  const enabledModules = useMemo(
-    () => getEnabledModules(state.settings.enabledModules),
-    [state.settings.enabledModules]
-  );
+  const [quickOpen, setQuickOpen] = useState(false);
 
-  const mvpModules = enabledModules.filter((m) => m.tier === 'mvp');
-  const otherModules = enabledModules.filter((m) => m.tier !== 'mvp');
+  const isHome = pathname === '/';
+  const isApps = pathname === '/apps';
+  const isProgresso = pathname === '/progresso' || pathname === '/metas';
+  const isAjustes = pathname.startsWith('/ajustes') || pathname === '/sistema';
 
-  const isHoje = pathname === '/';
-  const isMetas = pathname === '/metas';
-  const isSistema = pathname === '/sistema';
-  const isModuleRoute =
-    !isHoje && !isMetas && !isSistema;
+  async function handleQuickAction(
+    action: () => void,
+    moduleId: 'academia' | 'leitura' | 'avenca' | 'companero' | 'layers',
+    label: string,
+    points: number
+  ) {
+    action();
+    setQuickOpen(false);
+    await sendCheckin({
+      moduleId,
+      label,
+      points,
+      logicalDate: logicalToday,
+      actionType: 'quick_sheet',
+    });
+  }
 
   return (
     <div className={styles.viewport}>
       <div className={styles.frame}>
+        {pendingOfflineCount > 0 ? (
+          <div className={styles.offlineBanner} role="status">
+            <span>
+              {pendingOfflineCount}{' '}
+              {pendingOfflineCount === 1
+                ? 'registro pendente de envio'
+                : 'registros pendentes de envio'}
+            </span>
+            <button
+              type="button"
+              className={styles.offlineBtn}
+              onClick={() => void flushOfflineNow()}
+            >
+              Reenviar
+            </button>
+          </div>
+        ) : null}
+
         <main className={styles.main}>{children}</main>
+
+        {undoToast ? (
+          <div className={styles.toastWrap} role="status" aria-live="polite">
+            <div className={styles.toast}>
+              <span className={styles.toastText}>
+                {undoToast.label}
+                {undoToast.queued ? ' (fila offline)' : ''}
+              </span>
+              <div className={styles.toastActions}>
+                <button
+                  type="button"
+                  className={styles.toastUndoBtn}
+                  onClick={() => void undoCheckin(undoToast.clientEventId)}
+                >
+                  Desfazer
+                </button>
+                <button
+                  type="button"
+                  className={styles.toastCloseBtn}
+                  onClick={dismissUndoToast}
+                  aria-label="Dispensar aviso"
+                >
+                  <X size={16} strokeWidth={2} />
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
 
         <div className={styles.navWrap}>
           <nav className={styles.nav} aria-label="Navegação principal">
             <Link
               href="/"
-              className={`${styles.navItem} ${isHoje ? styles.navActive : ''}`}
-              aria-current={isHoje ? 'page' : undefined}
+              className={`${styles.navItem} ${isHome ? styles.navActive : ''}`}
+              aria-current={isHome ? 'page' : undefined}
             >
-              <CalendarCheck size={20} strokeWidth={1.75} aria-hidden="true" />
-              <span>Hoje</span>
+              <Home size={20} strokeWidth={1.75} aria-hidden="true" />
+              <span>Home</span>
             </Link>
 
             <Link
-              href="/metas"
-              className={`${styles.navItem} ${isMetas ? styles.navActive : ''}`}
-              aria-current={isMetas ? 'page' : undefined}
-            >
-              <Target size={20} strokeWidth={1.75} aria-hidden="true" />
-              <span>Metas</span>
-            </Link>
-
-            <button
-              type="button"
-              className={`${styles.navItem} ${isModuleRoute || modulesOpen ? styles.navActive : ''}`}
-              onClick={() => setModulesOpen(true)}
-              aria-expanded={modulesOpen}
+              href="/apps"
+              className={`${styles.navItem} ${isApps ? styles.navActive : ''}`}
+              aria-current={isApps ? 'page' : undefined}
             >
               <LayoutGrid size={20} strokeWidth={1.75} aria-hidden="true" />
-              <span>Módulos</span>
-            </button>
+              <span>Apps</span>
+            </Link>
+
+            <div className={styles.fabCell}>
+              <button
+                type="button"
+                className={styles.fabBtn}
+                onClick={() => setQuickOpen(true)}
+                aria-label="Ação rápida"
+                aria-expanded={quickOpen}
+              >
+                <Plus size={22} strokeWidth={2} aria-hidden="true" />
+              </button>
+            </div>
 
             <Link
-              href="/sistema"
-              className={`${styles.navItem} ${isSistema ? styles.navActive : ''}`}
-              aria-current={isSistema ? 'page' : undefined}
+              href="/progresso"
+              className={`${styles.navItem} ${isProgresso ? styles.navActive : ''}`}
+              aria-current={isProgresso ? 'page' : undefined}
+            >
+              <BarChart3 size={20} strokeWidth={1.75} aria-hidden="true" />
+              <span>Progresso</span>
+            </Link>
+
+            <Link
+              href="/ajustes"
+              className={`${styles.navItem} ${isAjustes ? styles.navActive : ''}`}
+              aria-current={isAjustes ? 'page' : undefined}
             >
               <Settings size={20} strokeWidth={1.75} aria-hidden="true" />
-              <span>Sistema</span>
+              <span>Ajustes</span>
             </Link>
           </nav>
         </div>
 
         <Sheet
-          open={modulesOpen}
-          onClose={() => setModulesOpen(false)}
-          title="Módulos ativos"
+          open={quickOpen}
+          onClose={() => setQuickOpen(false)}
+          title="Ação rápida"
         >
-          <div className={styles.drawerSection}>
-            <h3 className={styles.drawerTitle}>Fluxo completo (MVP)</h3>
-            {mvpModules.length > 0 ? (
-              <div className={styles.moduleList}>
-                {mvpModules.map((mod) => (
-                  <Link
-                    key={mod.id}
-                    href={mod.route}
-                    className={styles.moduleRow}
-                    onClick={() => setModulesOpen(false)}
-                  >
-                    <div className={styles.moduleLeft}>
-                      <span className={styles.moduleIconBox}>
-                        <ModuleIcon id={mod.id} />
-                      </span>
-                      <span className={styles.moduleCopy}>
-                        <span className={styles.moduleName}>{mod.name}</span>
-                        <span className={styles.moduleDesc}>{mod.description}</span>
-                      </span>
-                    </div>
-                    <span className={styles.moduleMeta}>
-                      {state.settings.moduleWeights[mod.id]} pt
-                    </span>
-                  </Link>
-                ))}
-              </div>
-            ) : (
-              <p className={styles.drawerEmpty}>
-                Nenhum módulo MVP ativo. Reative em Sistema.
-              </p>
-            )}
-          </div>
+          <div className={styles.quickList}>
+            <button
+              type="button"
+              className={styles.quickRow}
+              onClick={() =>
+                void handleQuickAction(
+                  () => addWorkout({ type: 'Superiores', turn: 'Manhã', note: '' }),
+                  'academia',
+                  'Treino registrado',
+                  3
+                )
+              }
+            >
+              <span className={styles.quickLeft}>
+                <span className={styles.quickIconBox}>
+                  <ModuleIcon id="academia" />
+                </span>
+                <span className={styles.quickLabel}>Check-in Academia</span>
+              </span>
+              <span className={styles.quickMeta}>+3 pts</span>
+            </button>
 
-          <div className={styles.drawerSection}>
-            <h3 className={styles.drawerTitle}>Pontes e previews</h3>
-            {otherModules.length > 0 ? (
-              <div className={styles.moduleList}>
-                {otherModules.map((mod) => (
-                  <Link
-                    key={mod.id}
-                    href={mod.route}
-                    className={styles.moduleRow}
-                    onClick={() => setModulesOpen(false)}
-                  >
-                    <div className={styles.moduleLeft}>
-                      <span className={styles.moduleIconBox}>
-                        <ModuleIcon id={mod.id} />
-                      </span>
-                      <span className={styles.moduleCopy}>
-                        <span className={styles.moduleName}>{mod.name}</span>
-                        <span className={styles.moduleDesc}>{mod.description}</span>
-                      </span>
-                    </div>
-                    <span className={styles.moduleMeta}>
-                      {mod.countsForStreak
-                        ? `${state.settings.moduleWeights[mod.id]} pt`
-                        : 'Preview'}
-                    </span>
-                  </Link>
-                ))}
-              </div>
-            ) : (
-              <p className={styles.drawerEmpty}>
-                Nenhum preview ativo no momento.
-              </p>
-            )}
-          </div>
+            <button
+              type="button"
+              className={styles.quickRow}
+              onClick={() =>
+                void handleQuickAction(
+                  () => logReading({ unit: 'pages', amount: 15, note: '' }),
+                  'leitura',
+                  'Leitura (+15 págs)',
+                  2
+                )
+              }
+            >
+              <span className={styles.quickLeft}>
+                <span className={styles.quickIconBox}>
+                  <ModuleIcon id="leitura" />
+                </span>
+                <span className={styles.quickLabel}>Leitura (+15 págs)</span>
+              </span>
+              <span className={styles.quickMeta}>+2 pts</span>
+            </button>
 
-          {state.settings.enabledModules.inara !== false ? (
-            <div className={styles.drawerSection}>
-              <h3 className={styles.drawerTitle}>Acesso separado</h3>
-              <div className={styles.moduleList}>
-                <Link
-                  href="/inara/morador"
-                  className={styles.moduleRow}
-                  onClick={() => setModulesOpen(false)}
-                >
-                  <div className={styles.moduleLeft}>
-                    <span className={styles.moduleIconBox}>
-                      <UserRound size={18} strokeWidth={1.75} aria-hidden="true" />
-                    </span>
-                    <span className={styles.moduleCopy}>
-                      <span className={styles.moduleName}>Visão Morador</span>
-                      <span className={styles.moduleDesc}>
-                        Rota isolada (/inara/morador) sem menu do Hub.
-                      </span>
-                    </span>
-                  </div>
-                </Link>
-              </div>
-            </div>
-          ) : null}
+            <button
+              type="button"
+              className={styles.quickRow}
+              onClick={() =>
+                void handleQuickAction(
+                  () => completeAvencaTurn('manha'),
+                  'avenca',
+                  'Avenca concluída',
+                  2
+                )
+              }
+            >
+              <span className={styles.quickLeft}>
+                <span className={styles.quickIconBox}>
+                  <ModuleIcon id="avenca" />
+                </span>
+                <span className={styles.quickLabel}>Concluir Avenca (Manhã)</span>
+              </span>
+              <span className={styles.quickMeta}>+2 pts</span>
+            </button>
+
+            <button
+              type="button"
+              className={styles.quickRow}
+              onClick={() =>
+                void handleQuickAction(
+                  () => addMeal({ mealLabel: 'Almoço', satiety: 2, note: '' }),
+                  'companero',
+                  'Refeição (Bem)',
+                  1
+                )
+              }
+            >
+              <span className={styles.quickLeft}>
+                <span className={styles.quickIconBox}>
+                  <ModuleIcon id="companero" />
+                </span>
+                <span className={styles.quickLabel}>Refeição rápida (Bem)</span>
+              </span>
+              <span className={styles.quickMeta}>+1 pt</span>
+            </button>
+
+            <button
+              type="button"
+              className={styles.quickRow}
+              onClick={() =>
+                void handleQuickAction(
+                  () => simulateLayersLesson('Aula concluída (simulada)', 30),
+                  'layers',
+                  'Layers (+aula)',
+                  2
+                )
+              }
+            >
+              <span className={styles.quickLeft}>
+                <span className={styles.quickIconBox}>
+                  <ModuleIcon id="layers" />
+                </span>
+                <span className={styles.quickLabel}>Simular aula Layers</span>
+              </span>
+              <span className={styles.quickMeta}>+2 pts</span>
+            </button>
+          </div>
         </Sheet>
       </div>
     </div>
