@@ -1,14 +1,14 @@
 import { NextResponse } from 'next/server';
 import { readAuthSecrets } from '@/core/auth/env';
 import {
-  checkAuthLockout,
-  clearAuthLockout,
+  checkIpLockout,
+  clearIpLockout,
   extractClientIp,
   hashIpAddress,
-  recordFailedLogin,
+  recordFailedIpLogin,
 } from '@/core/auth/lockout';
 import {
-  findAndVerifySecretUser,
+  findAndVerifyUserByPin,
   parseAuthUsersSecretDetailed,
 } from '@/core/auth/secrets';
 import { mapDbUser } from '@/core/auth/serverAuth';
@@ -41,19 +41,18 @@ function formatRemaining(seconds: number): string {
 }
 
 export async function POST(request: Request) {
-  let body: { username?: unknown; pin?: unknown };
+  let body: { pin?: unknown };
   try {
-    body = (await request.json()) as { username?: unknown; pin?: unknown };
+    body = (await request.json()) as { pin?: unknown };
   } catch {
     return NextResponse.json({ ok: false, error: 'Requisição inválida.' }, { status: 400 });
   }
 
-  const username = typeof body.username === 'string' ? body.username.trim().toLowerCase() : '';
   const pin = typeof body.pin === 'string' ? body.pin.trim() : '';
 
-  if (!username || !pin) {
+  if (!pin || !/^\d+$/.test(pin)) {
     return NextResponse.json(
-      { ok: false, error: 'Informe usuário e PIN.' },
+      { ok: false, error: 'Informe um PIN numérico.' },
       { status: 400 }
     );
   }
@@ -109,7 +108,9 @@ export async function POST(request: Request) {
   const parsedUsers = parseAuthUsersSecretDetailed(usersSecretRaw);
   if (!parsedUsers.ok) {
     const errorMessage =
-      parsedUsers.code === 'INVALID_AUTH_USERS_JSON'
+      parsedUsers.code === 'DUPLICATE_PIN_CONFIG'
+        ? 'Conflito de configuração: há PINs duplicados em AUTH_USERS_SECRET.'
+        : parsedUsers.code === 'INVALID_AUTH_USERS_JSON'
         ? 'Formato JSON inválido em AUTH_USERS_SECRET.'
         : parsedUsers.code === 'INVALID_PIN_RULES'
         ? 'Nenhum usuário válido em AUTH_USERS_SECRET (verifique a regra de dígitos do PIN).'
@@ -126,7 +127,7 @@ export async function POST(request: Request) {
   }
 
   const ipHash = await hashIpAddress(extractClientIp(request));
-  const lockout = await checkAuthLockout(db, username, ipHash);
+  const lockout = await checkIpLockout(db, ipHash);
   if (lockout.locked) {
     return NextResponse.json(
       {
@@ -138,15 +139,15 @@ export async function POST(request: Request) {
     );
   }
 
-  const verified = findAndVerifySecretUser(parsedUsers.users, username, pin);
+  const verified = findAndVerifyUserByPin(parsedUsers.users, pin);
 
   if (!verified) {
-    const failed = await recordFailedLogin(db, username, ipHash);
+    const failed = await recordFailedIpLogin(db, ipHash);
     if (failed.locked) {
       return NextResponse.json(
         {
           ok: false,
-          error: `Acesso bloqueado por 15 minutos após 5 tentativas inválidas.`,
+          error: 'Acesso bloqueado por 15 minutos após 5 tentativas inválidas.',
           remainingSeconds: failed.remainingSeconds,
         },
         { status: 429 }
@@ -155,14 +156,14 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         ok: false,
-        error: 'Usuário ou PIN inválido.',
+        error: 'PIN inválido.',
         attemptsRemaining: Math.max(0, 5 - failed.attempts),
       },
       { status: 401 }
     );
   }
 
-  await clearAuthLockout(db, username, ipHash);
+  await clearIpLockout(db, ipHash);
 
   const nowIso = new Date().toISOString();
   const defaultAiEnabled = verified.role === 'admin' ? 1 : 0;

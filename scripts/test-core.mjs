@@ -35,6 +35,7 @@ async function main() {
       parseAuthUsersSecret,
       parseAuthUsersSecretDetailed,
       findAndVerifySecretUser,
+      findAndVerifyUserByPin,
     } = require(path.join(outDir, 'auth', 'secrets.js'));
     const { signSessionToken, verifySessionToken } = require(path.join(outDir, 'auth', 'session.js'));
     const { isTimeInWindow, getActiveTimeWindow } = require(path.join(outDir, 'timeWindows.js'));
@@ -187,6 +188,19 @@ async function main() {
       parseAuthUsersSecretDetailed(JSON.stringify([{ id: 'u1', username: 'admin', pin: '123456', role: 'admin' }])),
       { ok: false, code: 'INVALID_PIN_RULES' }
     );
+    assert.deepEqual(
+      parseAuthUsersSecretDetailed(
+        JSON.stringify([
+          { id: 'u1', username: 'admin', pin: '12345678', role: 'admin' },
+          { id: 'u2', username: 'morador', pin: '12345678', role: 'restricted_resident' },
+        ])
+      ),
+      { ok: false, code: 'DUPLICATE_PIN_CONFIG' }
+    );
+    assert.equal(findAndVerifyUserByPin(parsedUsers, '12345678')?.id, 'u1');
+    assert.equal(findAndVerifyUserByPin(parsedUsers, '654321')?.id, 'u3');
+    assert.equal(findAndVerifyUserByPin(parsedUsers, '999999'), null);
+    assert.equal(findAndVerifyUserByPin(parsedUsers, 'abcdef'), null);
 
     // 7) Web Crypto HMAC-SHA256 session token sign/verify
     const secret = 'test-session-secret-with-at-least-32-chars!!';

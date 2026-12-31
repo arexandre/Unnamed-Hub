@@ -6,7 +6,6 @@ import { Input } from '@/components/ui/Input';
 import styles from './LoginView.module.scss';
 
 export function LoginView({ nextPath = '/' }: { nextPath?: string }) {
-  const [username, setUsername] = useState('');
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -20,7 +19,7 @@ export function LoginView({ nextPath = '/' }: { nextPath?: string }) {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: username.trim(), pin: pin.trim() }),
+        body: JSON.stringify({ pin: pin.trim() }),
       });
 
       const data = (await res.json()) as {
@@ -67,22 +66,12 @@ export function LoginView({ nextPath = '/' }: { nextPath?: string }) {
 
         <form onSubmit={handleSubmit} className={styles.form} autoComplete="off">
           <Input
-            id="login-username"
-            label="Usuário"
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            required
-          />
-
-          <Input
             id="login-pin"
             type="password"
             inputMode="numeric"
             pattern="[0-9]*"
             label="PIN"
+            autoFocus
             value={pin}
             onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}
             required
