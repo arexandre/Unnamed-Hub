@@ -18,7 +18,7 @@
     {
       "binding": "DB",
       "database_name": "unnamed-hub-db",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "607e85c5-7e12-4c7c-96ea-333301639fa6",
       "migrations_dir": "migrations"
     }
   ],
