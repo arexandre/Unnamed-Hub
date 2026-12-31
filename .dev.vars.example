@@ -1,8 +1,17 @@
 # Copie este arquivo para ".dev.vars" para rodar Wrangler/OpenNext localmente.
-# Nunca comite ".dev.vars" nem use prefixo NEXT_PUBLIC_ para chaves de API.
-# Em produção, cadastre o segredo com:
+# Nunca comite ".dev.vars" nem use prefixo NEXT_PUBLIC_ para segredos.
+#
+# Em produção, cadastre via Wrangler:
+#   npx wrangler secret put AUTH_USERS_SECRET
+#   npx wrangler secret put AUTH_SESSION_SECRET
 #   npx wrangler secret put GEMINI_API_KEY
-# (ou no painel da Cloudflare em Workers & Pages > Settings > Variables and Secrets)
+#
+# Regra de PIN:
+# - admin: mínimo 8 dígitos numéricos
+# - full_user / restricted_resident: mínimo 6 dígitos numéricos
+
+AUTH_USERS_SECRET=[{"id":"usr_admin","username":"alexandre","displayName":"Alexandre","pin":"12345678","role":"admin","inHousehold":true},{"id":"usr_morador","username":"morador","displayName":"Morador","pin":"123456","role":"restricted_resident","inHousehold":true}]
+AUTH_SESSION_SECRET=troque-por-uma-chave-aleatoria-com-pelo-menos-32-caracteres
 
 GEMINI_API_KEY=
 GEMINI_MODEL=gemini-helium

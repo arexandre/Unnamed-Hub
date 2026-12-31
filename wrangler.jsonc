@@ -1,7 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "unnamed-hub",
-  "main": ".open-next/worker.js",
+  "main": "custom-worker.ts",
   "compatibility_date": "2025-12-01",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "assets": {
@@ -14,6 +14,17 @@
       "service": "unnamed-hub"
     }
   ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "unnamed-hub-db",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "triggers": {
+    "crons": ["*/30 * * * *"]
+  },
   "vars": {
     "GEMINI_MODEL": "gemini-helium",
     "GEMINI_MODEL_LITE": "gemini-3.5-flash-lite",
