@@ -14,7 +14,7 @@
 .fill {
   height: 100%;
   border-radius: var(--radius-pill);
-  background-color: var(--accent-primary);
+  background-color: var(--brand-primary);
   transition: width 180ms ease;
 }
 
@@ -23,7 +23,7 @@
   top: -3px;
   bottom: -3px;
   width: 2px;
-  background-color: var(--text-primary);
+  background-color: var(--brand-accent-ink);
   border-radius: var(--radius-pill);
   opacity: 0.45;
 }

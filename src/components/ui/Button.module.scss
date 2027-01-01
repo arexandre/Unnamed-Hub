@@ -11,7 +11,15 @@
   font-weight: var(--weight-medium);
   line-height: 1;
   white-space: nowrap;
-  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+  transition:
+    background-color var(--transition-fast),
+    border-color var(--transition-fast),
+    color var(--transition-fast),
+    transform var(--transition-fast);
+
+  &:active:not(:disabled) {
+    transform: scale(0.98);
+  }
 }
 
 .fullWidth {
@@ -25,13 +33,13 @@
 }
 
 .primary {
-  background-color: var(--accent-primary);
-  color: var(--text-inverse);
-  border-color: var(--accent-primary);
+  background-color: var(--brand-primary);
+  color: var(--brand-primary-ink);
+  border-color: var(--brand-primary);
 
   &:hover:not(:disabled) {
-    background-color: var(--accent-primary-hover);
-    border-color: var(--accent-primary-hover);
+    background-color: var(--brand-primary-hover);
+    border-color: var(--brand-primary-hover);
   }
 }
 
