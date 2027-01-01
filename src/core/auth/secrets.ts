@@ -5,8 +5,7 @@ const VALID_ROLES = new Set<AuthRole>(['admin', 'full_user', 'restricted_residen
 export type AuthUsersParseErrorCode =
   | 'MISSING_AUTH_USERS_SECRET'
   | 'INVALID_AUTH_USERS_JSON'
-  | 'INVALID_PIN_RULES'
-  | 'DUPLICATE_PIN_CONFIG';
+  | 'INVALID_PIN_RULES';
 
 export type ParseAuthUsersResult =
   | { ok: true; users: SecretUserEntry[] }
@@ -107,7 +106,6 @@ export function parseAuthUsersSecretDetailed(
   }
 
   const users: SecretUserEntry[] = [];
-  const seenPins = new Set<string>();
   for (const item of parsed) {
     if (!item || typeof item !== 'object') continue;
     const obj = item as Record<string, unknown>;
@@ -123,11 +121,6 @@ export function parseAuthUsersSecretDetailed(
 
     if (!id || !username || !VALID_ROLES.has(role)) continue;
     if (!validatePinRule(pin, role).valid) continue;
-
-    if (seenPins.has(pin)) {
-      return { ok: false, code: 'DUPLICATE_PIN_CONFIG' };
-    }
-    seenPins.add(pin);
 
     users.push({ id, username, displayName, pin, role, inHousehold });
   }

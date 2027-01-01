@@ -1,14 +1,14 @@
 import { NextResponse } from 'next/server';
 import { readAuthSecrets } from '@/core/auth/env';
 import {
-  checkIpLockout,
-  clearIpLockout,
+  checkAuthLockout,
+  clearAuthLockout,
   extractClientIp,
   hashIpAddress,
-  recordFailedIpLogin,
+  recordFailedLogin,
 } from '@/core/auth/lockout';
 import {
-  findAndVerifyUserByPin,
+  findAndVerifySecretUser,
   parseAuthUsersSecretDetailed,
 } from '@/core/auth/secrets';
 import { mapDbUser } from '@/core/auth/serverAuth';
@@ -41,14 +41,19 @@ function formatRemaining(seconds: number): string {
 }
 
 export async function POST(request: Request) {
-  let body: { pin?: unknown };
+  let body: { username?: unknown; pin?: unknown };
   try {
-    body = (await request.json()) as { pin?: unknown };
+    body = (await request.json()) as { username?: unknown; pin?: unknown };
   } catch {
     return NextResponse.json({ ok: false, error: 'Requisição inválida.' }, { status: 400 });
   }
 
+  const username = typeof body.username === 'string' ? body.username.trim().toLowerCase() : '';
   const pin = typeof body.pin === 'string' ? body.pin.trim() : '';
+
+  if (!username) {
+    return NextResponse.json({ ok: false, error: 'Informe o usuário.' }, { status: 400 });
+  }
 
   if (!pin || !/^\d+$/.test(pin)) {
     return NextResponse.json(
@@ -108,9 +113,7 @@ export async function POST(request: Request) {
   const parsedUsers = parseAuthUsersSecretDetailed(usersSecretRaw);
   if (!parsedUsers.ok) {
     const errorMessage =
-      parsedUsers.code === 'DUPLICATE_PIN_CONFIG'
-        ? 'Conflito de configuração: há PINs duplicados em AUTH_USERS_SECRET.'
-        : parsedUsers.code === 'INVALID_AUTH_USERS_JSON'
+      parsedUsers.code === 'INVALID_AUTH_USERS_JSON'
         ? 'Formato JSON inválido em AUTH_USERS_SECRET.'
         : parsedUsers.code === 'INVALID_PIN_RULES'
         ? 'Nenhum usuário válido em AUTH_USERS_SECRET (verifique a regra de dígitos do PIN).'
@@ -127,7 +130,7 @@ export async function POST(request: Request) {
   }
 
   const ipHash = await hashIpAddress(extractClientIp(request));
-  const lockout = await checkIpLockout(db, ipHash);
+  const lockout = await checkAuthLockout(db, username, ipHash);
   if (lockout.locked) {
     return NextResponse.json(
       {
@@ -139,10 +142,10 @@ export async function POST(request: Request) {
     );
   }
 
-  const verified = findAndVerifyUserByPin(parsedUsers.users, pin);
+  const verified = findAndVerifySecretUser(parsedUsers.users, username, pin);
 
   if (!verified) {
-    const failed = await recordFailedIpLogin(db, ipHash);
+    const failed = await recordFailedLogin(db, username, ipHash);
     if (failed.locked) {
       return NextResponse.json(
         {
@@ -156,14 +159,14 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         ok: false,
-        error: 'PIN inválido.',
+        error: 'Usuário ou PIN inválido.',
         attemptsRemaining: Math.max(0, 5 - failed.attempts),
       },
       { status: 401 }
     );
   }
 
-  await clearIpLockout(db, ipHash);
+  await clearAuthLockout(db, username, ipHash);
 
   const nowIso = new Date().toISOString();
   const defaultAiEnabled = verified.role === 'admin' ? 1 : 0;
@@ -215,7 +218,15 @@ export async function POST(request: Request) {
 
   const response = NextResponse.json({
     ok: true,
-    user: authUser,
+    user: {
+      id: authUser.id,
+      username: authUser.username,
+      displayName: authUser.displayName,
+      role: authUser.role,
+      inHousehold: authUser.inHousehold,
+      aiEnabled: authUser.aiEnabled,
+      aiDailyLimit: authUser.aiDailyLimit,
+    },
     redirectTo: authUser.role === 'restricted_resident' ? '/inara/morador' : '/',
   });
   response.headers.set(

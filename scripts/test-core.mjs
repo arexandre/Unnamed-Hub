@@ -188,15 +188,21 @@ async function main() {
       parseAuthUsersSecretDetailed(JSON.stringify([{ id: 'u1', username: 'admin', pin: '123456', role: 'admin' }])),
       { ok: false, code: 'INVALID_PIN_RULES' }
     );
-    assert.deepEqual(
-      parseAuthUsersSecretDetailed(
-        JSON.stringify([
-          { id: 'u1', username: 'admin', pin: '12345678', role: 'admin' },
-          { id: 'u2', username: 'morador', pin: '12345678', role: 'restricted_resident' },
-        ])
-      ),
-      { ok: false, code: 'DUPLICATE_PIN_CONFIG' }
+    // Same PIN across different usernames is now allowed (username + PIN auth)
+    const sharedPinParsed = parseAuthUsersSecretDetailed(
+      JSON.stringify([
+        { id: 'u1', username: 'admin', displayName: 'Admin', pin: '12345678', role: 'admin' },
+        { id: 'u2', username: 'morador', displayName: 'Morador', pin: '12345678', role: 'restricted_resident' },
+      ])
     );
+    assert.equal(sharedPinParsed.ok, true);
+    if (sharedPinParsed.ok) {
+      assert.equal(sharedPinParsed.users.length, 2);
+      assert.equal(findAndVerifySecretUser(sharedPinParsed.users, 'Admin', '12345678')?.id, 'u1');
+      assert.equal(findAndVerifySecretUser(sharedPinParsed.users, 'morador', '12345678')?.id, 'u2');
+      assert.equal(findAndVerifySecretUser(sharedPinParsed.users, 'morador', '00000000'), null);
+      assert.equal(findAndVerifySecretUser(sharedPinParsed.users, 'unknown', '12345678'), null);
+    }
     assert.equal(findAndVerifyUserByPin(parsedUsers, '12345678')?.id, 'u1');
     assert.equal(findAndVerifyUserByPin(parsedUsers, '654321')?.id, 'u3');
     assert.equal(findAndVerifyUserByPin(parsedUsers, '999999'), null);
