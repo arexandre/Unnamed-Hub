@@ -11,7 +11,7 @@ const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-core-test-'));
 async function main() {
   try {
     execSync(
-      `npx tsc src/core/types.ts src/core/time.ts src/core/streak.ts src/core/ai/config.ts src/core/auth/types.ts src/core/auth/secrets.ts src/core/auth/session.ts src/core/timeWindows.ts src/core/cron/schedule.ts src/core/settings/catalog.ts src/core/settings/cascade.ts src/core/sprint2/progress.ts src/core/sprint2/academia.ts src/core/sprint2/leitura.ts src/core/sprint2/companero.ts --outDir "${outDir}" --module commonjs --target ES2022 --moduleResolution node --esModuleInterop --strict --skipLibCheck`,
+      `npx tsc src/core/types.ts src/core/time.ts src/core/streak.ts src/core/ai/config.ts src/core/auth/types.ts src/core/auth/permissions.ts src/core/auth/secrets.ts src/core/auth/session.ts src/core/timeWindows.ts src/core/cron/schedule.ts src/core/settings/catalog.ts src/core/settings/cascade.ts src/core/sprint2/progress.ts src/core/sprint2/academia.ts src/core/sprint2/leitura.ts src/core/sprint2/companero.ts src/core/sprint3/inara.ts src/core/sprint3/calendar.ts --outDir "${outDir}" --module commonjs --target ES2022 --moduleResolution node --esModuleInterop --strict --skipLibCheck`,
       { stdio: 'inherit' }
     );
 
@@ -414,7 +414,100 @@ async function main() {
     assert.equal(prog.moduleTotals7d.academia.activeDays, 6);
     assert.equal(prog.moduleTotals7d.leitura.points, 12);
 
-    console.log('CORE_TESTS_PASSED (15 suites)');
+    // 16) Sprint 3 — Inara recurrence & filters
+    const {
+      computeNextRecurrenceDate,
+      filterInaraTasks,
+    } = require(path.join(outDir, 'sprint3', 'inara.js'));
+    assert.equal(computeNextRecurrenceDate('2027-01-10', 'none'), null);
+    assert.equal(computeNextRecurrenceDate('2027-01-10', 'daily'), '2027-01-11');
+    assert.equal(computeNextRecurrenceDate('2027-01-10', 'weekly'), '2027-01-17');
+    assert.equal(computeNextRecurrenceDate('2027-01-31', 'monthly'), '2027-02-28');
+    assert.equal(computeNextRecurrenceDate('2028-01-31', 'monthly'), '2028-02-29'); // leap year
+    assert.equal(computeNextRecurrenceDate('2027-12-15', 'monthly'), '2028-01-15');
+    const inaraSample = [
+      { id: '1', status: 'todo', dueDate: '2027-01-09', assignedToUserId: 'u1' },
+      { id: '2', status: 'todo', dueDate: '2027-01-10', assignedToUserId: 'u2' },
+      { id: '3', status: 'doing', dueDate: '2027-01-10', assignedToUserId: null },
+      { id: '4', status: 'done', dueDate: '2027-01-10', assignedToUserId: 'u1' },
+    ];
+    assert.deepEqual(
+      filterInaraTasks(inaraSample, 'overdue', 'u1', '2027-01-10').map((t) => t.id),
+      ['1']
+    );
+    assert.deepEqual(
+      filterInaraTasks(inaraSample, 'mine', 'u1', '2027-01-10').map((t) => t.id),
+      ['1', '3']
+    );
+    assert.deepEqual(
+      filterInaraTasks(inaraSample, 'today', 'u1', '2027-01-10').map((t) => t.id),
+      ['2', '3']
+    );
+    assert.deepEqual(
+      filterInaraTasks(inaraSample, 'done', 'u1', '2027-01-10').map((t) => t.id),
+      ['4']
+    );
+
+    // 17) Sprint 3 — General Calendar aggregation & filters
+    const {
+      aggregateCalendarItems,
+      filterCalendarItems,
+      buildCalendarMonthCells,
+    } = require(path.join(outDir, 'sprint3', 'calendar.js'));
+    const cells = buildCalendarMonthCells('2027-01');
+    assert.equal(cells.length % 7, 0);
+    assert.equal(cells.filter((c) => c.inCurrentMonth).length, 31);
+    const calItems = aggregateCalendarItems({
+      monthYm: '2027-01',
+      calendarEvents: [
+        { id: 'c1', title: 'Dentista', eventDate: '2027-01-12', startTime: '09:30', category: 'saude', notes: '', isHousehold: false },
+        { id: 'c2', title: 'Visita', eventDate: '2027-02-01', startTime: null, category: 'casa', notes: '', isHousehold: true },
+      ],
+      inaraTasks: [
+        { id: 't1', title: 'Lixo', area: 'cozinha', status: 'todo', dueDate: '2027-01-12' },
+      ],
+      workouts: [
+        { id: 'w1', businessDate: '2027-01-10', splitLabel: 'Inferiores', sessionSlot: 'manha', durationMin: 50 },
+      ],
+      readingSessions: [
+        { id: 'r1', businessDate: '2027-01-10', bookTitle: 'Livro A', pagesRead: 20, minutes: 30 },
+      ],
+      goals: [
+        { id: 'g1', title: 'Ler 2 livros', moduleKey: 'leitura', deadlineDate: '2027-01-31', status: 'active', currentValue: 1, targetValue: 2, unit: 'livros' },
+      ],
+    });
+    assert.equal(calItems.length, 5); // c2 is in Feb so excluded
+    assert.equal(filterCalendarItems(calItems, 'casa').length, 1);
+    assert.equal(filterCalendarItems(calItems, 'academia').length, 1);
+    assert.equal(filterCalendarItems(calItems, 'leitura').length, 1);
+    assert.equal(filterCalendarItems(calItems, 'metas').length, 1);
+
+    // 18) Sprint 3 — Resident isolation & Inara permission checks
+    const {
+      isResidentAllowedPath,
+      canAccessInaraResidentApi,
+      canAccessInaraFullApi,
+    } = require(path.join(outDir, 'auth', 'permissions.js'));
+    assert.equal(isResidentAllowedPath('/inara/morador'), true);
+    assert.equal(isResidentAllowedPath('/api/inara/morador'), true);
+    assert.equal(isResidentAllowedPath('/api/inara/morador/tasks/123'), true);
+    assert.equal(isResidentAllowedPath('/api/auth/me'), true);
+    assert.equal(isResidentAllowedPath('/api/events/abc'), true);
+    assert.equal(isResidentAllowedPath('/inara'), false);
+    assert.equal(isResidentAllowedPath('/api/inara'), false);
+    assert.equal(isResidentAllowedPath('/api/inara/tasks'), false);
+    assert.equal(isResidentAllowedPath('/calendario'), false);
+    assert.equal(isResidentAllowedPath('/api/calendar'), false);
+    assert.equal(isResidentAllowedPath('/api/academia'), false);
+    assert.equal(canAccessInaraResidentApi({ role: 'restricted_resident', inHousehold: true }), true);
+    assert.equal(canAccessInaraResidentApi({ role: 'restricted_resident', inHousehold: false }), false);
+    assert.equal(canAccessInaraResidentApi({ role: 'admin', inHousehold: false }), true);
+    assert.equal(canAccessInaraFullApi({ role: 'restricted_resident', inHousehold: true }), false);
+    assert.equal(canAccessInaraFullApi({ role: 'full_user', inHousehold: true }), true);
+    assert.equal(canAccessInaraFullApi({ role: 'full_user', inHousehold: false }), false);
+    assert.equal(canAccessInaraFullApi({ role: 'admin', inHousehold: false }), true);
+
+    console.log('CORE_TESTS_PASSED (18 suites)');
   } finally {
     fs.rmSync(outDir, { recursive: true, force: true });
   }
