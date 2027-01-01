@@ -7,10 +7,10 @@
 
 .filterRow {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--space-1);
-  background-color: var(--bg-surface-subtle);
-  border: var(--border-width) solid var(--border-subtle);
+  background-color: var(--bg-subtle);
+  border: var(--border-width) solid var(--border);
   border-radius: var(--radius-md);
   padding: var(--space-1);
 }
@@ -18,16 +18,50 @@
 .filterBtn {
   min-height: var(--touch-min);
   border-radius: var(--radius-sm);
-  font-size: var(--text-sm);
+  font-size: var(--text-xs);
   font-weight: var(--weight-medium);
   color: var(--text-secondary);
+  transition: background-color var(--transition-fast), color var(--transition-fast);
 }
 
 .filterActive {
   background-color: var(--bg-surface);
-  color: var(--text-primary);
-  border: var(--border-width) solid var(--border-subtle);
+  color: var(--brand-primary);
+  border: var(--border-width) solid var(--border);
   font-weight: var(--weight-semibold);
+}
+
+.chipRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.chip {
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-pill);
+  border: var(--border-width) solid var(--border-strong);
+  background-color: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+}
+
+.chipActive {
+  background-color: var(--brand-primary-soft);
+  border-color: var(--brand-primary-border);
+  color: var(--brand-primary);
+  font-weight: var(--weight-semibold);
+}
+
+.errorText {
+  font-size: var(--text-xs);
+  color: var(--status-alert-text);
+  background-color: var(--status-alert-bg);
+  border: var(--border-width) solid var(--status-alert-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-3);
 }
 
 .list {
@@ -70,19 +104,25 @@
 
 .statusText {
   font-size: var(--text-xs);
-  font-weight: var(--weight-medium);
+  font-weight: var(--weight-semibold);
   padding: 2px var(--space-2);
   border-radius: var(--radius-sm);
-  border: var(--border-width) solid var(--border-subtle);
-  background-color: var(--bg-surface-subtle);
+  border: var(--border-width) solid var(--border);
+  background-color: var(--bg-subtle);
   color: var(--text-secondary);
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .statusDone {
-  background-color: var(--status-ok-bg);
-  border-color: var(--status-ok-border);
-  color: var(--status-ok-text);
+  background-color: var(--brand-accent);
+  border-color: var(--brand-accent-border);
+  color: var(--brand-accent-ink);
+}
+
+.statusArchived {
+  background-color: var(--bg-subtle);
+  color: var(--text-muted);
 }
 
 .progressRow {
@@ -111,7 +151,8 @@
   justify-content: space-between;
   gap: var(--space-2);
   padding-top: var(--space-2);
-  border-top: var(--border-width) solid var(--border-subtle);
+  border-top: var(--border-width) solid var(--border);
+  flex-wrap: wrap;
 }
 
 .milestoneControls {
@@ -124,8 +165,8 @@
   width: var(--touch-min);
   height: var(--touch-min);
   border-radius: var(--radius-md);
-  border: var(--border-width) solid var(--border-subtle);
-  background-color: var(--bg-surface-subtle);
+  border: var(--border-width) solid var(--border);
+  background-color: var(--bg-subtle);
   color: var(--text-primary);
   display: inline-flex;
   align-items: center;
@@ -133,6 +174,10 @@
 
   &:hover:not(:disabled) {
     background-color: var(--bg-surface-hover);
+  }
+
+  &:disabled {
+    opacity: 0.45;
   }
 }
 
@@ -166,12 +211,28 @@
   height: var(--touch-min);
   padding: 0 var(--space-3);
   border-radius: var(--radius-md);
-  border: var(--border-width) solid var(--border-strong);
-  background-color: var(--bg-surface);
-  color: var(--text-primary);
+  background-color: var(--brand-primary);
+  color: var(--brand-primary-ink);
   font-size: var(--text-sm);
-  font-weight: var(--weight-medium);
+  font-weight: var(--weight-semibold);
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
+
+  &:hover {
+    background-color: var(--brand-primary-hover);
+  }
+}
+
+@media (min-width: 900px) {
+  .page {
+    padding: 0;
+  }
+
+  .list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-4);
+    align-items: start;
+  }
 }

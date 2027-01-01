@@ -5,10 +5,97 @@
   padding: var(--space-4);
 }
 
-.sectionCard {
+.tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-subtle);
+  border: var(--border-width) solid var(--border);
+}
+
+.tabBtn {
+  min-height: var(--touch-min);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  color: var(--text-secondary);
+}
+
+.tabActive {
+  background-color: var(--bg-surface);
+  color: var(--brand-primary);
+  border: var(--border-width) solid var(--border);
+  font-weight: var(--weight-semibold);
+}
+
+.grid {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
+}
+
+.column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.sectionCard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.formHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.cardHeading {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+}
+
+.creatineCard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.creatineLeft {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.creatineIcon {
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius-md);
+  background-color: var(--brand-primary-soft);
+  border: var(--border-width) solid var(--brand-primary-border);
+  color: var(--brand-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.creatineIconDone {
+  background-color: var(--brand-accent);
+  border-color: var(--brand-accent-border);
+  color: var(--brand-accent-ink);
 }
 
 .fieldLabel {
@@ -25,27 +112,34 @@
   gap: var(--space-2);
 }
 
+.slotGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.row2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
 .chip {
   min-height: var(--touch-min);
   padding: 0 var(--space-3);
   border-radius: var(--radius-md);
   border: var(--border-width) solid var(--border-strong);
-  background-color: var(--bg-surface-subtle);
+  background-color: var(--bg-subtle);
   color: var(--text-secondary);
   font-size: var(--text-sm);
   font-weight: var(--weight-medium);
 }
 
 .chipActive {
-  background-color: var(--accent-primary);
-  border-color: var(--accent-primary);
-  color: var(--text-inverse);
-}
-
-.turnGrid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: var(--space-2);
+  background-color: var(--brand-primary);
+  border-color: var(--brand-primary);
+  color: var(--brand-primary-ink);
+  font-weight: var(--weight-semibold);
 }
 
 .statsRow {
@@ -65,13 +159,14 @@
 .statsMeta {
   font-size: var(--text-xs);
   color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
-.feedback {
+.errorText {
   font-size: var(--text-xs);
-  color: var(--status-ok-text);
-  background-color: var(--status-ok-bg);
-  border: var(--border-width) solid var(--status-ok-border);
+  color: var(--status-alert-text);
+  background-color: var(--status-alert-bg);
+  border: var(--border-width) solid var(--status-alert-border);
   border-radius: var(--radius-md);
   padding: var(--space-2) var(--space-3);
 }
@@ -79,7 +174,7 @@
 .list {
   display: flex;
   flex-direction: column;
-  border: var(--border-width) solid var(--border-subtle);
+  border: var(--border-width) solid var(--border);
   border-radius: var(--radius-lg);
   background-color: var(--bg-surface);
   overflow: hidden;
@@ -91,7 +186,7 @@
   justify-content: space-between;
   gap: var(--space-2);
   padding: var(--space-3) var(--space-4);
-  border-bottom: var(--border-width) solid var(--border-subtle);
+  border-bottom: var(--border-width) solid var(--border);
 
   &:last-child {
     border-bottom: none;
@@ -114,6 +209,7 @@
 .meta {
   font-size: var(--text-xs);
   color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
 .note {
@@ -136,5 +232,106 @@
   &:hover {
     background-color: var(--status-alert-bg);
     color: var(--status-alert-text);
+  }
+}
+
+.bioGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.bioBox {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-subtle);
+  border: var(--border-width) solid var(--border);
+}
+
+.bioLabel {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.bioValue {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+.bioDelta {
+  font-size: 11px;
+  color: var(--brand-primary);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+.chartWrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: var(--border-width) solid var(--border);
+}
+
+.miniToggle {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-subtle);
+  border: var(--border-width) solid var(--border);
+}
+
+.miniBtn {
+  min-height: 28px;
+  padding: 0 var(--space-2);
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: var(--weight-medium);
+  color: var(--text-secondary);
+}
+
+.miniBtnActive {
+  background-color: var(--brand-primary);
+  color: var(--brand-primary-ink);
+}
+
+.sparkSvg {
+  width: 100%;
+  height: auto;
+  display: block;
+  background-color: var(--bg-subtle);
+  border-radius: var(--radius-md);
+  border: var(--border-width) solid var(--border);
+}
+
+.sparkLine {
+  stroke: var(--brand-primary);
+  stroke-width: 2.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sparkDot {
+  fill: var(--brand-accent);
+  stroke: var(--brand-primary);
+  stroke-width: 1.5;
+}
+
+@media (min-width: 900px) {
+  .page {
+    padding: 0;
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    gap: var(--space-6);
+    align-items: start;
   }
 }

@@ -5,11 +5,13 @@ import { saveKnownProfile } from './auth/localProfiles';
 import type { AuthUser } from './auth/types';
 import {
   flushCheckinQueue,
+  removeFromQueue,
   sendOrQueueCheckin,
   subscribeQueueCount,
 } from './offline/checkinQueue';
 import { DEFAULT_MODULE_ORDER } from './settings/catalog';
 import type { ResolvedSettingMeta } from './settings/cascade';
+import type { ProgressApiResponse } from './sprint2/types';
 import { DEFAULT_TIME_WINDOW_TEMPLATES, type TimeWindow } from './timeWindows';
 import type { LogicalDate, ModuleId } from './types';
 
@@ -30,8 +32,14 @@ interface SessionContextValue {
   pendingOfflineCount: number;
   undoToast: UndoToastState | null;
   completedModuleTodayMap: Record<string, string>; // moduleId -> latest clientEventId today
+  progressData: ProgressApiResponse | null;
+  progressLoaded: boolean;
+  dataVersion: number;
 
   refreshServerState: () => Promise<void>;
+  refreshProgress: () => Promise<void>;
+  notifyDataChanged: () => void;
+  showUndoToast: (toast: UndoToastState) => void;
   saveUserSetting: (key: string, value: unknown) => Promise<{ ok: boolean; error?: string }>;
   setTimeWindowsLocal: (windows: TimeWindow[]) => void;
   setPendingAiCount: (count: number) => void;
@@ -83,10 +91,44 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [pendingOfflineCount, setPendingOfflineCount] = useState(0);
   const [undoToast, setUndoToast] = useState<UndoToastState | null>(null);
   const [completedModuleTodayMap, setCompletedModuleTodayMap] = useState<Record<string, string>>({});
+  const [progressData, setProgressData] = useState<ProgressApiResponse | null>(null);
+  const [progressLoaded, setProgressLoaded] = useState(false);
+  const [dataVersion, setDataVersion] = useState(0);
+
+  const notifyDataChanged = useCallback(() => {
+    setDataVersion((v) => v + 1);
+  }, []);
+
+  const showUndoToast = useCallback((toast: UndoToastState) => {
+    setUndoToast(toast);
+  }, []);
+
+  const refreshProgress = useCallback(async () => {
+    if (typeof window !== 'undefined' && window.location.pathname === '/login') {
+      setProgressLoaded(true);
+      return;
+    }
+    try {
+      const res = await fetch('/api/progress', { cache: 'no-store' });
+      if (!res.ok) {
+        setProgressLoaded(true);
+        return;
+      }
+      const data = (await res.json()) as ProgressApiResponse;
+      if (data.ok) {
+        setProgressData(data);
+      }
+    } catch {
+      // Offline mode: keep cached progress.
+    } finally {
+      setProgressLoaded(true);
+    }
+  }, []);
 
   const refreshServerState = useCallback(async () => {
     if (typeof window !== 'undefined' && window.location.pathname === '/login') {
       setAuthLoaded(true);
+      setProgressLoaded(true);
       return;
     }
     try {
@@ -122,13 +164,18 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         if (Array.isArray(data.timeWindows) && data.timeWindows.length > 0) {
           setTimeWindows(data.timeWindows);
         }
+        if (data.user.role !== 'restricted_resident') {
+          void refreshProgress();
+        } else {
+          setProgressLoaded(true);
+        }
       }
     } catch {
       // Offline mode: keep existing state.
     } finally {
       setAuthLoaded(true);
     }
-  }, []);
+  }, [refreshProgress]);
 
   useEffect(() => {
     void refreshServerState();
@@ -137,18 +184,33 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const unsubscribe = subscribeQueueCount((count) => setPendingOfflineCount(count));
     const handleOnline = () => {
-      void flushCheckinQueue();
+      void flushCheckinQueue().then((res) => {
+        if (res.flushed > 0) {
+          notifyDataChanged();
+          void refreshProgress();
+        }
+      });
     };
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
-        void flushCheckinQueue();
+        void flushCheckinQueue().then((res) => {
+          if (res.flushed > 0) {
+            notifyDataChanged();
+            void refreshProgress();
+          }
+        });
       }
     };
 
     window.addEventListener('online', handleOnline);
     window.addEventListener('focus', handleOnline);
     document.addEventListener('visibilitychange', handleVisibility);
-    void flushCheckinQueue();
+    void flushCheckinQueue().then((res) => {
+      if (res.flushed > 0) {
+        notifyDataChanged();
+        void refreshProgress();
+      }
+    });
 
     return () => {
       unsubscribe();
@@ -156,11 +218,15 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener('focus', handleOnline);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, []);
+  }, [notifyDataChanged, refreshProgress]);
 
   const flushOfflineNow = useCallback(async () => {
-    await flushCheckinQueue();
-  }, []);
+    const res = await flushCheckinQueue();
+    if (res.flushed > 0) {
+      notifyDataChanged();
+      await refreshProgress();
+    }
+  }, [notifyDataChanged, refreshProgress]);
 
   const saveUserSetting = useCallback(async (key: string, value: unknown) => {
     try {
@@ -180,11 +246,14 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       }
       if (data.values) setSettingsValues(data.values);
       if (data.meta) setSettingsMeta(data.meta);
+      if (key.startsWith('streak.') || key.startsWith('modules.')) {
+        void refreshProgress();
+      }
       return { ok: true };
     } catch {
       return { ok: false, error: 'Sem conexão com o servidor.' };
     }
-  }, []);
+  }, [refreshProgress]);
 
   const sendCheckin = useCallback(
     async (input: {
@@ -216,9 +285,13 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         moduleId: input.moduleId,
         queued: result.queued,
       });
+      if (result.synced) {
+        notifyDataChanged();
+        void refreshProgress();
+      }
       return result;
     },
-    []
+    [notifyDataChanged, refreshProgress]
   );
 
   const undoCheckin = useCallback(
@@ -226,6 +299,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       const targetId = clientEventId ?? undoToast?.clientEventId;
       if (!targetId) return false;
       const targetModule = undoToast?.moduleId;
+
+      removeFromQueue(targetId);
 
       try {
         await fetch(`/api/events/${encodeURIComponent(targetId)}`, { method: 'DELETE' });
@@ -241,9 +316,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
           return next;
         });
       }
+      notifyDataChanged();
+      void refreshProgress();
       return true;
     },
-    [undoToast]
+    [notifyDataChanged, refreshProgress, undoToast]
   );
 
   const dismissUndoToast = useCallback(() => setUndoToast(null), []);
@@ -272,7 +349,13 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         pendingOfflineCount,
         undoToast,
         completedModuleTodayMap,
+        progressData,
+        progressLoaded,
+        dataVersion,
         refreshServerState,
+        refreshProgress,
+        notifyDataChanged,
+        showUndoToast,
         saveUserSetting,
         setTimeWindowsLocal: setTimeWindows,
         setPendingAiCount,
