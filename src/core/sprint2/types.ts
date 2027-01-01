@@ -54,6 +54,15 @@ export interface TodayModulesSummary {
     waterMlTarget: number;
     mealsCount: number;
   };
+  avenca?: {
+    currentShift: 'manha' | 'noite';
+    manhaDone: boolean;
+    noiteDone: boolean;
+    manhaLogId: string | null;
+    noiteLogId: string | null;
+    manhaStepsTotal: number;
+    noiteStepsTotal: number;
+  };
   inara?: {
     pendingCount: number;
     overdueCount: number;

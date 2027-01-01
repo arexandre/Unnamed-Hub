@@ -8,6 +8,12 @@ import {
 } from '@/core/sprint2/companero';
 import { evaluateProgressFromEvents } from '@/core/sprint2/progress';
 import type { D1Goal, GoalModuleKey, GoalPeriodType, GoalStatus } from '@/core/sprint2/types';
+import {
+  detectAvencaShift,
+  getLogicalWeekday,
+  parseDaysOfWeek,
+  type AvencaShift,
+} from '@/core/sprint4/avenca';
 import { DEFAULT_DAILY_FLOOR, DEFAULT_DAILY_FULL_GOAL } from '@/core/streak';
 import { addLogicalDays, getLogicalDate } from '@/core/time';
 import type { HabitEvent, ModuleId } from '@/core/types';
@@ -297,6 +303,39 @@ export async function GET(request: Request) {
     };
   }
 
+  const todayWeekday = getLogicalWeekday(logicalToday);
+  const currentAvencaShift = detectAvencaShift(new Date());
+
+  const [avencaStepsRes, avencaTodayLogsRes] = await Promise.all([
+    db
+      .prepare(
+        `SELECT s.shift, s.days_of_week_json
+           FROM avenca_routine_steps s
+           INNER JOIN avenca_products p ON p.id = s.product_id AND p.user_id = s.user_id
+          WHERE s.user_id = ? AND s.is_active = 1 AND p.status != 'archived'`
+      )
+      .bind(user.id)
+      .all<{ shift: AvencaShift; days_of_week_json: string }>(),
+    db
+      .prepare(
+        `SELECT id, shift FROM avenca_logs
+          WHERE user_id = ? AND business_date = ? AND deleted_at IS NULL`
+      )
+      .bind(user.id, logicalToday)
+      .all<{ id: string; shift: AvencaShift }>(),
+  ]);
+
+  let manhaStepsTotal = 0;
+  let noiteStepsTotal = 0;
+  for (const st of avencaStepsRes.results ?? []) {
+    if (parseDaysOfWeek(st.days_of_week_json).includes(todayWeekday)) {
+      if (st.shift === 'manha') manhaStepsTotal += 1;
+      else noiteStepsTotal += 1;
+    }
+  }
+  const manhaLog = (avencaTodayLogsRes.results ?? []).find((l) => l.shift === 'manha') ?? null;
+  const noiteLog = (avencaTodayLogsRes.results ?? []).find((l) => l.shift === 'noite') ?? null;
+
   return NextResponse.json({
     ok: true,
     logicalToday,
@@ -335,6 +374,15 @@ export async function GET(request: Request) {
         totalWaterMl,
         waterMlTarget: targets.waterMlTarget,
         mealsCount,
+      },
+      avenca: {
+        currentShift: currentAvencaShift,
+        manhaDone: Boolean(manhaLog),
+        noiteDone: Boolean(noiteLog),
+        manhaLogId: manhaLog?.id ?? null,
+        noiteLogId: noiteLog?.id ?? null,
+        manhaStepsTotal,
+        noiteStepsTotal,
       },
       inara: inaraSummary,
     },

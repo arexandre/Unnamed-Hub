@@ -67,7 +67,7 @@ export async function GET(request: Request) {
   const { start, end } = getMonthRange(monthYm);
   const canSeeHousehold = user.inHousehold || user.role === 'admin';
 
-  const [calEventsRes, inaraTasksRes, workoutsRes, readingsRes, goalsRes] = await Promise.all([
+  const [calEventsRes, inaraTasksRes, workoutsRes, readingsRes, avencaLogsRes, goalsRes] = await Promise.all([
     canSeeHousehold
       ? db
           .prepare(
@@ -126,6 +126,21 @@ export async function GET(request: Request) {
       .all<ReadingRow>(),
     db
       .prepare(
+        `SELECT id, business_date, shift, completed_step_ids_json
+           FROM avenca_logs
+          WHERE user_id = ? AND deleted_at IS NULL
+            AND business_date >= ? AND business_date <= ?
+          ORDER BY business_date ASC`
+      )
+      .bind(user.id, start, end)
+      .all<{
+        id: string;
+        business_date: string;
+        shift: 'manha' | 'noite';
+        completed_step_ids_json: string;
+      }>(),
+    db
+      .prepare(
         `SELECT id, title, module_key, deadline_date, status, current_value, target_value, unit
            FROM goals
           WHERE user_id = ? AND status != 'archived'
@@ -168,6 +183,21 @@ export async function GET(request: Request) {
       pagesRead: Number(r.pages_read ?? 0),
       minutes: r.minutes !== null ? Number(r.minutes) : null,
     })),
+    avencaLogs: (avencaLogsRes.results ?? []).map((r) => {
+      let completedCount = 0;
+      try {
+        const parsed = JSON.parse(r.completed_step_ids_json);
+        if (Array.isArray(parsed)) completedCount = parsed.length;
+      } catch {
+        completedCount = 0;
+      }
+      return {
+        id: r.id,
+        businessDate: r.business_date,
+        shift: r.shift,
+        completedCount,
+      };
+    }),
     goals: (goalsRes.results ?? []).map((r) => ({
       id: r.id,
       title: r.title,

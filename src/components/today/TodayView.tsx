@@ -3,17 +3,20 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { CalendarDays, Check, Shield } from 'lucide-react';
+import { useAppearance } from '@/core/AppearanceProvider';
 import { useHub } from '@/core/HubProvider';
 import { useSession } from '@/core/SessionProvider';
+import { formatDynamicGreeting } from '@/core/appearance/googleFonts';
 import { getEnabledModules, MODULE_MAP } from '@/core/moduleRegistry';
 import { getAreaLabel } from '@/core/sprint3/inara';
+import { detectAvencaShift } from '@/core/sprint4/avenca';
 import { formatLogicalDatePtBr, formatShortDate, getCurrentTurn } from '@/core/time';
 import { formatSaoPauloHhmm, getActiveTimeWindow } from '@/core/timeWindows';
 import type { ModuleId } from '@/core/types';
 import { computeGoalProgress } from '@/modules/goals/logic';
 import { ModuleIcon } from '@/components/shell/moduleIcons';
 import { PageHeader } from '@/components/shell/PageHeader';
-import { BrandStars } from '@/components/ui/BrandStars';
+import { BrandMark } from '@/components/ui/BrandMark';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ProgressBar } from '@/components/ui/ProgressBar';
 import { SectionHeader } from '@/components/ui/SectionHeader';
@@ -40,8 +43,16 @@ export function TodayView() {
     showUndoToast,
   } = useSession();
 
+  const { effectiveAppearance } = useAppearance();
   const streak = progressData?.streak ?? localStreak;
   const canUseHousehold = authUser?.inHousehold === true || authUser?.role === 'admin';
+  const greetingTitle =
+    formatDynamicGreeting({
+      displayName: authUser?.displayName ?? '',
+      greetingName: effectiveAppearance.greetingName,
+      greetingEnabled: effectiveAppearance.greetingEnabled,
+    }) ?? 'Hub';
+  const monogramChar = (effectiveAppearance.greetingName || authUser?.displayName || 'H').charAt(0);
 
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const [compactVisible, setCompactVisible] = useState(false);
@@ -245,15 +256,49 @@ export function TodayView() {
         });
         break;
       }
-      case 'avenca':
-        completeAvencaTurn(turn);
+      case 'avenca': {
+        const avShift = detectAvencaShift(new Date());
+        const avLabel = `Avenca · ${avShift === 'manha' ? 'Manhã' : 'Noite'}`;
+        try {
+          const res = await fetch('/api/avenca/logs', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              businessDate,
+              shift: avShift,
+              completedStepIds: [],
+            }),
+          });
+          const json = (await res.json()) as {
+            ok: boolean;
+            eventId?: string;
+            clientEventId?: string;
+          };
+          if (res.ok && json.ok) {
+            if (json.clientEventId || json.eventId) {
+              showUndoToast({
+                clientEventId: json.clientEventId ?? json.eventId!,
+                label: avLabel,
+                moduleId: 'avenca',
+                queued: false,
+              });
+            }
+            notifyDataChanged();
+            void refreshProgress();
+            return;
+          }
+        } catch {
+          // Offline fallback below
+        }
+        completeAvencaTurn(avShift);
         await sendCheckin({
           moduleId,
-          label: `Avenca (${turn === 'manha' ? 'Manhã' : 'Noite'})`,
+          label: avLabel,
           points: weight,
           logicalDate: businessDate,
         });
         break;
+      }
       case 'companero':
         try {
           const res = await fetch('/api/companero/logs', {
@@ -347,11 +392,18 @@ export function TodayView() {
         return 'Sem livro ativo';
       }
       case 'avenca': {
+        const av = progressData?.todayModulesSummary.avenca;
+        if (av) {
+          const isNight = av.currentShift === 'noite';
+          const done = isNight ? av.noiteDone : av.manhaDone;
+          const total = isNight ? av.noiteStepsTotal : av.manhaStepsTotal;
+          const shiftName = isNight ? 'Noite' : 'Manhã';
+          if (done) return `${shiftName} concluída`;
+          if (total > 0) return `${shiftName}: ${total} etapa(s) hoje`;
+          return `Rotina · ${shiftName}`;
+        }
         const turn = getCurrentTurn();
-        const steps = state.avencaSteps.filter((s) => s.turn === turn);
-        const checked = state.avencaDays[logicalToday]?.checkedStepIds ?? [];
-        const done = steps.filter((s) => checked.includes(s.id)).length;
-        return `${turn === 'manha' ? 'Manhã' : 'Noite'}: ${done}/${steps.length} passos`;
+        return `Rotina · ${turn === 'manha' ? 'Manhã' : 'Noite'}`;
       }
       case 'companero': {
         if (live) {
@@ -382,7 +434,7 @@ export function TodayView() {
   return (
     <>
       <PageHeader
-        title="Hub"
+        title={greetingTitle}
         subtitle={dateSubtitle}
         right={
           <Link
@@ -405,7 +457,7 @@ export function TodayView() {
         <div className={styles.compactInner}>
           <div className={styles.compactMeta}>
             <span className={styles.compactStar}>
-              <BrandStars variant="mark" size={14} />
+              <BrandMark icon={effectiveAppearance.brandIcon} monogramChar={monogramChar} size={14} />
               {streak.currentStreak} dias
             </span>
             <span className={styles.sep}>•</span>
@@ -436,7 +488,7 @@ export function TodayView() {
           <div className={styles.heroTop}>
             <div className={styles.heroCountWrap}>
               <span className={styles.heroStar} aria-hidden="true">
-                <BrandStars variant="mark" size={26} />
+                <BrandMark icon={effectiveAppearance.brandIcon} monogramChar={monogramChar} size={26} />
               </span>
               <span className={styles.heroNumber}>{streak.currentStreak}</span>
               <div className={styles.heroLabelBlock}>

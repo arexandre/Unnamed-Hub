@@ -1,12 +1,13 @@
 import type { LogicalDate } from '../types';
 
 export type CalendarCategoryKey = 'pessoal' | 'casa' | 'saude' | 'estudo' | 'trabalho';
-export type CalendarSourceFilter = 'all' | 'pessoal' | 'casa' | 'academia' | 'leitura' | 'metas';
+export type CalendarSourceFilter = 'all' | 'pessoal' | 'casa' | 'academia' | 'leitura' | 'avenca' | 'metas';
 export type CalendarItemSource =
   | 'calendar_event'
   | 'inara_task'
   | 'gym_workout'
   | 'reading_session'
+  | 'avenca_log'
   | 'goal_deadline';
 
 export const CALENDAR_CATEGORIES: { key: CalendarCategoryKey; label: string }[] = [
@@ -23,6 +24,7 @@ export const CALENDAR_FILTERS: { key: CalendarSourceFilter; label: string }[] = 
   { key: 'casa', label: 'Casa' },
   { key: 'academia', label: 'Academia' },
   { key: 'leitura', label: 'Leitura' },
+  { key: 'avenca', label: 'Avenca' },
   { key: 'metas', label: 'Metas' },
 ];
 
@@ -166,6 +168,12 @@ export function aggregateCalendarItems(input: {
     pagesRead: number;
     minutes: number | null;
   }[];
+  avencaLogs?: {
+    id: string;
+    businessDate: string;
+    shift: 'manha' | 'noite';
+    completedCount: number;
+  }[];
   goals: {
     id: string;
     title: string;
@@ -247,6 +255,22 @@ export function aggregateCalendarItems(input: {
       href: '/leitura',
       filterBucket: 'leitura',
       tone: 'primary',
+      completed: true,
+    });
+  }
+
+  for (const av of input.avencaLogs ?? []) {
+    if (!inMonth(av.businessDate)) continue;
+    items.push({
+      id: `av_${av.id}`,
+      source: 'avenca_log',
+      date: av.businessDate,
+      time: null,
+      title: `Avenca · ${av.shift === 'manha' ? 'Manhã' : 'Noite'}`,
+      subtitle: `${av.completedCount} etapa(s) concluída(s)`,
+      href: '/avenca',
+      filterBucket: 'avenca',
+      tone: av.shift === 'manha' ? 'primary' : 'green',
       completed: true,
     });
   }

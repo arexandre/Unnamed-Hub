@@ -18,19 +18,21 @@ import {
   X,
 } from 'lucide-react';
 import { getProfileInitials, getRoleLabel } from '@/core/auth/localProfiles';
+import { useAppearance } from '@/core/AppearanceProvider';
 import { useHub } from '@/core/HubProvider';
 import { useSession } from '@/core/SessionProvider';
 import { WORKOUT_SLOTS, WORKOUT_SPLITS, type WorkoutSlotKey } from '@/core/sprint2/academia';
 import { MEAL_SLOTS, type MealSlotKey } from '@/core/sprint2/companero';
 import { SHOPPING_CATEGORIES, type ShoppingCategoryKey } from '@/core/sprint3/inara';
 import { CALENDAR_CATEGORIES, type CalendarCategoryKey } from '@/core/sprint3/calendar';
-import { BrandStars } from '@/components/ui/BrandStars';
+import { detectAvencaShift, type AvencaShift } from '@/core/sprint4/avenca';
+import { BrandMark } from '@/components/ui/BrandMark';
 import { Sheet } from '@/components/ui/Sheet';
 import { Button } from '@/components/ui/Button';
 import { ModuleIcon } from './moduleIcons';
 import styles from './AppShell.module.scss';
 
-type QuickPanel = 'menu' | 'treino' | 'refeicao' | 'leitura' | 'inara_task' | 'shopping' | 'calendar';
+type QuickPanel = 'menu' | 'treino' | 'refeicao' | 'leitura' | 'avenca' | 'inara_task' | 'shopping' | 'calendar';
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -51,12 +53,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     logout,
   } = useSession();
 
+  const { effectiveAppearance } = useAppearance();
+  const monogramChar = (effectiveAppearance.greetingName || authUser?.displayName || 'H').charAt(0);
   const canUseHousehold = authUser?.inHousehold === true || authUser?.role === 'admin';
 
   const [quickOpen, setQuickOpen] = useState(false);
   const [quickPanel, setQuickPanel] = useState<QuickPanel>('menu');
   const [quickBusy, setQuickBusy] = useState(false);
   const [quickError, setQuickError] = useState('');
+
+  // Quick Avenca mini-form
+  const [avShift, setAvShift] = useState<AvencaShift>(() => detectAvencaShift(new Date()));
 
   // Quick treino mini-form
   const [wkSlot, setWkSlot] = useState<WorkoutSlotKey>('manha');
@@ -453,12 +460,63 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
   }
 
+  async function handleQuickAvencaSubmit(selectedShift: AvencaShift) {
+    if (quickBusy) return;
+    setQuickBusy(true);
+    setQuickError('');
+    const label = `Avenca · ${selectedShift === 'manha' ? 'Manhã' : 'Noite'}`;
+    try {
+      const res = await fetch('/api/avenca/logs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          businessDate: logicalToday,
+          shift: selectedShift,
+          completedStepIds: [],
+        }),
+      });
+      const json = (await res.json()) as {
+        ok: boolean;
+        eventId?: string;
+        clientEventId?: string;
+        error?: string;
+      };
+      if (!res.ok || !json.ok) {
+        setQuickError(json.error ?? 'Erro ao salvar rotina Avenca.');
+        return;
+      }
+      closeQuickSheet();
+      if (json.clientEventId || json.eventId) {
+        showUndoToast({
+          clientEventId: json.clientEventId ?? json.eventId!,
+          label,
+          moduleId: 'avenca',
+          queued: false,
+        });
+      }
+      notifyDataChanged();
+      void refreshProgress();
+    } catch {
+      completeAvencaTurn(selectedShift);
+      closeQuickSheet();
+      await sendCheckin({
+        moduleId: 'avenca',
+        label,
+        points: 2,
+        logicalDate: logicalToday,
+        actionType: selectedShift === 'manha' ? 'rotina_manha' : 'rotina_noite',
+      });
+    } finally {
+      setQuickBusy(false);
+    }
+  }
+
   return (
     <div className={styles.viewport}>
       <aside className={styles.sidebar} aria-label="Navegação lateral">
         <div className={styles.brandRow}>
           <span className={styles.brandMark} aria-hidden="true">
-            <BrandStars variant="mark" size={19} />
+            <BrandMark icon={effectiveAppearance.brandIcon} monogramChar={monogramChar} size={19} />
           </span>
           <span className={styles.brandName}>Hub</span>
         </div>
@@ -689,6 +747,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               ? 'Refeição rápida'
               : quickPanel === 'leitura'
               ? 'Registrar leitura'
+              : quickPanel === 'avenca'
+              ? 'Rotina Avenca'
               : quickPanel === 'inara_task'
               ? 'Nova tarefa na Inara'
               : quickPanel === 'shopping'
@@ -847,20 +907,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <button
                 type="button"
                 className={styles.quickRow}
-                onClick={() =>
-                  void handleQuickFallbackAction(
-                    () => completeAvencaTurn('manha'),
-                    'avenca',
-                    'Avenca concluída',
-                    2
-                  )
-                }
+                onClick={() => {
+                  setQuickError('');
+                  setAvShift(detectAvencaShift(new Date()));
+                  setQuickPanel('avenca');
+                }}
               >
                 <span className={styles.quickLeft}>
                   <span className={styles.quickIconBox}>
                     <ModuleIcon id="avenca" />
                   </span>
-                  <span className={styles.quickLabel}>Concluir Avenca (Manhã)</span>
+                  <span className={styles.quickLabel}>Rotina Avenca (Manhã / Noite)</span>
                 </span>
                 <span className={styles.quickMeta}>+2 pts</span>
               </button>
@@ -885,6 +942,39 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </span>
                 <span className={styles.quickMeta}>+2 pts</span>
               </button>
+            </div>
+          ) : quickPanel === 'avenca' ? (
+            <div className={styles.quickForm}>
+              <div className={styles.quickChipRow}>
+                <button
+                  type="button"
+                  className={`${styles.quickChip} ${avShift === 'manha' ? styles.quickChipActive : ''}`}
+                  onClick={() => setAvShift('manha')}
+                >
+                  Manhã
+                </button>
+                <button
+                  type="button"
+                  className={`${styles.quickChip} ${avShift === 'noite' ? styles.quickChipActive : ''}`}
+                  onClick={() => setAvShift('noite')}
+                >
+                  Noite
+                </button>
+              </div>
+              <div className={styles.quickFormActions}>
+                <Button variant="ghost" onClick={() => setQuickPanel('menu')}>
+                  Voltar
+                </Button>
+                <Button
+                  variant="primary"
+                  disabled={quickBusy}
+                  onClick={() => void handleQuickAvencaSubmit(avShift)}
+                >
+                  {quickBusy
+                    ? 'Salvando...'
+                    : `Concluir ${avShift === 'manha' ? 'Manhã' : 'Noite'}`}
+                </Button>
+              </div>
             </div>
           ) : quickPanel === 'treino' ? (
             <form onSubmit={(e) => void handleQuickWorkoutSubmit(e)} className={styles.quickForm}>
