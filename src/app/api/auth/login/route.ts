@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server';
+import { resolveHybridLoginMode, type D1AuthRole } from '@/core/auth/d1AuthRules';
+import { countActiveD1Users, syncAuthUserToLegacyUsers } from '@/core/auth/d1Users';
 import { readAuthSecrets } from '@/core/auth/env';
 import {
   checkAuthLockout,
@@ -7,6 +9,7 @@ import {
   hashIpAddress,
   recordFailedLogin,
 } from '@/core/auth/lockout';
+import { verifyPin } from '@/core/auth/pinHash';
 import {
   findAndVerifySecretUser,
   parseAuthUsersSecretDetailed,
@@ -22,6 +25,16 @@ import { getD1Database } from '@/core/db/d1';
 import { ensureUserSeeded } from '@/core/db/seedUser';
 
 export const dynamic = 'force-dynamic';
+
+interface D1AuthUserRow {
+  id: string;
+  username: string;
+  display_name: string;
+  role: D1AuthRole;
+  in_household: number;
+  pin_hash: string;
+  is_active: number;
+}
 
 interface DbUserRow {
   id: string;
@@ -77,16 +90,6 @@ export async function POST(request: Request) {
   }
 
   const { usersSecretRaw, sessionSecret } = await readAuthSecrets();
-  if (!usersSecretRaw) {
-    return NextResponse.json(
-      {
-        ok: false,
-        code: 'MISSING_AUTH_USERS_SECRET',
-        error: 'Segredo AUTH_USERS_SECRET não configurado no servidor.',
-      },
-      { status: 503 }
-    );
-  }
 
   if (!sessionSecret) {
     return NextResponse.json(
@@ -110,19 +113,40 @@ export async function POST(request: Request) {
     );
   }
 
-  const parsedUsers = parseAuthUsersSecretDetailed(usersSecretRaw);
-  if (!parsedUsers.ok) {
-    const errorMessage =
-      parsedUsers.code === 'INVALID_AUTH_USERS_JSON'
-        ? 'Formato JSON inválido em AUTH_USERS_SECRET.'
-        : parsedUsers.code === 'INVALID_PIN_RULES'
-        ? 'Nenhum usuário válido em AUTH_USERS_SECRET (verifique a regra de dígitos do PIN).'
-        : 'Segredo AUTH_USERS_SECRET não configurado no servidor.';
+  const [activeD1UserCount, d1User] = await Promise.all([
+    countActiveD1Users(db),
+    db
+      .prepare(
+        `SELECT id, username, display_name, role, in_household, pin_hash, is_active
+           FROM auth_users
+          WHERE username = ?`
+      )
+      .bind(username)
+      .first<D1AuthUserRow>(),
+  ]);
 
+  const parsedEnv = usersSecretRaw ? parseAuthUsersSecretDetailed(usersSecretRaw) : null;
+
+  const loginMode = resolveHybridLoginMode({
+    activeD1UserCount,
+    hasD1RecordForUsername: Boolean(d1User),
+    d1RecordActive: d1User?.is_active === 1,
+    envSecretPresent: Boolean(usersSecretRaw),
+    envSecretParseOk: Boolean(parsedEnv?.ok),
+    envSecretErrorCode: parsedEnv && !parsedEnv.ok ? parsedEnv.code : undefined,
+  });
+
+  if (loginMode.action === 'error_503') {
+    const errorMessage =
+      loginMode.code === 'INVALID_AUTH_USERS_JSON'
+        ? 'Formato JSON inválido em AUTH_USERS_SECRET.'
+        : loginMode.code === 'INVALID_PIN_RULES'
+        ? 'Nenhum usuário válido em AUTH_USERS_SECRET (verifique a regra de dígitos do PIN).'
+        : 'Segredo AUTH_USERS_SECRET não configurado no servidor e nenhum usuário ativo no banco.';
     return NextResponse.json(
       {
         ok: false,
-        code: parsedUsers.code,
+        code: loginMode.code,
         error: errorMessage,
       },
       { status: 503 }
@@ -142,7 +166,40 @@ export async function POST(request: Request) {
     );
   }
 
-  const verified = findAndVerifySecretUser(parsedUsers.users, username, pin);
+  let verified: {
+    id: string;
+    username: string;
+    displayName: string;
+    role: D1AuthRole | AuthRole;
+    inHousehold: boolean;
+    authSource: 'd1' | 'env';
+  } | null = null;
+
+  if (loginMode.action === 'verify_d1' && d1User) {
+    const okPin = await verifyPin(pin, d1User.pin_hash);
+    if (okPin) {
+      verified = {
+        id: d1User.id,
+        username: d1User.username,
+        displayName: d1User.display_name,
+        role: d1User.role,
+        inHousehold: d1User.in_household === 1,
+        authSource: 'd1',
+      };
+    }
+  } else if (loginMode.action === 'verify_env' && parsedEnv?.ok) {
+    const envMatch = findAndVerifySecretUser(parsedEnv.users, username, pin);
+    if (envMatch) {
+      verified = {
+        id: envMatch.id,
+        username: envMatch.username,
+        displayName: envMatch.displayName,
+        role: envMatch.role,
+        inHousehold: envMatch.inHousehold,
+        authSource: 'env',
+      };
+    }
+  }
 
   if (!verified) {
     const failed = await recordFailedLogin(db, username, ipHash);
@@ -159,7 +216,10 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         ok: false,
-        error: 'Usuário ou PIN inválido.',
+        error:
+          loginMode.action === 'deny_inactive_d1'
+            ? 'Conta desativada pelo administrador.'
+            : 'Usuário ou PIN inválido.',
         attemptsRemaining: Math.max(0, 5 - failed.attempts),
       },
       { status: 401 }
@@ -169,31 +229,15 @@ export async function POST(request: Request) {
   await clearAuthLockout(db, username, ipHash);
 
   const nowIso = new Date().toISOString();
-  const defaultAiEnabled = verified.role === 'admin' ? 1 : 0;
-  const defaultAiLimit = verified.role === 'admin' ? 50 : 0;
-
-  // Insert on first login; preserve Admin-edited role, in_household, ai_enabled and ai_daily_limit.
-  await db
-    .prepare(
-      `INSERT INTO users (id, username, display_name, role, in_household, ai_enabled, ai_daily_limit, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(id) DO UPDATE SET
-         username = excluded.username,
-         display_name = excluded.display_name,
-         updated_at = excluded.updated_at`
-    )
-    .bind(
-      verified.id,
-      verified.username,
-      verified.displayName,
-      verified.role,
-      verified.inHousehold ? 1 : 0,
-      defaultAiEnabled,
-      defaultAiLimit,
-      nowIso,
-      nowIso
-    )
-    .run();
+  await syncAuthUserToLegacyUsers(db, {
+    id: verified.id,
+    username: verified.username,
+    displayName: verified.displayName,
+    role: verified.role === 'full_user' ? 'user' : verified.role,
+    inHousehold: verified.inHousehold,
+    nowIso,
+    forceSyncRoleAndHousehold: verified.authSource === 'd1',
+  });
 
   const row = await db
     .prepare(
@@ -211,6 +255,8 @@ export async function POST(request: Request) {
   await ensureUserSeeded(db, row.id);
 
   const authUser = mapDbUser(row);
+  authUser.authSource = verified.authSource;
+
   const token = await signSessionToken(
     { sub: authUser.id, username: authUser.username, role: authUser.role },
     sessionSecret
@@ -226,6 +272,7 @@ export async function POST(request: Request) {
       inHousehold: authUser.inHousehold,
       aiEnabled: authUser.aiEnabled,
       aiDailyLimit: authUser.aiDailyLimit,
+      authSource: authUser.authSource,
     },
     redirectTo: authUser.role === 'restricted_resident' ? '/inara/morador' : '/',
   });

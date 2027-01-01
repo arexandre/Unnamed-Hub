@@ -187,5 +187,14 @@ export async function cascadeSoftDeleteByHabitEvent(
     .bind(nowIso, habitEventId, userId)
     .run();
 
+  await db
+    .prepare(
+      `UPDATE avenca_logs
+          SET deleted_at = ?, updated_at = ?
+        WHERE habit_event_id = ? AND user_id = ? AND deleted_at IS NULL`
+    )
+    .bind(nowIso, nowIso, habitEventId, userId)
+    .run();
+
   await revertInaraTaskByHabitEvent(db, habitEventId, nowIso);
 }

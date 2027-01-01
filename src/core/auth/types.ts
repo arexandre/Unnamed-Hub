@@ -25,4 +25,5 @@ export interface AuthUser {
   inHousehold: boolean;
   aiEnabled: boolean;
   aiDailyLimit: number;
+  authSource?: 'd1' | 'env';
 }

@@ -30,6 +30,10 @@ export async function GET(request: Request) {
     inaraShoppingItems,
     inaraNotes,
     calendarEvents,
+    userAppearance,
+    avencaProducts,
+    avencaRoutineSteps,
+    avencaLogs,
   ] = await Promise.all([
     resolveUserSettings(db, user.id),
     db.prepare('SELECT * FROM time_windows WHERE user_id = ? ORDER BY sort_order ASC').bind(user.id).all(),
@@ -56,12 +60,17 @@ export async function GET(request: Request) {
       ? db.prepare('SELECT * FROM inara_notes ORDER BY created_at DESC').all()
       : Promise.resolve({ results: [] }),
     db.prepare('SELECT * FROM calendar_events WHERE user_id = ? ORDER BY event_date DESC').bind(user.id).all(),
+    db.prepare('SELECT * FROM user_appearance WHERE user_id = ?').bind(user.id).first(),
+    db.prepare('SELECT * FROM avenca_products WHERE user_id = ? ORDER BY name ASC').bind(user.id).all(),
+    db.prepare('SELECT * FROM avenca_routine_steps WHERE user_id = ? ORDER BY shift ASC, step_order ASC').bind(user.id).all(),
+    db.prepare('SELECT * FROM avenca_logs WHERE user_id = ? ORDER BY business_date DESC').bind(user.id).all(),
   ]);
 
   const payload = {
     exportedAt: new Date().toISOString(),
-    schemaVersion: 'sprint-3',
+    schemaVersion: 'sprint-4',
     user,
+    userAppearance: userAppearance ?? null,
     settings,
     timeWindows: timeWindows.results ?? [],
     habitEvents: habitEvents.results ?? [],
@@ -81,6 +90,9 @@ export async function GET(request: Request) {
     inaraShoppingItems: inaraShoppingItems.results ?? [],
     inaraNotes: inaraNotes.results ?? [],
     calendarEvents: calendarEvents.results ?? [],
+    avencaProducts: avencaProducts.results ?? [],
+    avencaRoutineSteps: avencaRoutineSteps.results ?? [],
+    avencaLogs: avencaLogs.results ?? [],
   };
 
   return new NextResponse(JSON.stringify(payload, null, 2), {

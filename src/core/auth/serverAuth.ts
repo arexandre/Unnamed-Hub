@@ -42,17 +42,28 @@ export async function getAuthenticatedSession(request: Request): Promise<{
     return null;
   }
 
-  const row = await db
-    .prepare(
-      `SELECT id, username, display_name, role, in_household, ai_enabled, ai_daily_limit
-         FROM users
-        WHERE id = ?`
-    )
-    .bind(claims.sub)
-    .first<DbUserRow>();
+  const [row, d1Status] = await Promise.all([
+    db
+      .prepare(
+        `SELECT id, username, display_name, role, in_household, ai_enabled, ai_daily_limit
+           FROM users
+          WHERE id = ?`
+      )
+      .bind(claims.sub)
+      .first<DbUserRow>(),
+    db
+      .prepare('SELECT is_active FROM auth_users WHERE id = ?')
+      .bind(claims.sub)
+      .first<{ is_active: number }>()
+      .catch(() => null),
+  ]);
 
   if (!row) return null;
-  return { user: mapDbUser(row), db };
+  if (d1Status && d1Status.is_active !== 1) return null;
+
+  const user = mapDbUser(row);
+  user.authSource = d1Status ? 'd1' : 'env';
+  return { user, db };
 }
 
 export type RequireAuthResult =

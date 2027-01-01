@@ -1,16 +1,9 @@
 import type { Metadata, Viewport } from 'next';
-import { Bagel_Fat_One } from 'next/font/google';
 import '@/styles/tokens.scss';
 import '@/styles/globals.scss';
+import { AppearanceProvider } from '@/core/AppearanceProvider';
 import { HubProvider } from '@/core/HubProvider';
 import { SessionProvider } from '@/core/SessionProvider';
-
-const bagelFatOne = Bagel_Fat_One({
-  weight: '400',
-  subsets: ['latin'],
-  variable: '--font-display',
-  display: 'swap',
-});
 
 export const metadata: Metadata = {
   title: 'Hub',
@@ -49,10 +42,16 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="pt-BR" className={bagelFatOne.variable}>
+    <html lang="pt-BR">
+      <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+      </head>
       <body>
         <SessionProvider>
-          <HubProvider>{children}</HubProvider>
+          <AppearanceProvider>
+            <HubProvider>{children}</HubProvider>
+          </AppearanceProvider>
         </SessionProvider>
       </body>
     </html>
