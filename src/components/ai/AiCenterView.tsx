@@ -279,7 +279,7 @@ export function AiCenterView() {
     <>
       <PageHeader
         title="Central da IA"
-        subtitle={aiServerEnabled ? 'Ativa no servidor' : 'Estrutura pronta · IA dormente'}
+        subtitle={aiServerEnabled ? 'Ativa' : 'Assistente em pausa'}
         backHref="/"
         hideAiShortcut
       />
@@ -287,8 +287,8 @@ export function AiCenterView() {
       <div className={styles.page}>
         {!aiServerEnabled ? (
           <p className={styles.dormantBanner}>
-            AI_FEATURES_ENABLED está em &quot;false&quot;. Nenhuma chamada real ao Gemini é feita
-            neste sprint. Sugestões, agenda e memória já salvam no D1.
+            Assistente em pausa — você já pode editar sua memória e deixar rotinas agendadas; as
+            sugestões automáticas passam a rodar quando a IA for ativada.
           </p>
         ) : null}
 
@@ -330,11 +330,10 @@ export function AiCenterView() {
               variant="secondary"
               fullWidth
               disabled={!aiServerEnabled}
-              title="Bloqueado enquanto AI_FEATURES_ENABLED=false"
             >
               {aiServerEnabled
-                ? 'Gerar novas conquistas'
-                : 'Gerar novas conquistas (bloqueado · IA dormente)'}
+                ? 'Gerar novas sugestões'
+                : 'Gerar novas sugestões (disponível quando a IA for ativada)'}
             </Button>
 
             {suggestions.length === 0 ? (

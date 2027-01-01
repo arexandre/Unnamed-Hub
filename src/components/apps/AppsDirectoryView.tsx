@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { ArrowDown, ArrowUp, UserRound } from 'lucide-react';
+import { ArrowDown, ArrowUp, CalendarDays, UserRound } from 'lucide-react';
 import { useHub } from '@/core/HubProvider';
 import { useSession } from '@/core/SessionProvider';
 import { getEnabledModules } from '@/core/moduleRegistry';
@@ -149,8 +149,19 @@ export function AppsDirectoryView() {
           </div>
         )}
 
-        <SectionHeader title="Acesso separado" />
+        <SectionHeader title="Ferramentas & acessos" />
         <div className={styles.list}>
+          <div className={styles.row}>
+            <Link href="/calendario" className={styles.linkMain}>
+              <span className={styles.iconBox}>
+                <CalendarDays size={18} strokeWidth={1.75} aria-hidden="true" />
+              </span>
+              <span className={styles.copy}>
+                <span className={styles.title}>Calendário Geral</span>
+                <span className={styles.desc}>Compromissos, casa, academia, leitura e metas</span>
+              </span>
+            </Link>
+          </div>
           <div className={styles.row}>
             <Link href="/inara/morador" className={styles.linkMain}>
               <span className={styles.iconBox}>

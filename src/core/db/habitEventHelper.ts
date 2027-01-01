@@ -122,6 +122,25 @@ export async function revertReadingSessionBook(
   }
 }
 
+export async function revertInaraTaskByHabitEvent(
+  db: D1Database,
+  habitEventId: string,
+  nowIso: string
+): Promise<void> {
+  await db
+    .prepare(
+      `UPDATE inara_tasks
+          SET status = 'todo',
+              completed_by_user_id = NULL,
+              completed_at = NULL,
+              habit_event_id = NULL,
+              updated_at = ?
+        WHERE habit_event_id = ? AND deleted_at IS NULL`
+    )
+    .bind(nowIso, habitEventId)
+    .run();
+}
+
 export async function cascadeSoftDeleteByHabitEvent(
   db: D1Database,
   userId: string,
@@ -167,4 +186,6 @@ export async function cascadeSoftDeleteByHabitEvent(
     )
     .bind(nowIso, habitEventId, userId)
     .run();
+
+  await revertInaraTaskByHabitEvent(db, habitEventId, nowIso);
 }

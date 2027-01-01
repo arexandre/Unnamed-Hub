@@ -5,7 +5,15 @@
   "start_url": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#F6F6F2",
-  "theme_color": "#17378C",
-  "lang": "pt-BR"
+  "background_color": "#FAF2E3",
+  "theme_color": "#1248C8",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "/icons/star-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
 }

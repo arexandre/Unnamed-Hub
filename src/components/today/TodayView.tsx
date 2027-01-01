@@ -1,17 +1,19 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Check, Shield } from 'lucide-react';
+import { CalendarDays, Check, Shield } from 'lucide-react';
 import { useHub } from '@/core/HubProvider';
 import { useSession } from '@/core/SessionProvider';
 import { getEnabledModules, MODULE_MAP } from '@/core/moduleRegistry';
+import { getAreaLabel } from '@/core/sprint3/inara';
 import { formatLogicalDatePtBr, formatShortDate, getCurrentTurn } from '@/core/time';
 import { formatSaoPauloHhmm, getActiveTimeWindow } from '@/core/timeWindows';
 import type { ModuleId } from '@/core/types';
 import { computeGoalProgress } from '@/modules/goals/logic';
 import { ModuleIcon } from '@/components/shell/moduleIcons';
 import { PageHeader } from '@/components/shell/PageHeader';
+import { BrandStars } from '@/components/ui/BrandStars';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ProgressBar } from '@/components/ui/ProgressBar';
 import { SectionHeader } from '@/components/ui/SectionHeader';
@@ -25,10 +27,10 @@ export function TodayView() {
     realClock,
     streak: localStreak,
     completeAvencaTurn,
-    toggleInaraTask,
     simulateLayersLesson,
   } = useHub();
   const {
+    authUser,
     timeWindows,
     sendCheckin,
     completedModuleTodayMap,
@@ -39,17 +41,23 @@ export function TodayView() {
   } = useSession();
 
   const streak = progressData?.streak ?? localStreak;
+  const canUseHousehold = authUser?.inHousehold === true || authUser?.role === 'admin';
 
-  const [collapsed, setCollapsed] = useState(false);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const [compactVisible, setCompactVisible] = useState(false);
   const [selectedWindowId, setSelectedWindowId] = useState<string>('auto');
 
   useEffect(() => {
-    const onScroll = () => {
-      setCollapsed(window.scrollY > 40);
-    };
-    onScroll();
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
+    const node = sentinelRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        setCompactVisible(!entry.isIntersecting && entry.boundingClientRect.top < 0);
+      },
+      { threshold: 0, rootMargin: '-4px 0px 0px 0px' }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
   }, []);
 
   const activeWindows = useMemo(
@@ -86,7 +94,7 @@ export function TodayView() {
 
   const dateSubtitle = hydrated
     ? formatLogicalDatePtBr(progressData?.logicalToday ?? logicalToday)
-    : 'Carregando dia lógico...';
+    : 'Carregando dia...';
 
   const goalsSnapshot = useMemo(() => {
     if (progressData) {
@@ -116,6 +124,37 @@ export function TodayView() {
       : streak.todayPoints >= streak.dailyFloor
       ? 'Piso atingido'
       : null;
+
+  const inaraSummary = progressData?.todayModulesSummary.inara;
+
+  async function handleCompleteInaraTask(taskId: string, title: string) {
+    try {
+      const res = await fetch(`/api/inara/tasks/${encodeURIComponent(taskId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'done' }),
+      });
+      const json = (await res.json()) as {
+        ok: boolean;
+        eventId?: string | null;
+        clientEventId?: string | null;
+      };
+      if (res.ok && json.ok) {
+        if (json.clientEventId || json.eventId) {
+          showUndoToast({
+            clientEventId: json.clientEventId ?? json.eventId!,
+            label: title,
+            moduleId: 'inara',
+            queued: false,
+          });
+        }
+        notifyDataChanged();
+        void refreshProgress();
+      }
+    } catch {
+      // ignore transient error
+    }
+  }
 
   async function handleQuickRowAction(moduleId: ModuleId) {
     const turn = getCurrentTurn();
@@ -255,17 +294,9 @@ export function TodayView() {
         });
         break;
       case 'inara': {
-        const pending = state.inaraTasks.find((t) => !t.completed);
-        if (pending) {
-          toggleInaraTask(pending.id);
-          await sendCheckin({
-            moduleId,
-            label: pending.title,
-            points: weight,
-            scope: 'household',
-            logicalDate: businessDate,
-            payload: { taskId: pending.id, label: pending.title },
-          });
+        const nextTask = inaraSummary?.todayTasks[0];
+        if (nextTask) {
+          await handleCompleteInaraTask(nextTask.id, nextTask.title);
         }
         break;
       }
@@ -298,8 +329,7 @@ export function TodayView() {
           if (parts.length > 0) return parts.join(' · ');
           return `${live.academia.weeklyCount} sessão(ões) na semana`;
         }
-        const wk = state.workouts.find((w) => w.logicalDate === logicalToday);
-        return wk ? `${wk.type} · ${wk.turn}` : 'Sem check-in hoje';
+        return 'Sem check-in hoje';
       }
       case 'leitura': {
         if (live) {
@@ -327,12 +357,18 @@ export function TodayView() {
         if (live) {
           return `${live.companero.totalKcal}/${live.companero.dailyKcalBase} kcal · ${live.companero.totalWaterMl} ml`;
         }
-        const count = state.meals.filter((m) => m.logicalDate === logicalToday).length;
-        return count > 0 ? `${count} refeição(ões) hoje` : 'Sem refeição hoje';
+        return 'Sem registros hoje';
       }
       case 'inara': {
-        const pending = state.inaraTasks.filter((t) => !t.completed).length;
-        return pending > 0 ? `${pending} tarefa(s) pendente(s)` : 'Tudo em dia';
+        if (inaraSummary) {
+          if (inaraSummary.overdueCount > 0) {
+            return `${inaraSummary.overdueCount} atrasada(s) · ${inaraSummary.pendingCount} pendente(s)`;
+          }
+          return inaraSummary.pendingCount > 0
+            ? `${inaraSummary.pendingCount} tarefa(s) pendente(s)`
+            : 'Casa em dia';
+        }
+        return 'Gestão da casa';
       }
       case 'layers': {
         const count = state.layersLogs.filter((l) => l.logicalDate === logicalToday).length;
@@ -345,43 +381,103 @@ export function TodayView() {
 
   return (
     <>
-      <PageHeader title="Hub" subtitle={dateSubtitle} />
+      <PageHeader
+        title="Hub"
+        subtitle={dateSubtitle}
+        right={
+          <Link
+            href="/calendario"
+            className={styles.calendarShortcut}
+            aria-label="Abrir Calendário Geral"
+            title="Calendário Geral"
+          >
+            <CalendarDays size={18} strokeWidth={1.75} aria-hidden="true" />
+            <span className={styles.calendarShortcutLabel}>Calendário</span>
+          </Link>
+        }
+      />
 
-      <div className={`${styles.streakSticky} ${collapsed ? styles.streakCollapsed : ''}`}>
-        <div className={styles.streakLine}>
-          <div className={styles.streakSummary}>
+      {/* Compact sticky strip shown smoothly when expanded hero leaves viewport */}
+      <div
+        className={`${styles.compactSticky} ${compactVisible ? styles.compactVisible : ''}`}
+        aria-hidden={!compactVisible}
+      >
+        <div className={styles.compactInner}>
+          <div className={styles.compactMeta}>
+            <span className={styles.compactStar}>
+              <BrandStars variant="mark" size={14} />
+              {streak.currentStreak} dias
+            </span>
+            <span className={styles.sep}>•</span>
             <span>
               {streak.todayPoints}/{streak.dailyFullGoal} pts
             </span>
             <span className={styles.sep}>•</span>
-            <span>{streak.currentStreak} dias</span>
-            <span className={styles.sep}>•</span>
-            <span className={styles.shieldInline}>
-              <Shield size={13} strokeWidth={1.75} aria-hidden="true" />
+            <span>
               {streak.shields} {streak.shields === 1 ? 'escudo' : 'escudos'}
             </span>
-            {floorStatusLabel ? (
-              <span className={styles.statusPill}>{floorStatusLabel}</span>
-            ) : null}
           </div>
-          {!collapsed ? (
-            <Link href="/progresso" className={styles.streakDetail}>
-              Ver 7 dias
-            </Link>
-          ) : null}
+          <Link href="/progresso" className={styles.compactLink} tabIndex={compactVisible ? 0 : -1}>
+            Progresso
+          </Link>
         </div>
-        <div className={styles.streakBarWrap}>
+        <ProgressBar
+          value={streak.todayPoints}
+          max={streak.dailyFullGoal}
+          markerValue={streak.dailyFloor}
+          thin
+          label="Ofensiva compacta"
+        />
+      </div>
+
+      <div className={styles.page}>
+        {/* Expanded Streak Hero Card */}
+        <section className={styles.heroCard} aria-label="Ofensiva de hoje">
+          <div className={styles.heroTop}>
+            <div className={styles.heroCountWrap}>
+              <span className={styles.heroStar} aria-hidden="true">
+                <BrandStars variant="mark" size={26} />
+              </span>
+              <span className={styles.heroNumber}>{streak.currentStreak}</span>
+              <div className={styles.heroLabelBlock}>
+                <span className={styles.heroUnit}>
+                  {streak.currentStreak === 1 ? 'dia de ofensiva' : 'dias de ofensiva'}
+                </span>
+                <span className={styles.heroSub}>
+                  Hoje: {streak.todayPoints}/{streak.dailyFullGoal} pts · piso {streak.dailyFloor}
+                </span>
+              </div>
+            </div>
+
+            <div className={styles.heroRight}>
+              <span className={styles.shieldInline}>
+                <Shield size={13} strokeWidth={1.75} aria-hidden="true" />
+                {streak.shields}/{streak.maxShields}
+              </span>
+              {floorStatusLabel ? (
+                <span className={styles.statusPill}>{floorStatusLabel}</span>
+              ) : null}
+            </div>
+          </div>
+
           <ProgressBar
             value={streak.todayPoints}
             max={streak.dailyFullGoal}
             markerValue={streak.dailyFloor}
-            thin
             label="Progresso da ofensiva de hoje"
           />
-        </div>
-      </div>
 
-      <div className={styles.page}>
+          <div className={styles.heroFooter}>
+            <span className={styles.heroSub}>Recorde: {streak.longestStreak} dias</span>
+            <Link href="/progresso" className={styles.inlineLink}>
+              Ver histórico completo
+            </Link>
+          </div>
+        </section>
+
+        {/* Sentinel observed by IntersectionObserver to toggle compact sticky bar */}
+        <div ref={sentinelRef} className={styles.sentinel} aria-hidden="true" />
+
         {hydrated && realClock.isLateNightWindow && state.settings.simulatedDayOffset === 0 ? (
           <p className={styles.notice}>
             {realClock.timeLabel} (SP) — antes das 04:00, check-ins contam para{' '}
@@ -461,7 +557,7 @@ export function TodayView() {
                         </span>
                       </Link>
 
-                      {mod.id === 'financas' ? (
+                      {mod.id === 'financas' || (mod.id === 'inara' && !inaraSummary?.todayTasks.length) ? (
                         <Link href={def.route} className={styles.actionBtn}>
                           Abrir
                         </Link>
@@ -490,12 +586,58 @@ export function TodayView() {
               </div>
             )}
 
+            {canUseHousehold && inaraSummary && inaraSummary.todayTasks.length > 0 ? (
+              <div className={styles.inaraAgendaBlock}>
+                <SectionHeader
+                  title="Casa · Inara hoje"
+                  action={
+                    <Link href="/inara" className={styles.inlineLink}>
+                      Abrir Inara
+                    </Link>
+                  }
+                />
+                <div className={styles.rowsCard}>
+                  {inaraSummary.todayTasks.map((task) => {
+                    const overdue = task.dueDate !== null && task.dueDate < (progressData?.logicalToday ?? logicalToday);
+                    return (
+                      <div key={task.id} className={styles.row}>
+                        <Link href="/inara" className={styles.rowLink}>
+                          <span className={styles.rowCopy}>
+                            <span className={styles.rowTitle}>{task.title}</span>
+                            <span className={styles.rowMeta}>
+                              {getAreaLabel(task.area)}
+                              {task.dueDate ? (
+                                <span className={overdue ? styles.overdueInline : ''}>
+                                  {' · '}
+                                  {overdue ? `Atrasada (${formatShortDate(task.dueDate)})` : 'Hoje'}
+                                </span>
+                              ) : null}
+                            </span>
+                          </span>
+                        </Link>
+                        <button
+                          type="button"
+                          className={styles.actionBtn}
+                          onClick={() => void handleCompleteInaraTask(task.id, task.title)}
+                        >
+                          Concluir
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
+
             <div className={styles.footerLinks}>
+              <Link href="/calendario" className={styles.inlineLink}>
+                Calendário Geral
+              </Link>
               <Link href="/apps" className={styles.inlineLink}>
-                Abrir diretório Apps
+                Apps
               </Link>
               <Link href="/metas" className={styles.inlineLink}>
-                Ver metas
+                Metas
               </Link>
             </div>
           </div>
@@ -573,14 +715,14 @@ export function TodayView() {
 
               <hr className={styles.summaryDivider} />
               <div className={styles.summaryLinks}>
+                <Link href="/calendario" className={styles.inlineLink}>
+                  Calendário
+                </Link>
                 <Link href="/apps" className={styles.inlineLink}>
-                  Diretório Apps
+                  Apps
                 </Link>
                 <Link href="/metas" className={styles.inlineLink}>
                   Metas
-                </Link>
-                <Link href="/ajustes/janelas" className={styles.inlineLink}>
-                  Janelas
                 </Link>
               </div>
             </div>

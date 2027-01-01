@@ -48,8 +48,6 @@
   border-radius: var(--radius-sm);
   background-color: var(--brand-primary);
   color: var(--brand-primary-ink);
-  font-size: var(--text-base);
-  font-weight: var(--weight-bold);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -57,10 +55,11 @@
 }
 
 .brandName {
-  font-size: var(--text-lg);
-  font-weight: var(--weight-semibold);
+  font-family: var(--font-display-family);
+  font-size: 1.5rem;
+  font-weight: 400;
   color: var(--text-primary);
-  letter-spacing: -0.01em;
+  line-height: 1;
 }
 
 .sideQuickBtn {

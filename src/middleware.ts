@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
+import { isResidentAllowedPath } from '@/core/auth/permissions';
 import {
   parseCookieHeader,
   SESSION_COOKIE_NAME,
@@ -20,19 +21,12 @@ function isPublicPath(pathname: string): boolean {
     pathname === '/api/auth/logout' ||
     pathname === '/robots.txt' ||
     pathname === '/manifest.webmanifest' ||
-    pathname === '/favicon.ico'
+    pathname === '/favicon.ico' ||
+    pathname === '/icon.svg'
   ) {
     return true;
   }
   return pathname.startsWith('/_next/') || pathname.startsWith('/icons/');
-}
-
-function isResidentAllowedPath(pathname: string): boolean {
-  if (pathname === '/inara/morador') return true;
-  if (pathname === '/api/auth/me' || pathname === '/api/auth/logout') return true;
-  if (pathname === '/api/events' || pathname.startsWith('/api/events/')) return true;
-  if (pathname.startsWith('/api/household/')) return true;
-  return false;
 }
 
 async function resolveSessionSecret(): Promise<string | undefined> {

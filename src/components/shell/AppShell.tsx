@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import {
   BarChart3,
   Bot,
+  CalendarDays,
   Droplets,
   Home,
   LayoutGrid,
@@ -13,6 +14,7 @@ import {
   Pill,
   Plus,
   Settings,
+  ShoppingCart,
   X,
 } from 'lucide-react';
 import { getProfileInitials, getRoleLabel } from '@/core/auth/localProfiles';
@@ -20,12 +22,15 @@ import { useHub } from '@/core/HubProvider';
 import { useSession } from '@/core/SessionProvider';
 import { WORKOUT_SLOTS, WORKOUT_SPLITS, type WorkoutSlotKey } from '@/core/sprint2/academia';
 import { MEAL_SLOTS, type MealSlotKey } from '@/core/sprint2/companero';
+import { SHOPPING_CATEGORIES, type ShoppingCategoryKey } from '@/core/sprint3/inara';
+import { CALENDAR_CATEGORIES, type CalendarCategoryKey } from '@/core/sprint3/calendar';
+import { BrandStars } from '@/components/ui/BrandStars';
 import { Sheet } from '@/components/ui/Sheet';
 import { Button } from '@/components/ui/Button';
 import { ModuleIcon } from './moduleIcons';
 import styles from './AppShell.module.scss';
 
-type QuickPanel = 'menu' | 'treino' | 'refeicao' | 'leitura';
+type QuickPanel = 'menu' | 'treino' | 'refeicao' | 'leitura' | 'inara_task' | 'shopping' | 'calendar';
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -46,6 +51,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     logout,
   } = useSession();
 
+  const canUseHousehold = authUser?.inHousehold === true || authUser?.role === 'admin';
+
   const [quickOpen, setQuickOpen] = useState(false);
   const [quickPanel, setQuickPanel] = useState<QuickPanel>('menu');
   const [quickBusy, setQuickBusy] = useState(false);
@@ -64,7 +71,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // Quick leitura mini-form
   const [rdPages, setRdPages] = useState('15');
 
+  // Quick Inara task mini-form
+  const [inTitle, setInTitle] = useState('');
+  const [inDue, setInDue] = useState('');
+
+  // Quick shopping mini-form
+  const [shName, setShName] = useState('');
+  const [shCat, setShCat] = useState<ShoppingCategoryKey>('mercado');
+
+  // Quick calendar event mini-form
+  const [calTitle, setCalTitle] = useState('');
+  const [calDate, setCalDate] = useState('');
+  const [calTime, setCalTime] = useState('');
+  const [calCat, setCalCat] = useState<CalendarCategoryKey>('pessoal');
+
   const isHome = pathname === '/';
+  const isCalendario = pathname === '/calendario';
   const isApps = pathname === '/apps';
   const isProgresso = pathname === '/progresso' || pathname === '/metas';
   const isIa = pathname === '/ia';
@@ -338,12 +360,105 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
   }
 
+  async function handleQuickInaraTaskSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (quickBusy || !inTitle.trim()) return;
+    setQuickBusy(true);
+    setQuickError('');
+    try {
+      const res = await fetch('/api/inara/tasks', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: inTitle.trim(),
+          dueDate: inDue || logicalToday,
+        }),
+      });
+      const json = (await res.json()) as { ok: boolean; error?: string };
+      if (!res.ok || !json.ok) {
+        setQuickError(json.error ?? 'Erro ao criar tarefa na Inara.');
+        return;
+      }
+      setInTitle('');
+      setInDue('');
+      closeQuickSheet();
+      notifyDataChanged();
+      void refreshProgress();
+    } catch {
+      setQuickError('Sem conexão para criar tarefa.');
+    } finally {
+      setQuickBusy(false);
+    }
+  }
+
+  async function handleQuickShoppingSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (quickBusy || !shName.trim()) return;
+    setQuickBusy(true);
+    setQuickError('');
+    try {
+      const res = await fetch('/api/inara/shopping', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: shName.trim(),
+          category: shCat,
+        }),
+      });
+      const json = (await res.json()) as { ok: boolean; error?: string };
+      if (!res.ok || !json.ok) {
+        setQuickError(json.error ?? 'Erro ao adicionar item.');
+        return;
+      }
+      setShName('');
+      closeQuickSheet();
+      notifyDataChanged();
+    } catch {
+      setQuickError('Sem conexão para adicionar item.');
+    } finally {
+      setQuickBusy(false);
+    }
+  }
+
+  async function handleQuickCalendarSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (quickBusy || !calTitle.trim()) return;
+    setQuickBusy(true);
+    setQuickError('');
+    try {
+      const res = await fetch('/api/calendar/events', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: calTitle.trim(),
+          eventDate: calDate || logicalToday,
+          startTime: calTime || null,
+          category: calCat,
+        }),
+      });
+      const json = (await res.json()) as { ok: boolean; error?: string };
+      if (!res.ok || !json.ok) {
+        setQuickError(json.error ?? 'Erro ao criar compromisso.');
+        return;
+      }
+      setCalTitle('');
+      setCalDate('');
+      setCalTime('');
+      closeQuickSheet();
+      notifyDataChanged();
+    } catch {
+      setQuickError('Sem conexão para criar compromisso.');
+    } finally {
+      setQuickBusy(false);
+    }
+  }
+
   return (
     <div className={styles.viewport}>
       <aside className={styles.sidebar} aria-label="Navegação lateral">
         <div className={styles.brandRow}>
           <span className={styles.brandMark} aria-hidden="true">
-            H
+            <BrandStars variant="mark" size={19} />
           </span>
           <span className={styles.brandName}>Hub</span>
         </div>
@@ -366,6 +481,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <span className={styles.sideNavLeft}>
               <Home size={18} strokeWidth={1.75} aria-hidden="true" />
               <span>Home</span>
+            </span>
+          </Link>
+
+          <Link
+            href="/calendario"
+            className={`${styles.sideNavItem} ${isCalendario ? styles.sideNavActive : ''}`}
+            aria-current={isCalendario ? 'page' : undefined}
+          >
+            <span className={styles.sideNavLeft}>
+              <CalendarDays size={18} strokeWidth={1.75} aria-hidden="true" />
+              <span>Calendário</span>
             </span>
           </Link>
 
@@ -563,6 +689,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               ? 'Refeição rápida'
               : quickPanel === 'leitura'
               ? 'Registrar leitura'
+              : quickPanel === 'inara_task'
+              ? 'Nova tarefa na Inara'
+              : quickPanel === 'shopping'
+              ? 'Item de compra'
+              : quickPanel === 'calendar'
+              ? 'Novo compromisso'
               : 'Registro rápido'
           }
         >
@@ -653,6 +785,63 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <span className={styles.quickLabel}>Registrar leitura</span>
                 </span>
                 <span className={styles.quickMeta}>+2 pts</span>
+              </button>
+
+              {canUseHousehold ? (
+                <>
+                  <button
+                    type="button"
+                    className={styles.quickRow}
+                    onClick={() => {
+                      setQuickError('');
+                      setInDue(logicalToday);
+                      setQuickPanel('inara_task');
+                    }}
+                  >
+                    <span className={styles.quickLeft}>
+                      <span className={styles.quickIconBox}>
+                        <ModuleIcon id="inara" />
+                      </span>
+                      <span className={styles.quickLabel}>Nova tarefa na Inara</span>
+                    </span>
+                    <span className={styles.quickMeta}>Casa</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={styles.quickRow}
+                    onClick={() => {
+                      setQuickError('');
+                      setQuickPanel('shopping');
+                    }}
+                  >
+                    <span className={styles.quickLeft}>
+                      <span className={styles.quickIconBox}>
+                        <ShoppingCart size={17} strokeWidth={1.75} aria-hidden="true" />
+                      </span>
+                      <span className={styles.quickLabel}>Item de compra</span>
+                    </span>
+                    <span className={styles.quickMeta}>Inara</span>
+                  </button>
+                </>
+              ) : null}
+
+              <button
+                type="button"
+                className={styles.quickRow}
+                onClick={() => {
+                  setQuickError('');
+                  setCalDate(logicalToday);
+                  setQuickPanel('calendar');
+                }}
+              >
+                <span className={styles.quickLeft}>
+                  <span className={styles.quickIconBox}>
+                    <CalendarDays size={17} strokeWidth={1.75} aria-hidden="true" />
+                  </span>
+                  <span className={styles.quickLabel}>Novo compromisso</span>
+                </span>
+                <span className={styles.quickMeta}>Agenda</span>
               </button>
 
               <button
@@ -781,6 +970,108 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </Button>
                 <Button type="submit" variant="primary" disabled={quickBusy}>
                   {quickBusy ? 'Salvando...' : 'Salvar refeição'}
+                </Button>
+              </div>
+            </form>
+          ) : quickPanel === 'inara_task' ? (
+            <form onSubmit={(e) => void handleQuickInaraTaskSubmit(e)} className={styles.quickForm}>
+              <input
+                type="text"
+                className={styles.quickInput}
+                placeholder="Título da tarefa"
+                value={inTitle}
+                onChange={(e) => setInTitle(e.target.value)}
+                required
+              />
+              <input
+                type="date"
+                className={styles.quickInput}
+                value={inDue}
+                onChange={(e) => setInDue(e.target.value)}
+              />
+              <div className={styles.quickFormActions}>
+                <Button variant="ghost" onClick={() => setQuickPanel('menu')}>
+                  Voltar
+                </Button>
+                <Button type="submit" variant="primary" disabled={quickBusy}>
+                  {quickBusy ? 'Salvando...' : 'Criar tarefa'}
+                </Button>
+              </div>
+            </form>
+          ) : quickPanel === 'shopping' ? (
+            <form onSubmit={(e) => void handleQuickShoppingSubmit(e)} className={styles.quickForm}>
+              <input
+                type="text"
+                className={styles.quickInput}
+                placeholder="Item de compra (ex.: Café)"
+                value={shName}
+                onChange={(e) => setShName(e.target.value)}
+                required
+              />
+              <div className={styles.quickChipRow}>
+                {SHOPPING_CATEGORIES.map((c) => (
+                  <button
+                    key={c.key}
+                    type="button"
+                    className={`${styles.quickChip} ${shCat === c.key ? styles.quickChipActive : ''}`}
+                    onClick={() => setShCat(c.key)}
+                  >
+                    {c.label}
+                  </button>
+                ))}
+              </div>
+              <div className={styles.quickFormActions}>
+                <Button variant="ghost" onClick={() => setQuickPanel('menu')}>
+                  Voltar
+                </Button>
+                <Button type="submit" variant="primary" disabled={quickBusy}>
+                  {quickBusy ? 'Salvando...' : 'Adicionar item'}
+                </Button>
+              </div>
+            </form>
+          ) : quickPanel === 'calendar' ? (
+            <form onSubmit={(e) => void handleQuickCalendarSubmit(e)} className={styles.quickForm}>
+              <input
+                type="text"
+                className={styles.quickInput}
+                placeholder="Título do compromisso"
+                value={calTitle}
+                onChange={(e) => setCalTitle(e.target.value)}
+                required
+              />
+              <div className={styles.quickRow2}>
+                <input
+                  type="date"
+                  className={styles.quickInput}
+                  value={calDate}
+                  onChange={(e) => setCalDate(e.target.value)}
+                  required
+                />
+                <input
+                  type="time"
+                  className={styles.quickInput}
+                  value={calTime}
+                  onChange={(e) => setCalTime(e.target.value)}
+                />
+              </div>
+              <div className={styles.quickChipRow}>
+                {CALENDAR_CATEGORIES.map((c) => (
+                  <button
+                    key={c.key}
+                    type="button"
+                    className={`${styles.quickChip} ${calCat === c.key ? styles.quickChipActive : ''}`}
+                    onClick={() => setCalCat(c.key)}
+                  >
+                    {c.label}
+                  </button>
+                ))}
+              </div>
+              <div className={styles.quickFormActions}>
+                <Button variant="ghost" onClick={() => setQuickPanel('menu')}>
+                  Voltar
+                </Button>
+                <Button type="submit" variant="primary" disabled={quickBusy}>
+                  {quickBusy ? 'Salvando...' : 'Salvar compromisso'}
                 </Button>
               </div>
             </form>

@@ -54,6 +54,17 @@ export interface TodayModulesSummary {
     waterMlTarget: number;
     mealsCount: number;
   };
+  inara?: {
+    pendingCount: number;
+    overdueCount: number;
+    todayTasks: {
+      id: string;
+      title: string;
+      area: string;
+      dueDate: string | null;
+      priority: 'low' | 'normal' | 'high';
+    }[];
+  };
 }
 
 export interface ProgressApiResponse {
