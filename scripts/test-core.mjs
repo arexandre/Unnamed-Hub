@@ -11,7 +11,7 @@ const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-core-test-'));
 async function main() {
   try {
     execSync(
-      `npx tsc src/core/types.ts src/core/time.ts src/core/streak.ts src/core/ai/config.ts src/core/auth/types.ts src/core/auth/secrets.ts src/core/auth/session.ts src/core/timeWindows.ts src/core/cron/schedule.ts src/core/settings/catalog.ts src/core/settings/cascade.ts --outDir "${outDir}" --module commonjs --target ES2022 --moduleResolution node --esModuleInterop --strict --skipLibCheck`,
+      `npx tsc src/core/types.ts src/core/time.ts src/core/streak.ts src/core/ai/config.ts src/core/auth/types.ts src/core/auth/secrets.ts src/core/auth/session.ts src/core/timeWindows.ts src/core/cron/schedule.ts src/core/settings/catalog.ts src/core/settings/cascade.ts src/core/sprint2/progress.ts src/core/sprint2/academia.ts src/core/sprint2/leitura.ts src/core/sprint2/companero.ts --outDir "${outDir}" --module commonjs --target ES2022 --moduleResolution node --esModuleInterop --strict --skipLibCheck`,
       { stdio: 'inherit' }
     );
 
@@ -283,7 +283,138 @@ async function main() {
     const pinAdmin = fuzzySearchSettings('pin', true);
     assert.ok(pinAdmin.some((r) => r.folder === 'admin'));
 
-    console.log('CORE_TESTS_PASSED (11 suites)');
+    // 12) Sprint 2 — Leitura: delta pages/end_page, revert, and period totals
+    const {
+      computeReadingSessionDelta,
+      computeReadingPageRevert,
+      computeReadingPeriodTotals,
+    } = require(path.join(outDir, 'sprint2', 'leitura.js'));
+    const rdPages = computeReadingSessionDelta({
+      currentPage: 40,
+      totalPages: 200,
+      mode: 'pages_read',
+      value: 25,
+    });
+    assert.deepEqual(rdPages, { ok: true, pagesRead: 25, newCurrentPage: 65, reachedEnd: false });
+    const rdEnd = computeReadingSessionDelta({
+      currentPage: 180,
+      totalPages: 200,
+      mode: 'end_page',
+      value: 215,
+    });
+    assert.deepEqual(rdEnd, { ok: true, pagesRead: 20, newCurrentPage: 200, reachedEnd: true });
+    assert.equal(
+      computeReadingSessionDelta({ currentPage: 50, totalPages: 200, mode: 'end_page', value: 40 }).ok,
+      false
+    );
+    assert.equal(computeReadingPageRevert(65, 25), 40);
+    assert.equal(computeReadingPageRevert(10, 25), 0);
+    const rdTotals = computeReadingPeriodTotals(
+      [
+        { businessDate: '2026-05-10', pagesRead: 20, minutes: 30, deletedAt: null },
+        { businessDate: '2026-05-05', pagesRead: 15, minutes: 20, deletedAt: null },
+        { businessDate: '2026-05-01', pagesRead: 40, minutes: 60, deletedAt: null },
+        { businessDate: '2026-05-10', pagesRead: 99, minutes: 99, deletedAt: '2026-05-10T12:00:00Z' },
+      ],
+      '2026-05-10'
+    );
+    assert.equal(rdTotals.weekPages, 35);
+    assert.equal(rdTotals.monthPages, 75);
+    assert.equal(rdTotals.weekSessions, 2);
+    assert.equal(rdTotals.monthMinutes, 110);
+
+    // 13) Sprint 2 — Compañero: layered calories (base + bonus), protein, hydration
+    const {
+      computeNutritionSummary,
+      DEFAULT_NUTRITION_TARGETS,
+    } = require(path.join(outDir, 'sprint2', 'companero.js'));
+    const nutBase = computeNutritionSummary({
+      logs: [
+        { logType: 'meal', kcal: 800, proteinG: 50, waterMl: 0 },
+        { logType: 'meal', kcal: 700, proteinG: 45, waterMl: 0 },
+        { logType: 'water', kcal: 0, proteinG: 0, waterMl: 1000 },
+        { logType: 'meal', kcal: 999, proteinG: 99, waterMl: 0, deletedAt: '2026-05-10T12:00:00Z' },
+      ],
+      targets: DEFAULT_NUTRITION_TARGETS,
+    });
+    assert.equal(nutBase.kcalZone, 'base');
+    assert.equal(nutBase.baseUsedKcal, 1500);
+    assert.equal(nutBase.baseRemainingKcal, 500);
+    assert.equal(nutBase.bonusUsedKcal, 0);
+    assert.equal(nutBase.totalProteinG, 95);
+    assert.equal(nutBase.totalWaterMl, 1000);
+    const nutBonus = computeNutritionSummary({
+      logs: [{ logType: 'meal', kcal: 2150, proteinG: 140, waterMl: 0 }],
+      targets: DEFAULT_NUTRITION_TARGETS,
+    });
+    assert.equal(nutBonus.kcalZone, 'bonus');
+    assert.equal(nutBonus.baseUsedKcal, 2000);
+    assert.equal(nutBonus.bonusUsedKcal, 150);
+    assert.equal(nutBonus.bonusRemainingKcal, 150);
+    const nutOver = computeNutritionSummary({
+      logs: [{ logType: 'meal', kcal: 2500, proteinG: 150, waterMl: 0 }],
+      targets: DEFAULT_NUTRITION_TARGETS,
+    });
+    assert.equal(nutOver.kcalZone, 'above_reserve');
+    assert.equal(nutOver.overCeilingKcal, 200);
+
+    // 14) Sprint 2 — Academia: bioimpedance deltas, sparkline, weekly session count
+    const {
+      computeBioimpedanceComparison,
+      buildSparklinePoints,
+      countWeeklySessions,
+    } = require(path.join(outDir, 'sprint2', 'academia.js'));
+    const bio = computeBioimpedanceComparison([
+      { id: 'm1', measuredDate: '2026-05-01', weightKg: 80.2, bodyFatPct: 18.0, muscleMassKg: 35.0, waterPct: 58.0, notes: '', createdAt: '2026-05-01T08:00:00Z' },
+      { id: 'm2', measuredDate: '2026-05-10', weightKg: 78.9, bodyFatPct: 17.2, muscleMassKg: 35.4, waterPct: 58.6, notes: '', createdAt: '2026-05-10T08:00:00Z' },
+    ]);
+    assert.equal(bio.latest?.id, 'm2');
+    assert.equal(bio.weightDeltaKg, -1.3);
+    assert.equal(bio.bodyFatDeltaPct, -0.8);
+    assert.equal(bio.muscleMassDeltaKg, 0.4);
+    assert.equal(bio.waterDeltaPct, 0.6);
+    const spark = buildSparklinePoints([80, 79, 78], 100, 50, 10);
+    assert.equal(spark.coords.length, 3);
+    assert.equal(spark.min, 78);
+    assert.equal(spark.max, 80);
+    assert.equal(
+      countWeeklySessions(
+        [
+          { businessDate: '2026-05-10', deletedAt: null },
+          { businessDate: '2026-05-10', deletedAt: null },
+          { businessDate: '2026-05-04', deletedAt: null },
+          { businessDate: '2026-05-03', deletedAt: null },
+          { businessDate: '2026-05-09', deletedAt: '2026-05-09T18:00:00Z' },
+        ],
+        '2026-05-10'
+      ),
+      3
+    );
+
+    // 15) Sprint 2 — Progress aggregation (7d & 30d)
+    const { evaluateProgressFromEvents } = require(path.join(outDir, 'sprint2', 'progress.js'));
+    const progEvents = [];
+    for (let i = 0; i < 6; i += 1) {
+      const day = addLogicalDays('2026-05-05', i);
+      progEvents.push(makeEvent(day, 'academia', 3));
+      progEvents.push(makeEvent(day, 'leitura', 2));
+      progEvents.push(makeEvent(day, 'avenca', 2));
+    }
+    const prog = evaluateProgressFromEvents({
+      events: progEvents,
+      dailyFloor: 4,
+      dailyFullGoal: 7,
+      logicalToday: '2026-05-10',
+    });
+    assert.equal(prog.days7.length, 7);
+    assert.equal(prog.days30.length, 30);
+    assert.equal(prog.snapshot.currentStreak, 6);
+    assert.equal(prog.snapshot.shields, 1);
+    assert.equal(prog.weeklySummary.completedDays, 6);
+    assert.equal(prog.moduleTotals7d.academia.activeDays, 6);
+    assert.equal(prog.moduleTotals7d.leitura.points, 12);
+
+    console.log('CORE_TESTS_PASSED (15 suites)');
   } finally {
     fs.rmSync(outDir, { recursive: true, force: true });
   }

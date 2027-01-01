@@ -62,10 +62,11 @@ export interface EvaluateStreakInput {
   logicalToday: LogicalDate;
   closedDates: LogicalDate[];
   seedStartDate: LogicalDate;
+  historyDays?: number;
 }
 
 export function evaluateStreak(input: EvaluateStreakInput): StreakSnapshot {
-  const { events, settings, logicalToday, closedDates, seedStartDate } = input;
+  const { events, settings, logicalToday, closedDates, seedStartDate, historyDays } = input;
   const { dailyFloor, dailyFullGoal, moduleWeights } = settings;
   const closedSet = new Set(closedDates);
 
@@ -188,8 +189,9 @@ export function evaluateStreak(input: EvaluateStreakInput): StreakSnapshot {
     });
   }
 
+  const span = Math.max(1, Math.min(90, Math.round(historyDays ?? 7)));
   const recentDays: StreakDaySummary[] = [];
-  for (let i = -6; i <= 0; i += 1) {
+  for (let i = -(span - 1); i <= 0; i += 1) {
     const date = addLogicalDays(logicalToday, i);
     const existing = summaryByDate.get(date);
     if (existing) {
