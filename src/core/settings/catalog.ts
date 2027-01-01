@@ -2,6 +2,7 @@ import type { ModuleId } from '../types';
 
 export type SettingsFolderId =
   | 'geral'
+  | 'aparencia'
   | 'janelas'
   | 'ofensiva'
   | 'modulos'
@@ -43,9 +44,16 @@ export const SETTINGS_FOLDERS: SettingsFolderMeta[] = [
   {
     id: 'geral',
     title: 'Geral',
-    description: 'Perfil, fuso America/Sao_Paulo, status da IA e sessão.',
+    description: 'Perfil, PIN, fuso America/Sao_Paulo, status da IA e sessão.',
     route: '/ajustes/geral',
-    synonyms: ['conta', 'perfil', 'fuso', 'horario', 'sair', 'logout', 'ia', 'gemini'],
+    synonyms: ['conta', 'perfil', 'pin', 'senha', 'fuso', 'horario', 'sair', 'logout', 'ia', 'gemini'],
+  },
+  {
+    id: 'aparencia',
+    title: 'Aparência',
+    description: 'Saudação dinâmica, ícone do Hub, paletas de cores e fontes online.',
+    route: '/ajustes/aparencia',
+    synonyms: ['tema', 'cor', 'cores', 'paleta', 'fonte', 'fontes', 'google fonts', 'icone', 'logo', 'saudacao', 'visual', 'personalizar'],
   },
   {
     id: 'janelas',
@@ -227,6 +235,24 @@ export const SETTINGS_CATALOG: SettingCatalogItem[] = [
     defaultValue: null,
     adminOnly: true,
     synonyms: ['pin', 'usuario', 'morador', 'cargo', 'admin', 'casa', 'permissao', 'ia'],
+  },
+  {
+    key: 'appearance.theme',
+    folder: 'aparencia',
+    title: 'Paleta, ícone e fontes online',
+    description: 'Escolher cores, ícone do Hub e fontes do Google Fonts.',
+    route: '/ajustes/aparencia',
+    defaultValue: null,
+    synonyms: ['tema', 'cor', 'cores', 'paleta', 'fonte', 'google fonts', 'display', 'icone', 'logo', 'visual'],
+  },
+  {
+    key: 'appearance.greeting',
+    folder: 'aparencia',
+    title: 'Saudação dinâmica da Home',
+    description: 'Ativar ou personalizar Bom dia / Boa tarde / Boa noite.',
+    route: '/ajustes/aparencia',
+    defaultValue: null,
+    synonyms: ['saudacao', 'nome', 'apelido', 'bom dia', 'boa tarde', 'boa noite', 'home'],
   },
   {
     key: 'admin.cron_heartbeat',

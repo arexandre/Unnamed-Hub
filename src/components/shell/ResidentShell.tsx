@@ -2,8 +2,9 @@
 
 import React from 'react';
 import { LogOut } from 'lucide-react';
+import { useAppearance } from '@/core/AppearanceProvider';
 import { useSession } from '@/core/SessionProvider';
-import { BrandStars } from '@/components/ui/BrandStars';
+import { BrandMark } from '@/components/ui/BrandMark';
 import styles from './ResidentShell.module.scss';
 
 /**
@@ -11,7 +12,9 @@ import styles from './ResidentShell.module.scss';
  * Deliberately excludes Hub bottom navigation, sidebar, streak, and links to other modules.
  */
 export function ResidentShell({ children }: { children: React.ReactNode }) {
-  const { logout } = useSession();
+  const { authUser, logout } = useSession();
+  const { effectiveAppearance } = useAppearance();
+  const monogramChar = (effectiveAppearance.greetingName || authUser?.displayName || 'I').charAt(0);
 
   return (
     <div className={styles.viewport}>
@@ -20,7 +23,7 @@ export function ResidentShell({ children }: { children: React.ReactNode }) {
           <div className={styles.headerInner}>
             <div className={styles.brandGroup}>
               <span className={styles.starMark}>
-                <BrandStars variant="mark" size={22} />
+                <BrandMark icon={effectiveAppearance.brandIcon} monogramChar={monogramChar} size={22} />
               </span>
               <div>
                 <h1 className={styles.title}>Inara</h1>
