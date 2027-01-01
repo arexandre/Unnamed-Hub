@@ -245,6 +245,58 @@ export async function GET(request: Request) {
 
   const todayWorkouts = todayWorkoutsRes.results ?? [];
 
+  let inaraSummary:
+    | {
+        pendingCount: number;
+        overdueCount: number;
+        todayTasks: {
+          id: string;
+          title: string;
+          area: string;
+          dueDate: string | null;
+          priority: 'low' | 'normal' | 'high';
+        }[];
+      }
+    | undefined;
+
+  if (user.inHousehold || user.role === 'admin') {
+    const inaraRows = await db
+      .prepare(
+        `SELECT id, title, area, due_date, priority
+           FROM inara_tasks
+          WHERE deleted_at IS NULL AND status != 'done'
+          ORDER BY
+            CASE WHEN due_date IS NULL THEN 1 ELSE 0 END,
+            due_date ASC,
+            CASE priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END
+          LIMIT 50`
+      )
+      .all<{
+        id: string;
+        title: string;
+        area: string;
+        due_date: string | null;
+        priority: 'low' | 'normal' | 'high';
+      }>();
+    const list = inaraRows.results ?? [];
+    const overdueCount = list.filter((t) => t.due_date && t.due_date < logicalToday).length;
+    const todayTasks = list
+      .filter((t) => t.due_date && t.due_date <= logicalToday)
+      .slice(0, 5)
+      .map((t) => ({
+        id: t.id,
+        title: t.title,
+        area: t.area,
+        dueDate: t.due_date,
+        priority: t.priority,
+      }));
+    inaraSummary = {
+      pendingCount: list.length,
+      overdueCount,
+      todayTasks,
+    };
+  }
+
   return NextResponse.json({
     ok: true,
     logicalToday,
@@ -284,6 +336,7 @@ export async function GET(request: Request) {
         waterMlTarget: targets.waterMlTarget,
         mealsCount,
       },
+      inara: inaraSummary,
     },
   });
 }

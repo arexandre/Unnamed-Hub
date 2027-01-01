@@ -1,6 +1,9 @@
 import { NextResponse } from 'next/server';
 import { requireAuth } from '@/core/auth/serverAuth';
-import { cascadeSoftDeleteByHabitEvent } from '@/core/db/habitEventHelper';
+import {
+  cascadeSoftDeleteByHabitEvent,
+  revertInaraTaskByHabitEvent,
+} from '@/core/db/habitEventHelper';
 
 export const dynamic = 'force-dynamic';
 
@@ -59,7 +62,9 @@ export async function DELETE(
     .bind(nowIso, existing.id, user.id)
     .run();
 
-  if (user.role !== 'restricted_resident') {
+  if (user.role === 'restricted_resident') {
+    await revertInaraTaskByHabitEvent(db, existing.id, nowIso);
+  } else {
     await cascadeSoftDeleteByHabitEvent(db, user.id, existing.id, nowIso);
   }
 

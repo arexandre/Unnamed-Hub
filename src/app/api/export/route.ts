@@ -26,6 +26,10 @@ export async function GET(request: Request) {
     nutritionTargets,
     nutritionLogs,
     nutritionPresets,
+    inaraTasks,
+    inaraShoppingItems,
+    inaraNotes,
+    calendarEvents,
   ] = await Promise.all([
     resolveUserSettings(db, user.id),
     db.prepare('SELECT * FROM time_windows WHERE user_id = ? ORDER BY sort_order ASC').bind(user.id).all(),
@@ -42,11 +46,21 @@ export async function GET(request: Request) {
     db.prepare('SELECT * FROM nutrition_targets WHERE user_id = ?').bind(user.id).first(),
     db.prepare('SELECT * FROM nutrition_logs WHERE user_id = ? ORDER BY created_at DESC').bind(user.id).all(),
     db.prepare('SELECT * FROM nutrition_presets WHERE user_id = ? ORDER BY use_count DESC').bind(user.id).all(),
+    user.inHousehold || user.role === 'admin'
+      ? db.prepare('SELECT * FROM inara_tasks ORDER BY created_at DESC').all()
+      : Promise.resolve({ results: [] }),
+    user.inHousehold || user.role === 'admin'
+      ? db.prepare('SELECT * FROM inara_shopping_items ORDER BY created_at DESC').all()
+      : Promise.resolve({ results: [] }),
+    user.inHousehold || user.role === 'admin'
+      ? db.prepare('SELECT * FROM inara_notes ORDER BY created_at DESC').all()
+      : Promise.resolve({ results: [] }),
+    db.prepare('SELECT * FROM calendar_events WHERE user_id = ? ORDER BY event_date DESC').bind(user.id).all(),
   ]);
 
   const payload = {
     exportedAt: new Date().toISOString(),
-    schemaVersion: 'sprint-2',
+    schemaVersion: 'sprint-3',
     user,
     settings,
     timeWindows: timeWindows.results ?? [],
@@ -63,6 +77,10 @@ export async function GET(request: Request) {
     nutritionTargets: nutritionTargets ?? null,
     nutritionLogs: nutritionLogs.results ?? [],
     nutritionPresets: nutritionPresets.results ?? [],
+    inaraTasks: inaraTasks.results ?? [],
+    inaraShoppingItems: inaraShoppingItems.results ?? [],
+    inaraNotes: inaraNotes.results ?? [],
+    calendarEvents: calendarEvents.results ?? [],
   };
 
   return new NextResponse(JSON.stringify(payload, null, 2), {
