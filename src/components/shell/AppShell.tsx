@@ -6,9 +6,11 @@ import { usePathname } from 'next/navigation';
 import {
   BarChart3,
   Bot,
+  Droplets,
   Home,
   LayoutGrid,
   LogOut,
+  Pill,
   Plus,
   Settings,
   X,
@@ -16,14 +18,18 @@ import {
 import { getProfileInitials, getRoleLabel } from '@/core/auth/localProfiles';
 import { useHub } from '@/core/HubProvider';
 import { useSession } from '@/core/SessionProvider';
+import { WORKOUT_SLOTS, WORKOUT_SPLITS, type WorkoutSlotKey } from '@/core/sprint2/academia';
+import { MEAL_SLOTS, type MealSlotKey } from '@/core/sprint2/companero';
 import { Sheet } from '@/components/ui/Sheet';
+import { Button } from '@/components/ui/Button';
 import { ModuleIcon } from './moduleIcons';
 import styles from './AppShell.module.scss';
 
+type QuickPanel = 'menu' | 'treino' | 'refeicao' | 'leitura';
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { logicalToday, addWorkout, addMeal, logReading, completeAvencaTurn, simulateLayersLesson } =
-    useHub();
+  const { logicalToday, completeAvencaTurn, simulateLayersLesson } = useHub();
   const {
     authUser,
     pendingAiCount,
@@ -33,10 +39,30 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     undoCheckin,
     dismissUndoToast,
     sendCheckin,
+    progressData,
+    notifyDataChanged,
+    refreshProgress,
+    showUndoToast,
     logout,
   } = useSession();
 
   const [quickOpen, setQuickOpen] = useState(false);
+  const [quickPanel, setQuickPanel] = useState<QuickPanel>('menu');
+  const [quickBusy, setQuickBusy] = useState(false);
+  const [quickError, setQuickError] = useState('');
+
+  // Quick treino mini-form
+  const [wkSlot, setWkSlot] = useState<WorkoutSlotKey>('manha');
+  const [wkSplit, setWkSplit] = useState<string>('Superiores');
+
+  // Quick refeição mini-form
+  const [mlSlot, setMlSlot] = useState<MealSlotKey>('almoco');
+  const [mlTitle, setMlTitle] = useState('');
+  const [mlKcal, setMlKcal] = useState('');
+  const [mlProtein, setMlProtein] = useState('');
+
+  // Quick leitura mini-form
+  const [rdPages, setRdPages] = useState('15');
 
   const isHome = pathname === '/';
   const isApps = pathname === '/apps';
@@ -44,14 +70,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const isIa = pathname === '/ia';
   const isAjustes = pathname.startsWith('/ajustes') || pathname === '/sistema';
 
-  async function handleQuickAction(
+  function openQuickSheet() {
+    setQuickPanel('menu');
+    setQuickError('');
+    setQuickOpen(true);
+  }
+
+  function closeQuickSheet() {
+    setQuickOpen(false);
+    setQuickPanel('menu');
+    setQuickError('');
+  }
+
+  async function handleQuickFallbackAction(
     action: () => void,
-    moduleId: 'academia' | 'leitura' | 'avenca' | 'companero' | 'layers',
+    moduleId: 'avenca' | 'layers',
     label: string,
     points: number
   ) {
     action();
-    setQuickOpen(false);
+    closeQuickSheet();
     await sendCheckin({
       moduleId,
       label,
@@ -59,6 +97,245 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       logicalDate: logicalToday,
       actionType: 'quick_sheet',
     });
+  }
+
+  async function handleQuickCreatine() {
+    if (quickBusy) return;
+    setQuickBusy(true);
+    setQuickError('');
+    try {
+      const res = await fetch('/api/academia/creatine', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ businessDate: logicalToday }),
+      });
+      const json = (await res.json()) as {
+        ok: boolean;
+        eventId?: string;
+        clientEventId?: string;
+        deduplicated?: boolean;
+      };
+      if (res.ok && json.ok) {
+        closeQuickSheet();
+        if (json.clientEventId || json.eventId) {
+          showUndoToast({
+            clientEventId: json.clientEventId ?? json.eventId!,
+            label: json.deduplicated ? 'Creatina já registrada hoje' : 'Creatina registrada',
+            moduleId: 'academia',
+            queued: false,
+          });
+        }
+        notifyDataChanged();
+        void refreshProgress();
+        return;
+      }
+      setQuickError('Não foi possível registrar a creatina agora.');
+    } catch {
+      closeQuickSheet();
+      await sendCheckin({
+        moduleId: 'academia',
+        label: 'Creatina',
+        points: 1,
+        logicalDate: logicalToday,
+        actionType: 'creatina',
+      });
+    } finally {
+      setQuickBusy(false);
+    }
+  }
+
+  async function handleQuickWater() {
+    if (quickBusy) return;
+    setQuickBusy(true);
+    setQuickError('');
+    try {
+      const res = await fetch('/api/companero/logs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          logType: 'water',
+          waterMl: 250,
+          businessDate: logicalToday,
+        }),
+      });
+      const json = (await res.json()) as {
+        ok: boolean;
+        eventId?: string;
+        clientEventId?: string;
+      };
+      if (res.ok && json.ok) {
+        closeQuickSheet();
+        if (json.clientEventId || json.eventId) {
+          showUndoToast({
+            clientEventId: json.clientEventId ?? json.eventId!,
+            label: '+250 ml água',
+            moduleId: 'companero',
+            queued: false,
+          });
+        }
+        notifyDataChanged();
+        void refreshProgress();
+        return;
+      }
+      setQuickError('Não foi possível registrar a água.');
+    } catch {
+      closeQuickSheet();
+      await sendCheckin({
+        moduleId: 'companero',
+        label: '+250 ml água',
+        points: 1,
+        logicalDate: logicalToday,
+        actionType: 'hidratacao',
+      });
+    } finally {
+      setQuickBusy(false);
+    }
+  }
+
+  async function handleQuickWorkoutSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (quickBusy) return;
+    setQuickBusy(true);
+    setQuickError('');
+    try {
+      const res = await fetch('/api/academia/workouts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          businessDate: logicalToday,
+          sessionSlot: wkSlot,
+          splitLabel: wkSplit,
+        }),
+      });
+      const json = (await res.json()) as {
+        ok: boolean;
+        eventId?: string;
+        clientEventId?: string;
+        error?: string;
+      };
+      if (!res.ok || !json.ok) {
+        setQuickError(json.error ?? 'Erro ao registrar treino.');
+        return;
+      }
+      closeQuickSheet();
+      if (json.clientEventId || json.eventId) {
+        showUndoToast({
+          clientEventId: json.clientEventId ?? json.eventId!,
+          label: `Treino: ${wkSplit}`,
+          moduleId: 'academia',
+          queued: false,
+        });
+      }
+      notifyDataChanged();
+      void refreshProgress();
+    } catch {
+      closeQuickSheet();
+      await sendCheckin({
+        moduleId: 'academia',
+        label: `Treino: ${wkSplit}`,
+        points: 3,
+        logicalDate: logicalToday,
+        actionType: 'treino',
+      });
+    } finally {
+      setQuickBusy(false);
+    }
+  }
+
+  async function handleQuickMealSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (quickBusy || !mlTitle.trim()) return;
+    setQuickBusy(true);
+    setQuickError('');
+    try {
+      const res = await fetch('/api/companero/logs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          logType: 'meal',
+          mealSlot: mlSlot,
+          title: mlTitle.trim(),
+          kcal: Number(mlKcal) || 0,
+          proteinG: Number(mlProtein.replace(',', '.')) || 0,
+          businessDate: logicalToday,
+        }),
+      });
+      const json = (await res.json()) as {
+        ok: boolean;
+        eventId?: string;
+        clientEventId?: string;
+        error?: string;
+      };
+      if (!res.ok || !json.ok) {
+        setQuickError(json.error ?? 'Erro ao registrar refeição.');
+        return;
+      }
+      const label = mlTitle.trim();
+      setMlTitle('');
+      setMlKcal('');
+      setMlProtein('');
+      closeQuickSheet();
+      if (json.clientEventId || json.eventId) {
+        showUndoToast({
+          clientEventId: json.clientEventId ?? json.eventId!,
+          label,
+          moduleId: 'companero',
+          queued: false,
+        });
+      }
+      notifyDataChanged();
+      void refreshProgress();
+    } catch {
+      setQuickError('Sem conexão para salvar refeição detalhada.');
+    } finally {
+      setQuickBusy(false);
+    }
+  }
+
+  async function handleQuickReadingSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const activeBookId = progressData?.todayModulesSummary.leitura.activeBookId;
+    if (!activeBookId || quickBusy) return;
+    const pages = Math.max(1, Math.round(Number(rdPages) || 0));
+    setQuickBusy(true);
+    setQuickError('');
+    try {
+      const res = await fetch('/api/leitura/sessions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          bookId: activeBookId,
+          mode: 'pages_read',
+          value: pages,
+          businessDate: logicalToday,
+        }),
+      });
+      const json = (await res.json()) as {
+        ok: boolean;
+        eventId?: string;
+        clientEventId?: string;
+        error?: string;
+      };
+      if (!res.ok || !json.ok) {
+        setQuickError(json.error ?? 'Erro ao registrar leitura.');
+        return;
+      }
+      closeQuickSheet();
+      if (json.clientEventId || json.eventId) {
+        showUndoToast({
+          clientEventId: json.clientEventId ?? json.eventId!,
+          label: `Leitura (+${pages} págs)`,
+          moduleId: 'leitura',
+          queued: false,
+        });
+      }
+      notifyDataChanged();
+      void refreshProgress();
+    } catch {
+      setQuickError('Sem conexão para registrar leitura.');
+    } finally {
+      setQuickBusy(false);
+    }
   }
 
   return (
@@ -74,7 +351,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <button
           type="button"
           className={styles.sideQuickBtn}
-          onClick={() => setQuickOpen(true)}
+          onClick={openQuickSheet}
         >
           <Plus size={18} strokeWidth={2.25} aria-hidden="true" />
           <span>Registro rápido</span>
@@ -248,7 +525,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <button
                 type="button"
                 className={styles.fabBtn}
-                onClick={() => setQuickOpen(true)}
+                onClick={openQuickSheet}
                 aria-label="Ação rápida"
                 aria-expanded={quickOpen}
               >
@@ -278,115 +555,287 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         <Sheet
           open={quickOpen}
-          onClose={() => setQuickOpen(false)}
-          title="Registro rápido"
+          onClose={closeQuickSheet}
+          title={
+            quickPanel === 'treino'
+              ? 'Registrar treino'
+              : quickPanel === 'refeicao'
+              ? 'Refeição rápida'
+              : quickPanel === 'leitura'
+              ? 'Registrar leitura'
+              : 'Registro rápido'
+          }
         >
-          <div className={styles.quickList}>
-            <button
-              type="button"
-              className={styles.quickRow}
-              onClick={() =>
-                void handleQuickAction(
-                  () => addWorkout({ type: 'Superiores', turn: 'Manhã', note: '' }),
-                  'academia',
-                  'Treino registrado',
-                  3
-                )
-              }
-            >
-              <span className={styles.quickLeft}>
-                <span className={styles.quickIconBox}>
-                  <ModuleIcon id="academia" />
-                </span>
-                <span className={styles.quickLabel}>Check-in Academia</span>
-              </span>
-              <span className={styles.quickMeta}>+3 pts</span>
-            </button>
+          {quickError ? <p className={styles.quickError}>{quickError}</p> : null}
 
-            <button
-              type="button"
-              className={styles.quickRow}
-              onClick={() =>
-                void handleQuickAction(
-                  () => logReading({ unit: 'pages', amount: 15, note: '' }),
-                  'leitura',
-                  'Leitura (+15 págs)',
-                  2
-                )
-              }
-            >
-              <span className={styles.quickLeft}>
-                <span className={styles.quickIconBox}>
-                  <ModuleIcon id="leitura" />
+          {quickPanel === 'menu' ? (
+            <div className={styles.quickList}>
+              <button
+                type="button"
+                className={styles.quickRow}
+                onClick={() => void handleQuickCreatine()}
+                disabled={quickBusy}
+              >
+                <span className={styles.quickLeft}>
+                  <span className={styles.quickIconBox}>
+                    <Pill size={17} strokeWidth={1.75} aria-hidden="true" />
+                  </span>
+                  <span className={styles.quickLabel}>
+                    {progressData?.todayModulesSummary.academia.creatineDone
+                      ? 'Creatina (feita hoje)'
+                      : 'Creatina'}
+                  </span>
                 </span>
-                <span className={styles.quickLabel}>Leitura (+15 págs)</span>
-              </span>
-              <span className={styles.quickMeta}>+2 pts</span>
-            </button>
+                <span className={styles.quickMeta}>+1 pt</span>
+              </button>
 
-            <button
-              type="button"
-              className={styles.quickRow}
-              onClick={() =>
-                void handleQuickAction(
-                  () => completeAvencaTurn('manha'),
-                  'avenca',
-                  'Avenca concluída',
-                  2
-                )
-              }
-            >
-              <span className={styles.quickLeft}>
-                <span className={styles.quickIconBox}>
-                  <ModuleIcon id="avenca" />
+              <button
+                type="button"
+                className={styles.quickRow}
+                onClick={() => void handleQuickWater()}
+                disabled={quickBusy}
+              >
+                <span className={styles.quickLeft}>
+                  <span className={styles.quickIconBox}>
+                    <Droplets size={17} strokeWidth={1.75} aria-hidden="true" />
+                  </span>
+                  <span className={styles.quickLabel}>+250 ml água</span>
                 </span>
-                <span className={styles.quickLabel}>Concluir Avenca (Manhã)</span>
-              </span>
-              <span className={styles.quickMeta}>+2 pts</span>
-            </button>
+                <span className={styles.quickMeta}>+1 pt</span>
+              </button>
 
-            <button
-              type="button"
-              className={styles.quickRow}
-              onClick={() =>
-                void handleQuickAction(
-                  () => addMeal({ mealLabel: 'Almoço', satiety: 2, note: '' }),
-                  'companero',
-                  'Refeição (Bem)',
-                  1
-                )
-              }
-            >
-              <span className={styles.quickLeft}>
-                <span className={styles.quickIconBox}>
-                  <ModuleIcon id="companero" />
+              <button
+                type="button"
+                className={styles.quickRow}
+                onClick={() => {
+                  setQuickError('');
+                  setQuickPanel('treino');
+                }}
+              >
+                <span className={styles.quickLeft}>
+                  <span className={styles.quickIconBox}>
+                    <ModuleIcon id="academia" />
+                  </span>
+                  <span className={styles.quickLabel}>Registrar treino</span>
                 </span>
-                <span className={styles.quickLabel}>Refeição rápida (Bem)</span>
-              </span>
-              <span className={styles.quickMeta}>+1 pt</span>
-            </button>
+                <span className={styles.quickMeta}>+3 pts</span>
+              </button>
 
-            <button
-              type="button"
-              className={styles.quickRow}
-              onClick={() =>
-                void handleQuickAction(
-                  () => simulateLayersLesson('Aula concluída (simulada)', 30),
-                  'layers',
-                  'Layers (+aula)',
-                  2
-                )
-              }
-            >
-              <span className={styles.quickLeft}>
-                <span className={styles.quickIconBox}>
-                  <ModuleIcon id="layers" />
+              <button
+                type="button"
+                className={styles.quickRow}
+                onClick={() => {
+                  setQuickError('');
+                  setQuickPanel('refeicao');
+                }}
+              >
+                <span className={styles.quickLeft}>
+                  <span className={styles.quickIconBox}>
+                    <ModuleIcon id="companero" />
+                  </span>
+                  <span className={styles.quickLabel}>Refeição rápida</span>
                 </span>
-                <span className={styles.quickLabel}>Simular aula Layers</span>
-              </span>
-              <span className={styles.quickMeta}>+2 pts</span>
-            </button>
-          </div>
+                <span className={styles.quickMeta}>+1 pt</span>
+              </button>
+
+              <button
+                type="button"
+                className={styles.quickRow}
+                onClick={() => {
+                  setQuickError('');
+                  setQuickPanel('leitura');
+                }}
+              >
+                <span className={styles.quickLeft}>
+                  <span className={styles.quickIconBox}>
+                    <ModuleIcon id="leitura" />
+                  </span>
+                  <span className={styles.quickLabel}>Registrar leitura</span>
+                </span>
+                <span className={styles.quickMeta}>+2 pts</span>
+              </button>
+
+              <button
+                type="button"
+                className={styles.quickRow}
+                onClick={() =>
+                  void handleQuickFallbackAction(
+                    () => completeAvencaTurn('manha'),
+                    'avenca',
+                    'Avenca concluída',
+                    2
+                  )
+                }
+              >
+                <span className={styles.quickLeft}>
+                  <span className={styles.quickIconBox}>
+                    <ModuleIcon id="avenca" />
+                  </span>
+                  <span className={styles.quickLabel}>Concluir Avenca (Manhã)</span>
+                </span>
+                <span className={styles.quickMeta}>+2 pts</span>
+              </button>
+
+              <button
+                type="button"
+                className={styles.quickRow}
+                onClick={() =>
+                  void handleQuickFallbackAction(
+                    () => simulateLayersLesson('Aula concluída (simulada)', 30),
+                    'layers',
+                    'Layers (+aula)',
+                    2
+                  )
+                }
+              >
+                <span className={styles.quickLeft}>
+                  <span className={styles.quickIconBox}>
+                    <ModuleIcon id="layers" />
+                  </span>
+                  <span className={styles.quickLabel}>Simular aula Layers</span>
+                </span>
+                <span className={styles.quickMeta}>+2 pts</span>
+              </button>
+            </div>
+          ) : quickPanel === 'treino' ? (
+            <form onSubmit={(e) => void handleQuickWorkoutSubmit(e)} className={styles.quickForm}>
+              <div className={styles.quickChipRow}>
+                {WORKOUT_SLOTS.map((s) => (
+                  <button
+                    key={s.key}
+                    type="button"
+                    className={`${styles.quickChip} ${wkSlot === s.key ? styles.quickChipActive : ''}`}
+                    onClick={() => setWkSlot(s.key)}
+                  >
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+              <div className={styles.quickChipRow}>
+                {WORKOUT_SPLITS.map((sp) => (
+                  <button
+                    key={sp}
+                    type="button"
+                    className={`${styles.quickChip} ${wkSplit === sp ? styles.quickChipActive : ''}`}
+                    onClick={() => setWkSplit(sp)}
+                  >
+                    {sp}
+                  </button>
+                ))}
+              </div>
+              <div className={styles.quickFormActions}>
+                <Button variant="ghost" onClick={() => setQuickPanel('menu')}>
+                  Voltar
+                </Button>
+                <Button type="submit" variant="primary" disabled={quickBusy}>
+                  {quickBusy ? 'Salvando...' : 'Salvar treino'}
+                </Button>
+              </div>
+            </form>
+          ) : quickPanel === 'refeicao' ? (
+            <form onSubmit={(e) => void handleQuickMealSubmit(e)} className={styles.quickForm}>
+              <div className={styles.quickChipRow}>
+                {MEAL_SLOTS.map((s) => (
+                  <button
+                    key={s.key}
+                    type="button"
+                    className={`${styles.quickChip} ${mlSlot === s.key ? styles.quickChipActive : ''}`}
+                    onClick={() => setMlSlot(s.key)}
+                  >
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+              <input
+                type="text"
+                className={styles.quickInput}
+                placeholder="Nome da refeição"
+                value={mlTitle}
+                onChange={(e) => setMlTitle(e.target.value)}
+                required
+              />
+              <div className={styles.quickRow2}>
+                <input
+                  type="number"
+                  min={0}
+                  max={6000}
+                  className={styles.quickInput}
+                  placeholder="kcal"
+                  value={mlKcal}
+                  onChange={(e) => setMlKcal(e.target.value)}
+                />
+                <input
+                  type="number"
+                  step="0.1"
+                  min={0}
+                  max={400}
+                  className={styles.quickInput}
+                  placeholder="Proteína (g)"
+                  value={mlProtein}
+                  onChange={(e) => setMlProtein(e.target.value)}
+                />
+              </div>
+              <div className={styles.quickFormActions}>
+                <Button variant="ghost" onClick={() => setQuickPanel('menu')}>
+                  Voltar
+                </Button>
+                <Button type="submit" variant="primary" disabled={quickBusy}>
+                  {quickBusy ? 'Salvando...' : 'Salvar refeição'}
+                </Button>
+              </div>
+            </form>
+          ) : (
+            <div className={styles.quickForm}>
+              {progressData?.todayModulesSummary.leitura.activeBookId ? (
+                <form
+                  onSubmit={(e) => void handleQuickReadingSubmit(e)}
+                  className={styles.quickForm}
+                >
+                  <p className={styles.quickHint}>
+                    Livro ativo:{' '}
+                    <strong>{progressData.todayModulesSummary.leitura.activeBookTitle}</strong> (pág.{' '}
+                    {progressData.todayModulesSummary.leitura.activeBookCurrentPage}
+                    {progressData.todayModulesSummary.leitura.activeBookTotalPages
+                      ? `/${progressData.todayModulesSummary.leitura.activeBookTotalPages}`
+                      : ''}
+                    )
+                  </p>
+                  <input
+                    type="number"
+                    min={1}
+                    max={600}
+                    className={styles.quickInput}
+                    placeholder="Páginas lidas"
+                    value={rdPages}
+                    onChange={(e) => setRdPages(e.target.value)}
+                    required
+                  />
+                  <div className={styles.quickFormActions}>
+                    <Button variant="ghost" onClick={() => setQuickPanel('menu')}>
+                      Voltar
+                    </Button>
+                    <Button type="submit" variant="primary" disabled={quickBusy}>
+                      {quickBusy ? 'Salvando...' : 'Registrar'}
+                    </Button>
+                  </div>
+                </form>
+              ) : (
+                <>
+                  <p className={styles.quickHint}>
+                    Nenhum livro ativo na estante ainda. Adicione seu primeiro livro em Leitura.
+                  </p>
+                  <div className={styles.quickFormActions}>
+                    <Button variant="ghost" onClick={() => setQuickPanel('menu')}>
+                      Voltar
+                    </Button>
+                    <Link href="/leitura" onClick={closeQuickSheet}>
+                      <Button variant="primary">Abrir Leitura</Button>
+                    </Link>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
         </Sheet>
       </div>
     </div>

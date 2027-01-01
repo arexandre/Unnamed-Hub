@@ -23,15 +23,22 @@ export function TodayView() {
     hydrated,
     logicalToday,
     realClock,
-    streak,
-    addWorkout,
-    addMeal,
-    logReading,
+    streak: localStreak,
     completeAvencaTurn,
     toggleInaraTask,
     simulateLayersLesson,
   } = useHub();
-  const { timeWindows, sendCheckin, completedModuleTodayMap } = useSession();
+  const {
+    timeWindows,
+    sendCheckin,
+    completedModuleTodayMap,
+    progressData,
+    notifyDataChanged,
+    refreshProgress,
+    showUndoToast,
+  } = useSession();
+
+  const streak = progressData?.streak ?? localStreak;
 
   const [collapsed, setCollapsed] = useState(false);
   const [selectedWindowId, setSelectedWindowId] = useState<string>('auto');
@@ -78,13 +85,30 @@ export function TodayView() {
   }, [enabledModules, currentWindow, selectedWindowId]);
 
   const dateSubtitle = hydrated
-    ? formatLogicalDatePtBr(logicalToday)
+    ? formatLogicalDatePtBr(progressData?.logicalToday ?? logicalToday)
     : 'Carregando dia lógico...';
 
-  const goalsSnapshot = useMemo(
-    () => state.goals.map((g) => computeGoalProgress(g, state.events, logicalToday)).slice(0, 3),
-    [state.goals, state.events, logicalToday]
-  );
+  const goalsSnapshot = useMemo(() => {
+    if (progressData) {
+      return progressData.activeGoals.slice(0, 3).map((g) => ({
+        id: g.id,
+        title: g.title,
+        current: g.currentValue,
+        target: g.targetValue,
+        unit: g.unit,
+      }));
+    }
+    return state.goals
+      .map((g) => computeGoalProgress(g, state.events, logicalToday))
+      .slice(0, 3)
+      .map((item) => ({
+        id: item.goal.id,
+        title: item.goal.title,
+        current: item.current,
+        target: item.target,
+        unit: item.goal.unit,
+      }));
+  }, [progressData, state.goals, state.events, logicalToday]);
 
   const floorStatusLabel =
     streak.todayPoints >= streak.dailyFullGoal
@@ -96,50 +120,138 @@ export function TodayView() {
   async function handleQuickRowAction(moduleId: ModuleId) {
     const turn = getCurrentTurn();
     const weight = state.settings.moduleWeights[moduleId] ?? 0;
+    const businessDate = progressData?.logicalToday ?? logicalToday;
 
     switch (moduleId) {
       case 'academia':
-        addWorkout({
-          type: 'Superiores',
-          turn: turn === 'manha' ? 'Manhã' : 'Noite',
-          note: '',
-        });
+        try {
+          const res = await fetch('/api/academia/workouts', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              businessDate,
+              sessionSlot: turn === 'manha' ? 'manha' : 'noite',
+              splitLabel: 'Superiores',
+            }),
+          });
+          const json = (await res.json()) as {
+            ok: boolean;
+            eventId?: string;
+            clientEventId?: string;
+          };
+          if (res.ok && json.ok) {
+            if (json.clientEventId || json.eventId) {
+              showUndoToast({
+                clientEventId: json.clientEventId ?? json.eventId!,
+                label: 'Treino registrado (Superiores)',
+                moduleId: 'academia',
+                queued: false,
+              });
+            }
+            notifyDataChanged();
+            void refreshProgress();
+            return;
+          }
+        } catch {
+          // Offline fallback below
+        }
         await sendCheckin({
           moduleId,
           label: 'Treino registrado',
           points: weight,
-          logicalDate: logicalToday,
+          logicalDate: businessDate,
         });
         break;
-      case 'leitura':
-        logReading({ unit: 'pages', amount: 15, note: '' });
+      case 'leitura': {
+        const activeBookId = progressData?.todayModulesSummary.leitura.activeBookId;
+        if (activeBookId) {
+          try {
+            const res = await fetch('/api/leitura/sessions', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                bookId: activeBookId,
+                mode: 'pages_read',
+                value: 15,
+                businessDate,
+              }),
+            });
+            const json = (await res.json()) as {
+              ok: boolean;
+              eventId?: string;
+              clientEventId?: string;
+            };
+            if (res.ok && json.ok) {
+              if (json.clientEventId || json.eventId) {
+                showUndoToast({
+                  clientEventId: json.clientEventId ?? json.eventId!,
+                  label: 'Leitura (+15 págs)',
+                  moduleId: 'leitura',
+                  queued: false,
+                });
+              }
+              notifyDataChanged();
+              void refreshProgress();
+              return;
+            }
+          } catch {
+            // Offline fallback below
+          }
+        }
         await sendCheckin({
           moduleId,
           label: 'Leitura (+15 págs)',
           points: weight,
-          logicalDate: logicalToday,
+          logicalDate: businessDate,
         });
         break;
+      }
       case 'avenca':
         completeAvencaTurn(turn);
         await sendCheckin({
           moduleId,
           label: `Avenca (${turn === 'manha' ? 'Manhã' : 'Noite'})`,
           points: weight,
-          logicalDate: logicalToday,
+          logicalDate: businessDate,
         });
         break;
       case 'companero':
-        addMeal({
-          mealLabel: turn === 'manha' ? 'Café da manhã' : 'Jantar',
-          satiety: 2,
-          note: '',
-        });
+        try {
+          const res = await fetch('/api/companero/logs', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              logType: 'water',
+              waterMl: 250,
+              businessDate,
+            }),
+          });
+          const json = (await res.json()) as {
+            ok: boolean;
+            eventId?: string;
+            clientEventId?: string;
+          };
+          if (res.ok && json.ok) {
+            if (json.clientEventId || json.eventId) {
+              showUndoToast({
+                clientEventId: json.clientEventId ?? json.eventId!,
+                label: '+250 ml água',
+                moduleId: 'companero',
+                queued: false,
+              });
+            }
+            notifyDataChanged();
+            void refreshProgress();
+            return;
+          }
+        } catch {
+          // Offline fallback below
+        }
         await sendCheckin({
           moduleId,
-          label: 'Refeição (Bem)',
+          label: '+250 ml água',
           points: weight,
-          logicalDate: logicalToday,
+          logicalDate: businessDate,
         });
         break;
       case 'inara': {
@@ -151,7 +263,7 @@ export function TodayView() {
             label: pending.title,
             points: weight,
             scope: 'household',
-            logicalDate: logicalToday,
+            logicalDate: businessDate,
             payload: { taskId: pending.id, label: pending.title },
           });
         }
@@ -163,7 +275,7 @@ export function TodayView() {
           moduleId,
           label: 'Aula Layers (simulada)',
           points: weight,
-          logicalDate: logicalToday,
+          logicalDate: businessDate,
         });
         break;
       case 'financas':
@@ -172,18 +284,37 @@ export function TodayView() {
   }
 
   function getRowSummary(moduleId: ModuleId): string {
+    const live = progressData?.todayModulesSummary;
     switch (moduleId) {
       case 'academia': {
+        if (live) {
+          const parts: string[] = [];
+          if (live.academia.creatineDone) parts.push('Creatina ok');
+          if (live.academia.workoutsCount > 0) {
+            parts.push(
+              `${live.academia.workoutsCount} treino(s)${live.academia.latestSplit ? ` (${live.academia.latestSplit})` : ''}`
+            );
+          }
+          if (parts.length > 0) return parts.join(' · ');
+          return `${live.academia.weeklyCount} sessão(ões) na semana`;
+        }
         const wk = state.workouts.find((w) => w.logicalDate === logicalToday);
         return wk ? `${wk.type} · ${wk.turn}` : 'Sem check-in hoje';
       }
       case 'leitura': {
-        const book = state.books.find((b) => b.status === 'reading');
-        return book
-          ? book.totalPages
-            ? `${book.title} · ${book.currentPage}/${book.totalPages}`
-            : book.title
-          : 'Sem livro ativo';
+        if (live) {
+          if (live.leitura.activeBookTitle) {
+            const pageInfo = live.leitura.activeBookTotalPages
+              ? `${live.leitura.activeBookCurrentPage}/${live.leitura.activeBookTotalPages}`
+              : `${live.leitura.activeBookCurrentPage} págs`;
+            const todayInfo = live.leitura.pagesToday > 0 ? ` · +${live.leitura.pagesToday} hoje` : '';
+            return `${live.leitura.activeBookTitle} · ${pageInfo}${todayInfo}`;
+          }
+          return live.leitura.pagesToday > 0
+            ? `+${live.leitura.pagesToday} págs hoje`
+            : 'Sem livro ativo';
+        }
+        return 'Sem livro ativo';
       }
       case 'avenca': {
         const turn = getCurrentTurn();
@@ -193,6 +324,9 @@ export function TodayView() {
         return `${turn === 'manha' ? 'Manhã' : 'Noite'}: ${done}/${steps.length} passos`;
       }
       case 'companero': {
+        if (live) {
+          return `${live.companero.totalKcal}/${live.companero.dailyKcalBase} kcal · ${live.companero.totalWaterMl} ml`;
+        }
         const count = state.meals.filter((m) => m.logicalDate === logicalToday).length;
         return count > 0 ? `${count} refeição(ões) hoje` : 'Sem refeição hoje';
       }
@@ -418,18 +552,18 @@ export function TodayView() {
                   <div className={styles.summaryBlock}>
                     <span className={styles.summaryBoxLabel}>Metas vinculadas</span>
                     {goalsSnapshot.map((item) => (
-                      <div key={item.goal.id} className={styles.summaryGoalRow}>
+                      <div key={item.id} className={styles.summaryGoalRow}>
                         <div className={styles.summaryGoalTop}>
-                          <span>{item.goal.title}</span>
+                          <span>{item.title}</span>
                           <span className={styles.summaryGoalNums}>
-                            {item.current}/{item.target} {item.goal.unit}
+                            {item.current}/{item.target} {item.unit}
                           </span>
                         </div>
                         <ProgressBar
                           value={item.current}
                           max={item.target}
                           thin
-                          label={item.goal.title}
+                          label={item.title}
                         />
                       </div>
                     ))}
