@@ -70,5 +70,6 @@
 .body {
   padding: var(--space-4);
   overflow-y: auto;
+  overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
 }
