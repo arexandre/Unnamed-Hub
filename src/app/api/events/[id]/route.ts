@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireAuth } from '@/core/auth/serverAuth';
+import { cascadeSoftDeleteByHabitEvent } from '@/core/db/habitEventHelper';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,36 +15,53 @@ export async function DELETE(
   const { id } = await context.params;
   const nowIso = new Date().toISOString();
 
-  const res =
+  const existing =
     user.role === 'restricted_resident'
       ? await db
           .prepare(
-            `UPDATE habit_events
-                SET deleted_at = ?
+            `SELECT id, user_id, scope
+               FROM habit_events
               WHERE (id = ? OR client_event_id = ?)
                 AND scope = 'household'
                 AND user_id = ?
-                AND deleted_at IS NULL`
+                AND deleted_at IS NULL
+              LIMIT 1`
           )
-          .bind(nowIso, id, id, user.id)
-          .run()
+          .bind(id, id, user.id)
+          .first<{ id: string; user_id: string; scope: string }>()
       : await db
           .prepare(
-            `UPDATE habit_events
-                SET deleted_at = ?
+            `SELECT id, user_id, scope
+               FROM habit_events
               WHERE (id = ? OR client_event_id = ?)
                 AND user_id = ?
-                AND deleted_at IS NULL`
+                AND deleted_at IS NULL
+              LIMIT 1`
           )
-          .bind(nowIso, id, id, user.id)
-          .run();
+          .bind(id, id, user.id)
+          .first<{ id: string; user_id: string; scope: string }>();
 
-  if ((res.meta.changes ?? 0) === 0) {
+  if (!existing) {
     return NextResponse.json(
       { ok: false, error: 'Evento não encontrado ou já desfeito.' },
       { status: 404 }
     );
   }
 
-  return NextResponse.json({ ok: true, id, deletedAt: nowIso });
+  await db
+    .prepare(
+      `UPDATE habit_events
+          SET deleted_at = ?
+        WHERE id = ?
+          AND user_id = ?
+          AND deleted_at IS NULL`
+    )
+    .bind(nowIso, existing.id, user.id)
+    .run();
+
+  if (user.role !== 'restricted_resident') {
+    await cascadeSoftDeleteByHabitEvent(db, user.id, existing.id, nowIso);
+  }
+
+  return NextResponse.json({ ok: true, id: existing.id, deletedAt: nowIso });
 }
