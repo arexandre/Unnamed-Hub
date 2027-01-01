@@ -140,6 +140,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       const data = (await res.json()) as {
         ok: boolean;
         user?: AuthUser;
+        authSource?: 'd1' | 'env';
         pendingAiCount?: number;
         settings?: {
           values?: Record<string, unknown>;
@@ -148,11 +149,15 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         timeWindows?: TimeWindow[];
       };
       if (data.ok && data.user) {
-        setAuthUser(data.user);
+        const mergedUser: AuthUser = {
+          ...data.user,
+          authSource: data.authSource ?? data.user.authSource ?? 'env',
+        };
+        setAuthUser(mergedUser);
         saveKnownProfile({
-          username: data.user.username,
-          displayName: data.user.displayName,
-          role: data.user.role,
+          username: mergedUser.username,
+          displayName: mergedUser.displayName,
+          role: mergedUser.role,
         });
         setPendingAiCount(data.pendingAiCount ?? 0);
         if (data.settings?.values) {

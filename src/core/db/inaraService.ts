@@ -150,10 +150,12 @@ export async function getInaraOverview(
   const [membersRes, tasksRes, shoppingRes, notesRes] = await Promise.all([
     db
       .prepare(
-        `SELECT id, username, display_name, role
-           FROM users
-          WHERE in_household = 1 OR role = 'admin'
-          ORDER BY display_name ASC`
+        `SELECT u.id, u.username, u.display_name, u.role
+           FROM users u
+           LEFT JOIN auth_users au ON au.id = u.id
+          WHERE (u.in_household = 1 OR u.role = 'admin')
+            AND (au.id IS NULL OR au.is_active = 1)
+          ORDER BY u.display_name ASC`
       )
       .all<MemberRow>(),
     db

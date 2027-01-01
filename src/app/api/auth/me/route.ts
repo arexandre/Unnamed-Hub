@@ -77,6 +77,7 @@ export async function GET(request: Request) {
   return NextResponse.json({
     ok: true,
     user,
+    authSource: user.authSource ?? 'env',
     pendingAiCount: user.aiEnabled ? (pendingRow?.total ?? 0) : 0,
     settings,
     timeWindows: (twRows.results ?? []).map(mapWindow),
