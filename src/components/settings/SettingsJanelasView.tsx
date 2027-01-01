@@ -107,7 +107,7 @@ export function SettingsJanelasView() {
         }
       />
 
-      <div className={styles.page}>
+      <div className={`${styles.page} ${styles.pageReading}`}>
         {feedback ? <p className={`${styles.feedback} ${styles.toneOk}`}>{feedback}</p> : null}
 
         {timeWindows.length === 0 ? (
@@ -121,28 +121,30 @@ export function SettingsJanelasView() {
             }
           />
         ) : (
-          timeWindows.map((win) => (
-            <Card key={win.id} compact>
-              <div className={styles.sectionCard}>
-                <Toggle
-                  checked={win.isActive}
-                  onChange={() => void handleToggle(win)}
-                  label={win.name}
-                  description={`${win.startHhmm} – ${win.endHhmm} · ${win.moduleIds.length} módulo(s)`}
-                />
-                <div className={styles.btnGrid}>
-                  <Button size="sm" onClick={() => openEdit(win)}>
-                    <Pencil size={14} strokeWidth={1.75} aria-hidden="true" />
-                    <span>Editar</span>
-                  </Button>
-                  <Button size="sm" variant="danger" onClick={() => void handleDelete(win)}>
-                    <Trash2 size={14} strokeWidth={1.75} aria-hidden="true" />
-                    <span>Excluir</span>
-                  </Button>
+          <div className={styles.cardsGrid}>
+            {timeWindows.map((win) => (
+              <Card key={win.id} compact>
+                <div className={styles.sectionCard}>
+                  <Toggle
+                    checked={win.isActive}
+                    onChange={() => void handleToggle(win)}
+                    label={win.name}
+                    description={`${win.startHhmm} – ${win.endHhmm} · ${win.moduleIds.length} módulo(s)`}
+                  />
+                  <div className={styles.btnGrid}>
+                    <Button size="sm" onClick={() => openEdit(win)}>
+                      <Pencil size={14} strokeWidth={1.75} aria-hidden="true" />
+                      <span>Editar</span>
+                    </Button>
+                    <Button size="sm" variant="danger" onClick={() => void handleDelete(win)}>
+                      <Trash2 size={14} strokeWidth={1.75} aria-hidden="true" />
+                      <span>Excluir</span>
+                    </Button>
+                  </div>
                 </div>
-              </div>
-            </Card>
-          ))
+              </Card>
+            ))}
+          </div>
         )}
       </div>
 

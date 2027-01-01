@@ -152,7 +152,7 @@ export function SettingsAdminView() {
         subtitle="Usuários, travas e Heartbeat Cron"
         backHref="/ajustes"
       />
-      <div className={styles.page}>
+      <div className={`${styles.page} ${styles.pageReading}`}>
         {feedback ? <p className={`${styles.feedback} ${styles.toneOk}`}>{feedback}</p> : null}
 
         <SectionHeader title="Usuários no D1 (sem alterar PIN)" />
@@ -162,46 +162,54 @@ export function SettingsAdminView() {
             description="Usuários aparecem aqui após o primeiro login válido via Secrets."
           />
         ) : (
-          users.map((u) => (
-            <Card key={u.id} compact>
-              <div className={styles.sectionCard}>
-                <div className={styles.userHeader}>
-                  <div>
-                    <p className={styles.logTitle}>{u.displayName}</p>
-                    <p className={styles.logMeta}>@{u.username}</p>
+          <div className={styles.cardsGrid}>
+            {users.map((u) => (
+              <Card key={u.id} compact>
+                <div className={styles.sectionCard}>
+                  <div className={styles.userHeader}>
+                    <div>
+                      <p className={styles.logTitle}>{u.displayName}</p>
+                      <p className={styles.logMeta}>@{u.username}</p>
+                    </div>
+                    <span
+                      className={`${styles.metaTag} ${
+                        u.role === 'admin' ? styles.metaTagAdmin : ''
+                      }`}
+                    >
+                      {u.role}
+                    </span>
                   </div>
-                  <span className={styles.metaTag}>{u.role}</span>
+
+                  <Select
+                    id={`role-${u.id}`}
+                    label="Cargo"
+                    value={u.role}
+                    onChange={(e) =>
+                      void updateUser(u.id, { role: e.target.value as AuthRole })
+                    }
+                  >
+                    <option value="admin">admin</option>
+                    <option value="full_user">full_user</option>
+                    <option value="restricted_resident">restricted_resident</option>
+                  </Select>
+
+                  <Toggle
+                    checked={u.inHousehold}
+                    onChange={(v) => void updateUser(u.id, { inHousehold: v })}
+                    label="Pertence à casa (in_household)"
+                    description="Habilita escopo doméstico compartilhado."
+                  />
+
+                  <Toggle
+                    checked={u.aiEnabled}
+                    onChange={(v) => void updateUser(u.id, { aiEnabled: v })}
+                    label="IA habilitada (ai_enabled)"
+                    description={`Limite diário: ${u.aiDailyLimit} chamada(s)`}
+                  />
                 </div>
-
-                <Select
-                  id={`role-${u.id}`}
-                  label="Cargo"
-                  value={u.role}
-                  onChange={(e) =>
-                    void updateUser(u.id, { role: e.target.value as AuthRole })
-                  }
-                >
-                  <option value="admin">admin</option>
-                  <option value="full_user">full_user</option>
-                  <option value="restricted_resident">restricted_resident</option>
-                </Select>
-
-                <Toggle
-                  checked={u.inHousehold}
-                  onChange={(v) => void updateUser(u.id, { inHousehold: v })}
-                  label="Pertence à casa (in_household)"
-                  description="Habilita escopo doméstico compartilhado."
-                />
-
-                <Toggle
-                  checked={u.aiEnabled}
-                  onChange={(v) => void updateUser(u.id, { aiEnabled: v })}
-                  label="IA habilitada (ai_enabled)"
-                  description={`Limite diário: ${u.aiDailyLimit} chamada(s)`}
-                />
-              </div>
-            </Card>
-          ))
+              </Card>
+            ))}
+          </div>
         )}
 
         <SectionHeader title="Travas e cascata (locked_by_admin)" />

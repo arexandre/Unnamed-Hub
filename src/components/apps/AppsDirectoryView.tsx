@@ -111,7 +111,9 @@ export function AppsDirectoryView() {
                     <span className={styles.copy}>
                       <span className={styles.titleRow}>
                         <span className={styles.title}>{mod.name}</span>
-                        {inCurrentWindow ? <span className={styles.tag}>Agora</span> : null}
+                        {inCurrentWindow ? (
+                          <span className={`${styles.tag} ${styles.tagNow}`}>Agora</span>
+                        ) : null}
                         {mod.tier !== 'mvp' ? (
                           <span className={styles.tag}>
                             {mod.tier === 'bridge' ? 'Ponte' : 'Preview'}

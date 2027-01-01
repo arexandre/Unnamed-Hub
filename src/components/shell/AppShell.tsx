@@ -5,12 +5,15 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
   BarChart3,
+  Bot,
   Home,
   LayoutGrid,
+  LogOut,
   Plus,
   Settings,
   X,
 } from 'lucide-react';
+import { getProfileInitials, getRoleLabel } from '@/core/auth/localProfiles';
 import { useHub } from '@/core/HubProvider';
 import { useSession } from '@/core/SessionProvider';
 import { Sheet } from '@/components/ui/Sheet';
@@ -22,12 +25,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { logicalToday, addWorkout, addMeal, logReading, completeAvencaTurn, simulateLayersLesson } =
     useHub();
   const {
+    authUser,
+    pendingAiCount,
     pendingOfflineCount,
     flushOfflineNow,
     undoToast,
     undoCheckin,
     dismissUndoToast,
     sendCheckin,
+    logout,
   } = useSession();
 
   const [quickOpen, setQuickOpen] = useState(false);
@@ -35,6 +41,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const isHome = pathname === '/';
   const isApps = pathname === '/apps';
   const isProgresso = pathname === '/progresso' || pathname === '/metas';
+  const isIa = pathname === '/ia';
   const isAjustes = pathname.startsWith('/ajustes') || pathname === '/sistema';
 
   async function handleQuickAction(
@@ -56,6 +63,116 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className={styles.viewport}>
+      <aside className={styles.sidebar} aria-label="Navegação lateral">
+        <div className={styles.brandRow}>
+          <span className={styles.brandMark} aria-hidden="true">
+            H
+          </span>
+          <span className={styles.brandName}>Hub</span>
+        </div>
+
+        <button
+          type="button"
+          className={styles.sideQuickBtn}
+          onClick={() => setQuickOpen(true)}
+        >
+          <Plus size={18} strokeWidth={2.25} aria-hidden="true" />
+          <span>Registro rápido</span>
+        </button>
+
+        <nav className={styles.sideNav} aria-label="Seções principais">
+          <Link
+            href="/"
+            className={`${styles.sideNavItem} ${isHome ? styles.sideNavActive : ''}`}
+            aria-current={isHome ? 'page' : undefined}
+          >
+            <span className={styles.sideNavLeft}>
+              <Home size={18} strokeWidth={1.75} aria-hidden="true" />
+              <span>Home</span>
+            </span>
+          </Link>
+
+          <Link
+            href="/apps"
+            className={`${styles.sideNavItem} ${isApps ? styles.sideNavActive : ''}`}
+            aria-current={isApps ? 'page' : undefined}
+          >
+            <span className={styles.sideNavLeft}>
+              <LayoutGrid size={18} strokeWidth={1.75} aria-hidden="true" />
+              <span>Apps</span>
+            </span>
+          </Link>
+
+          <Link
+            href="/progresso"
+            className={`${styles.sideNavItem} ${isProgresso ? styles.sideNavActive : ''}`}
+            aria-current={isProgresso ? 'page' : undefined}
+          >
+            <span className={styles.sideNavLeft}>
+              <BarChart3 size={18} strokeWidth={1.75} aria-hidden="true" />
+              <span>Progresso</span>
+            </span>
+          </Link>
+
+          {authUser?.aiEnabled ? (
+            <Link
+              href="/ia"
+              className={`${styles.sideNavItem} ${isIa ? styles.sideNavActive : ''}`}
+              aria-current={isIa ? 'page' : undefined}
+            >
+              <span className={styles.sideNavLeft}>
+                <Bot size={18} strokeWidth={1.75} aria-hidden="true" />
+                <span>Central IA</span>
+              </span>
+              {pendingAiCount > 0 ? (
+                <span className={styles.sideBadge}>{pendingAiCount}</span>
+              ) : null}
+            </Link>
+          ) : null}
+
+          <Link
+            href="/ajustes"
+            className={`${styles.sideNavItem} ${isAjustes ? styles.sideNavActive : ''}`}
+            aria-current={isAjustes ? 'page' : undefined}
+          >
+            <span className={styles.sideNavLeft}>
+              <Settings size={18} strokeWidth={1.75} aria-hidden="true" />
+              <span>Ajustes</span>
+            </span>
+          </Link>
+        </nav>
+
+        <div className={styles.sideFooter}>
+          <div className={styles.sideUser}>
+            <span
+              className={`${styles.sideAvatar} ${
+                authUser?.role === 'admin' ? styles.sideAvatarAdmin : ''
+              }`}
+            >
+              {getProfileInitials(authUser?.displayName ?? 'U', authUser?.username ?? '')}
+            </span>
+            <div className={styles.sideUserCopy}>
+              <span className={styles.sideUserName}>
+                {authUser?.displayName ?? 'Usuário'}
+              </span>
+              <span className={styles.sideUserRole}>
+                {authUser ? getRoleLabel(authUser.role) : 'Carregando'}
+              </span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className={styles.sideLogoutBtn}
+            onClick={() => void logout()}
+            aria-label="Sair"
+            title="Sair"
+          >
+            <LogOut size={17} strokeWidth={1.75} aria-hidden="true" />
+          </button>
+        </div>
+      </aside>
+
       <div className={styles.frame}>
         {pendingOfflineCount > 0 ? (
           <div className={styles.offlineBanner} role="status">
@@ -75,7 +192,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         ) : null}
 
-        <main className={styles.main}>{children}</main>
+        <main className={styles.main}>
+          <div className={styles.contentInner}>{children}</div>
+        </main>
 
         {undoToast ? (
           <div className={styles.toastWrap} role="status" aria-live="polite">
@@ -160,7 +279,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <Sheet
           open={quickOpen}
           onClose={() => setQuickOpen(false)}
-          title="Ação rápida"
+          title="Registro rápido"
         >
           <div className={styles.quickList}>
             <button

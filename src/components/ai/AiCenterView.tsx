@@ -343,62 +343,64 @@ export function AiCenterView() {
                 description="Quando a geração automática for ativada em sprint futuro, elas aparecerão aqui."
               />
             ) : (
-              suggestions.map((s) => (
-                <Card key={s.id} className={styles.itemCard}>
-                  <div className={styles.itemTop}>
-                    <div>
-                      <h2 className={styles.itemTitle}>{s.title}</h2>
-                      <p className={styles.itemMeta}>{s.description}</p>
+              <div className={styles.cardsGrid}>
+                {suggestions.map((s) => (
+                  <Card key={s.id} className={styles.itemCard}>
+                    <div className={styles.itemTop}>
+                      <div>
+                        <h2 className={styles.itemTitle}>{s.title}</h2>
+                        <p className={styles.itemMeta}>{s.description}</p>
+                      </div>
+                      <span
+                        className={`${styles.badge} ${
+                          s.status === 'accepted' || s.status === 'adjusted'
+                            ? styles.badgeOk
+                            : s.status === 'rejected'
+                            ? styles.badgeAlert
+                            : ''
+                        }`}
+                      >
+                        {s.status === 'pending'
+                          ? 'Pendente'
+                          : s.status === 'accepted'
+                          ? 'Aceita'
+                          : s.status === 'adjusted'
+                          ? 'Ajustada'
+                          : 'Recusada'}
+                      </span>
                     </div>
-                    <span
-                      className={`${styles.badge} ${
-                        s.status === 'accepted' || s.status === 'adjusted'
-                          ? styles.badgeOk
-                          : s.status === 'rejected'
-                          ? styles.badgeAlert
-                          : ''
-                      }`}
-                    >
-                      {s.status === 'pending'
-                        ? 'Pendente'
-                        : s.status === 'accepted'
-                        ? 'Aceita'
-                        : s.status === 'adjusted'
-                        ? 'Ajustada'
-                        : 'Recusada'}
-                    </span>
-                  </div>
 
-                  {s.status === 'pending' ? (
-                    <div className={styles.btnRow3}>
-                      <Button
-                        size="sm"
-                        variant="primary"
-                        onClick={() => void resolveSuggestion(s.id, 'accepted')}
-                      >
-                        Aceitar
-                      </Button>
-                      <Button
-                        size="sm"
-                        onClick={() => {
-                          setAdjusting(s);
-                          setAdjustTitle(s.title);
-                          setAdjustDesc(s.description);
-                        }}
-                      >
-                        Ajustar
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="danger"
-                        onClick={() => void resolveSuggestion(s.id, 'rejected')}
-                      >
-                        Recusar
-                      </Button>
-                    </div>
-                  ) : null}
-                </Card>
-              ))
+                    {s.status === 'pending' ? (
+                      <div className={styles.btnRow3}>
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          onClick={() => void resolveSuggestion(s.id, 'accepted')}
+                        >
+                          Aceitar
+                        </Button>
+                        <Button
+                          size="sm"
+                          onClick={() => {
+                            setAdjusting(s);
+                            setAdjustTitle(s.title);
+                            setAdjustDesc(s.description);
+                          }}
+                        >
+                          Ajustar
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          onClick={() => void resolveSuggestion(s.id, 'rejected')}
+                        >
+                          Recusar
+                        </Button>
+                      </div>
+                    ) : null}
+                  </Card>
+                ))}
+              </div>
             )}
           </div>
         ) : null}
@@ -415,79 +417,85 @@ export function AiCenterView() {
                 description="Configure horários para os disparos do Heartbeat Cron."
               />
             ) : (
-              jobs.map((job) => (
-                <Card key={job.id} className={styles.itemCard}>
-                  <Toggle
-                    checked={job.enabled}
-                    onChange={() => void toggleJobEnabled(job)}
-                    label={job.name}
-                    description={`${ACTION_LABELS[job.actionType]} · ${job.scheduleHhmm} · ${job.daysOfWeek
-                      .map((d) => WEEKDAYS[d])
-                      .join(', ')}`}
-                  />
-                  <p className={styles.itemMeta}>
-                    Concluir atuais dispara novas conquistas:{' '}
-                    {job.triggerOnAllCompleted ? 'Sim' : 'Não'}
-                  </p>
-                  <div className={styles.btnRow2}>
-                    <Button size="sm" onClick={() => openEditJob(job)}>
-                      Editar
-                    </Button>
-                    <Button size="sm" variant="danger" onClick={() => void deleteJob(job.id)}>
-                      <Trash2 size={14} strokeWidth={1.75} aria-hidden="true" />
-                      <span>Excluir</span>
-                    </Button>
-                  </div>
-                </Card>
-              ))
+              <div className={styles.cardsGrid}>
+                {jobs.map((job) => (
+                  <Card key={job.id} className={styles.itemCard}>
+                    <Toggle
+                      checked={job.enabled}
+                      onChange={() => void toggleJobEnabled(job)}
+                      label={job.name}
+                      description={`${ACTION_LABELS[job.actionType]} · ${job.scheduleHhmm} · ${job.daysOfWeek
+                        .map((d) => WEEKDAYS[d])
+                        .join(', ')}`}
+                    />
+                    <p className={styles.itemMeta}>
+                      Concluir atuais dispara novas conquistas:{' '}
+                      {job.triggerOnAllCompleted ? 'Sim' : 'Não'}
+                    </p>
+                    <div className={styles.btnRow2}>
+                      <Button size="sm" onClick={() => openEditJob(job)}>
+                        Editar
+                      </Button>
+                      <Button size="sm" variant="danger" onClick={() => void deleteJob(job.id)}>
+                        <Trash2 size={14} strokeWidth={1.75} aria-hidden="true" />
+                        <span>Excluir</span>
+                      </Button>
+                    </div>
+                  </Card>
+                ))}
+              </div>
             )}
           </div>
         ) : null}
 
         {tab === 'memory' ? (
-          <div className={styles.cardStack}>
-            <SectionHeader title="Setores (.md)" />
-            <div className={styles.listBox}>
-              {docs.map((doc) => (
-                <button
-                  key={doc.sectorKey}
-                  type="button"
-                  className={`${styles.sectorRow} ${
-                    doc.sectorKey === selectedSector ? styles.sectorActive : ''
-                  }`}
-                  onClick={() => selectDoc(doc)}
-                >
-                  <span className={styles.sectorCopy}>
-                    <span className={styles.itemTitle}>{doc.title}</span>
-                    <span className={styles.itemMeta}>
-                      {doc.sectorKey}.md · v{doc.version}
+          <div className={styles.memoryLayout}>
+            <div className={styles.memorySidebar}>
+              <SectionHeader title="Setores (.md)" />
+              <div className={styles.listBox}>
+                {docs.map((doc) => (
+                  <button
+                    key={doc.sectorKey}
+                    type="button"
+                    className={`${styles.sectorRow} ${
+                      doc.sectorKey === selectedSector ? styles.sectorActive : ''
+                    }`}
+                    onClick={() => selectDoc(doc)}
+                  >
+                    <span className={styles.sectorCopy}>
+                      <span className={styles.itemTitle}>{doc.title}</span>
+                      <span className={styles.itemMeta}>
+                        {doc.sectorKey}.md · v{doc.version}
+                      </span>
                     </span>
-                  </span>
-                </button>
-              ))}
+                  </button>
+                ))}
+              </div>
             </div>
 
-            <Card>
-              <form onSubmit={handleSaveMemory} className={styles.form}>
-                <Input
-                  id="ai-tone"
-                  label="Tom individual deste setor"
-                  placeholder="Ex.: Direto, prático e objetivo"
-                  value={editTone}
-                  onChange={(e) => setEditTone(e.target.value)}
-                />
-                <Textarea
-                  id="ai-content-md"
-                  label={`Conteúdo (${selectedSector}.md)`}
-                  className={styles.monoArea}
-                  value={editMd}
-                  onChange={(e) => setEditMd(e.target.value)}
-                />
-                <Button type="submit" variant="primary" fullWidth>
-                  Salvar memória (.md)
-                </Button>
-              </form>
-            </Card>
+            <div className={styles.memoryEditor}>
+              <Card>
+                <form onSubmit={handleSaveMemory} className={styles.form}>
+                  <Input
+                    id="ai-tone"
+                    label="Tom individual deste setor"
+                    placeholder="Ex.: Direto, prático e objetivo"
+                    value={editTone}
+                    onChange={(e) => setEditTone(e.target.value)}
+                  />
+                  <Textarea
+                    id="ai-content-md"
+                    label={`Conteúdo (${selectedSector}.md)`}
+                    className={styles.monoArea}
+                    value={editMd}
+                    onChange={(e) => setEditMd(e.target.value)}
+                  />
+                  <Button type="submit" variant="primary" fullWidth>
+                    Salvar memória (.md)
+                  </Button>
+                </form>
+              </Card>
+            </div>
           </div>
         ) : null}
       </div>

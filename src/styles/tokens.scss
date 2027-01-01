@@ -1,44 +1,62 @@
 :root {
-  /* Palette — Neutral Light Paper */
-  --bg-canvas: #efefed;
-  --bg-app: #f7f7f6;
+  /* Palette — Warm Paper Neutral (85%) + Royal Blue & Butter Yellow (15%) */
+  --bg-canvas: #f6f6f2;
+  --bg-app: #f6f6f2;
   --bg-surface: #ffffff;
-  --bg-surface-subtle: #f1f1ef;
-  --bg-surface-hover: #eaeae6;
+  --bg-subtle: #eef0f6;
+  --bg-surface-subtle: #eef0f6;
+  --bg-surface-hover: #e5e8f2;
 
   /* Borders */
-  --border-subtle: #e2e2de;
-  --border-strong: #d4d4ce;
-  --border-focus: #2c2c29;
+  --border: #e2e6f0;
+  --border-subtle: #e2e6f0;
+  --border-strong: #cbd2e1;
+  --border-focus: #17378c;
 
   /* Text */
-  --text-primary: #1b1b19;
-  --text-secondary: #595954;
-  --text-muted: #70706a;
+  --text-primary: #141926;
+  --text-secondary: #545d73;
+  --text-muted: #6c758c;
   --text-inverse: #ffffff;
 
-  /* Primary Neutral Accent (Graphite — swap here for future theme) */
-  --accent-primary: #222220;
-  --accent-primary-hover: #363633;
-  --accent-soft: #e7e7e3;
-  --accent-track: #dfdfd9;
+  /* Brand — Royal Blue (primary actions, focus, active nav, streak bar) */
+  --brand-primary: #17378c;
+  --brand-primary-hover: #10286b;
+  --brand-primary-soft: #eaeffa;
+  --brand-primary-border: #c5d3f2;
+  --brand-primary-ink: #ffffff;
+
+  /* Brand — Butter Yellow (sparingly: floor reached, shield, active window, AI badge, admin avatar) */
+  /* Contrast rule: NEVER white text on #FCE570, NEVER #FCE570 text on white/off-white. */
+  --brand-accent: #fce570;
+  --brand-accent-hover: #f4da55;
+  --brand-accent-soft: #fef9dd;
+  --brand-accent-border: #e8cf58;
+  --brand-accent-ink: #141926;
+  --brand-accent-royal: #17378c;
+
+  /* Compatibility aliases for existing modules */
+  --accent-primary: var(--brand-primary);
+  --accent-primary-hover: var(--brand-primary-hover);
+  --accent-soft: var(--brand-primary-soft);
+  --accent-track: #dfe3ee;
 
   /* Restrained Semantic Tokens */
-  --status-ok-bg: #eef2ee;
-  --status-ok-text: #274429;
-  --status-ok-border: #ccd8cc;
+  --status-ok-bg: #e9f6ef;
+  --status-ok-text: #1b6e43;
+  --status-ok-border: #bce2ce;
 
-  --status-warn-bg: #f6f2e8;
-  --status-warn-text: #594418;
-  --status-warn-border: #e1d7bd;
+  --status-warn-bg: #fef9dd;
+  --status-warn-text: #141926;
+  --status-warn-border: #e8cf58;
 
-  --status-alert-bg: #f7eeee;
-  --status-alert-text: #5d2626;
-  --status-alert-border: #e3cbcb;
+  --status-alert-bg: #fdecec;
+  --status-alert-text: #b42318;
+  --status-alert-border: #f4c7c3;
 
-  --status-shield-bg: #eef1f4;
-  --status-shield-text: #283c50;
-  --status-shield-border: #cdd6df;
+  --status-shield-bg: #fef9dd;
+  --status-shield-text: #17378c;
+  --status-shield-border: #e8cf58;
 
   /* Typography */
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -79,13 +97,22 @@
   /* Borders */
   --border-width: 1px;
 
-  /* Elevation — flat neutral UI */
+  /* Elevation — flat editorial UI */
   --shadow-none: none;
-  --overlay-scrim: rgba(27, 27, 25, 0.34);
+  --overlay-scrim: rgba(20, 25, 38, 0.36);
+
+  /* Motion */
+  --transition-fast: 120ms ease;
 
   /* Layout & Touch */
   --shell-max-width: 440px;
+  --sidebar-width: 244px;
+  --content-max-width: 980px;
+  --reading-max-width: 860px;
+  --resident-max-width: 680px;
+  --modal-max-width: 480px;
   --touch-min: 44px;
+  --keypad-min: 52px;
   --header-height: 56px;
   --nav-height: 60px;
 

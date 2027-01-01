@@ -3,7 +3,7 @@
   top: 0;
   z-index: var(--z-sticky);
   background-color: var(--bg-app);
-  border-bottom: var(--border-width) solid var(--border-subtle);
+  border-bottom: var(--border-width) solid var(--border);
   padding-top: var(--safe-top);
 }
 
@@ -33,9 +33,10 @@
   border-radius: var(--radius-md);
   color: var(--text-secondary);
   flex-shrink: 0;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
 
   &:hover {
-    background-color: var(--bg-surface-subtle);
+    background-color: var(--bg-subtle);
     color: var(--text-primary);
   }
 }
@@ -81,10 +82,11 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
 
   &:hover {
-    background-color: var(--bg-surface-subtle);
-    color: var(--text-primary);
+    background-color: var(--bg-subtle);
+    color: var(--brand-primary);
   }
 }
 
@@ -92,17 +94,45 @@
   position: absolute;
   top: 6px;
   right: 5px;
-  min-width: 16px;
-  height: 16px;
+  min-width: 17px;
+  height: 17px;
   padding: 0 4px;
   border-radius: var(--radius-pill);
-  background-color: var(--accent-primary);
-  color: var(--text-inverse);
+  background-color: var(--brand-accent);
+  color: var(--brand-accent-ink);
+  border: var(--border-width) solid var(--brand-accent-border);
   font-size: 10px;
-  font-weight: var(--weight-semibold);
+  font-weight: var(--weight-bold);
   font-variant-numeric: tabular-nums;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   line-height: 1;
+}
+
+@media (min-width: 900px) {
+  .header {
+    position: static;
+    background-color: transparent;
+    padding-top: 0;
+    margin-bottom: var(--space-5);
+  }
+
+  .inner {
+    min-height: auto;
+    padding: 0 0 var(--space-4);
+  }
+
+  .title {
+    font-size: var(--text-xl);
+  }
+
+  .subtitle {
+    font-size: var(--text-sm);
+  }
+
+  /* Sidebar already links to Central IA on desktop */
+  .aiLink {
+    display: none;
+  }
 }

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { saveKnownProfile } from './auth/localProfiles';
 import type { AuthUser } from './auth/types';
 import {
   flushCheckinQueue,
@@ -106,6 +107,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       };
       if (data.ok && data.user) {
         setAuthUser(data.user);
+        saveKnownProfile({
+          username: data.user.username,
+          displayName: data.user.displayName,
+          role: data.user.role,
+        });
         setPendingAiCount(data.pendingAiCount ?? 0);
         if (data.settings?.values) {
           setSettingsValues((prev) => ({ ...prev, ...data.settings!.values }));
