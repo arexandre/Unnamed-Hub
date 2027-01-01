@@ -11,22 +11,24 @@ import {
   type KnownProfile,
 } from '@/core/auth/localProfiles';
 import type { AuthRole } from '@/core/auth/types';
+import { BrandStars } from '@/components/ui/BrandStars';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import styles from './LoginView.module.scss';
 
 type LoginMode = 'profiles' | 'pin' | 'other';
+type OtherStep = 'username' | 'pin';
 
 export function LoginView({ nextPath = '/' }: { nextPath?: string }) {
   const [mounted, setMounted] = useState(false);
   const [isTouchOrMobile, setIsTouchOrMobile] = useState(false);
   const [profiles, setProfiles] = useState<KnownProfile[]>([]);
   const [mode, setMode] = useState<LoginMode>('other');
+  const [otherStep, setOtherStep] = useState<OtherStep>('username');
   const [selectedProfile, setSelectedProfile] = useState<KnownProfile | null>(null);
 
   const [username, setUsername] = useState('');
   const [pin, setPin] = useState('');
-  const [useTouchKeypadInOther, setUseTouchKeypadInOther] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -37,6 +39,7 @@ export function LoginView({ nextPath = '/' }: { nextPath?: string }) {
       setMode('profiles');
     } else {
       setMode('other');
+      setOtherStep('username');
     }
     setMounted(true);
 
@@ -97,7 +100,6 @@ export function LoginView({ nextPath = '/' }: { nextPath?: string }) {
           return;
         }
 
-        // Persist known profile strictly in this browser's localStorage after successful auth.
         saveKnownProfile({
           username: data.user.username,
           displayName: data.user.displayName,
@@ -120,9 +122,15 @@ export function LoginView({ nextPath = '/' }: { nextPath?: string }) {
     [nextPath]
   );
 
-  // Support physical keyboard input when in State B on touch-capable tablets/laptops.
+  // Allow hardware keyboard entry on touch-capable tablets/laptops in keypad steps.
   useEffect(() => {
-    if (mode !== 'pin' || !isTouchOrMobile || !selectedProfile) return;
+    const inTouchPin =
+      isTouchOrMobile &&
+      ((mode === 'pin' && Boolean(selectedProfile)) ||
+        (mode === 'other' && otherStep === 'pin'));
+    if (!inTouchPin) return;
+
+    const targetUser = mode === 'pin' ? selectedProfile?.username ?? '' : username;
     const handleKey = (e: KeyboardEvent) => {
       if (submitting) return;
       if (/^\d$/.test(e.key)) {
@@ -130,14 +138,14 @@ export function LoginView({ nextPath = '/' }: { nextPath?: string }) {
         setError('');
       } else if (e.key === 'Backspace') {
         setPin((prev) => prev.slice(0, -1));
-      } else if (e.key === 'Enter' && pin.length > 0) {
+      } else if (e.key === 'Enter' && pin.length > 0 && targetUser.trim()) {
         e.preventDefault();
-        void submitCredentials(selectedProfile.username, pin);
+        void submitCredentials(targetUser, pin);
       }
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [mode, isTouchOrMobile, selectedProfile, pin, submitting, submitCredentials]);
+  }, [mode, otherStep, isTouchOrMobile, selectedProfile, username, pin, submitting, submitCredentials]);
 
   function handleSelectProfile(profile: KnownProfile) {
     setSelectedProfile(profile);
@@ -155,6 +163,7 @@ export function LoginView({ nextPath = '/' }: { nextPath?: string }) {
     }
     if (nextList.length === 0) {
       setMode('other');
+      setOtherStep('username');
     }
   }
 
@@ -163,8 +172,24 @@ export function LoginView({ nextPath = '/' }: { nextPath?: string }) {
     setUsername('');
     setPin('');
     setError('');
-    setUseTouchKeypadInOther(false);
+    setOtherStep('username');
     setMode('other');
+  }
+
+  function handleContinueToPin(e: React.FormEvent) {
+    e.preventDefault();
+    const clean = username.trim().toLowerCase();
+    if (!clean) {
+      setError('Informe o usuário para continuar.');
+      return;
+    }
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    setUsername(clean);
+    setPin('');
+    setError('');
+    setOtherStep('pin');
   }
 
   function appendDigit(digit: string) {
@@ -184,10 +209,26 @@ export function LoginView({ nextPath = '/' }: { nextPath?: string }) {
     setError('');
   }
 
+  function renderPinStars() {
+    return (
+      <div className={styles.pinDisplay} aria-live="polite" aria-label="Dígitos do PIN">
+        {pin.length === 0 ? (
+          <span className={styles.pinPlaceholder}>Toque nos números abaixo</span>
+        ) : (
+          Array.from({ length: pin.length }).map((_, idx) => (
+            <span key={idx} className={styles.pinStar} aria-hidden="true">
+              <BrandStars variant="mark" size={16} />
+            </span>
+          ))
+        )}
+      </div>
+    );
+  }
+
   function renderTouchKeypad(onSubmit: () => void) {
     const digits = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
     return (
-      <>
+      <div className={styles.keypadDock}>
         <div className={styles.keypad} role="group" aria-label="Teclado numérico">
           {digits.map((digit) => (
             <button
@@ -237,25 +278,31 @@ export function LoginView({ nextPath = '/' }: { nextPath?: string }) {
         >
           {submitting ? 'Entrando...' : 'Entrar'}
         </Button>
-      </>
+      </div>
     );
   }
 
+  const inTouchPinMode =
+    mounted &&
+    isTouchOrMobile &&
+    ((mode === 'pin' && Boolean(selectedProfile)) ||
+      (mode === 'other' && otherStep === 'pin'));
+
   return (
-    <div className={styles.viewport}>
-      <div className={`${styles.card} ${mode === 'profiles' && profiles.length > 1 ? styles.cardWide : ''}`}>
-        <div className={styles.brandRow}>
-          <span className={styles.brandMark} aria-hidden="true">
-            H
-          </span>
-          <div className={styles.brandBlock}>
-            <h1 className={styles.title}>Hub</h1>
-            <p className={styles.subtitle}>Acesso privado</p>
-          </div>
+    <div className={`${styles.viewport} ${inTouchPinMode ? styles.viewportPin : ''}`}>
+      <div
+        className={`${styles.card} ${
+          mode === 'profiles' && profiles.length > 1 ? styles.cardWide : ''
+        }`}
+      >
+        <div className={styles.brandHeader}>
+          <BrandStars variant="constellation" className={styles.constellation} />
+          <h1 className={styles.title}>Hub</h1>
+          <p className={styles.subtitle}>Acesso privado</p>
         </div>
 
         {!mounted ? (
-          <p className={styles.subtitle}>Carregando...</p>
+          <p className={styles.subtitleCenter}>Carregando...</p>
         ) : mode === 'profiles' && profiles.length > 0 ? (
           <>
             <div
@@ -322,27 +369,19 @@ export function LoginView({ nextPath = '/' }: { nextPath?: string }) {
               </button>
             </div>
 
-            <div className={styles.pinDisplay} aria-live="polite" aria-label="Dígitos do PIN">
-              {pin.length === 0 ? (
-                <span className={styles.pinPlaceholder}>Digite seu PIN</span>
-              ) : (
-                Array.from({ length: pin.length }).map((_, idx) => (
-                  <span key={idx} className={styles.pinDot} aria-hidden="true" />
-                ))
-              )}
-            </div>
-            {pin.length > 0 ? (
-              <span className={styles.pinCount}>{pin.length} dígito(s)</span>
-            ) : null}
-
-            {error ? (
-              <p className={styles.errorBox} role="alert">
-                {error}
-              </p>
-            ) : null}
-
             {isTouchOrMobile ? (
-              renderTouchKeypad(() => void submitCredentials(selectedProfile.username, pin))
+              <>
+                {renderPinStars()}
+                {pin.length > 0 ? (
+                  <span className={styles.pinCount}>{pin.length} dígito(s)</span>
+                ) : null}
+                {error ? (
+                  <p className={styles.errorBox} role="alert">
+                    {error}
+                  </p>
+                ) : null}
+                {renderTouchKeypad(() => void submitCredentials(selectedProfile.username, pin))}
+              </>
             ) : (
               <form
                 className={styles.form}
@@ -352,6 +391,11 @@ export function LoginView({ nextPath = '/' }: { nextPath?: string }) {
                   void submitCredentials(selectedProfile.username, pin);
                 }}
               >
+                {error ? (
+                  <p className={styles.errorBox} role="alert">
+                    {error}
+                  </p>
+                ) : null}
                 <Input
                   id="login-pin-desktop"
                   type="password"
@@ -372,6 +416,74 @@ export function LoginView({ nextPath = '/' }: { nextPath?: string }) {
               </form>
             )}
           </div>
+        ) : isTouchOrMobile ? (
+          otherStep === 'username' ? (
+            <form className={styles.form} autoComplete="off" onSubmit={handleContinueToPin}>
+              <Input
+                id="login-username"
+                label="Usuário"
+                placeholder="ex.: alexandre"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                autoFocus
+                value={username}
+                onChange={(e) => {
+                  setError('');
+                  setUsername(e.target.value);
+                }}
+                required
+              />
+              {error ? (
+                <p className={styles.errorBox} role="alert">
+                  {error}
+                </p>
+              ) : null}
+              <Button type="submit" variant="primary" fullWidth>
+                Continuar
+              </Button>
+              {profiles.length > 0 ? (
+                <button
+                  type="button"
+                  className={styles.secondaryAction}
+                  onClick={() => {
+                    setError('');
+                    setPin('');
+                    setMode('profiles');
+                  }}
+                >
+                  Voltar para perfis salvos
+                </button>
+              ) : null}
+            </form>
+          ) : (
+            <div className={styles.form}>
+              <div className={styles.selectedHeader}>
+                <span className={styles.profileName}>@{username}</span>
+                <button
+                  type="button"
+                  className={styles.switchLink}
+                  onClick={() => {
+                    setPin('');
+                    setError('');
+                    setOtherStep('username');
+                  }}
+                >
+                  Alterar usuário
+                </button>
+              </div>
+              {renderPinStars()}
+              {pin.length > 0 ? (
+                <span className={styles.pinCount}>{pin.length} dígito(s)</span>
+              ) : null}
+              {error ? (
+                <p className={styles.errorBox} role="alert">
+                  {error}
+                </p>
+              ) : null}
+              {renderTouchKeypad(() => void submitCredentials(username, pin))}
+            </div>
+          )
         ) : (
           <form
             className={styles.form}
@@ -392,67 +504,27 @@ export function LoginView({ nextPath = '/' }: { nextPath?: string }) {
               onChange={(e) => setUsername(e.target.value)}
               required
             />
-
-            {isTouchOrMobile && useTouchKeypadInOther ? (
-              <>
-                <div className={styles.pinDisplay} aria-live="polite">
-                  {pin.length === 0 ? (
-                    <span className={styles.pinPlaceholder}>Digite seu PIN</span>
-                  ) : (
-                    Array.from({ length: pin.length }).map((_, idx) => (
-                      <span key={idx} className={styles.pinDot} aria-hidden="true" />
-                    ))
-                  )}
-                </div>
-                <button
-                  type="button"
-                  className={styles.keypadToggleBtn}
-                  onClick={() => setUseTouchKeypadInOther(false)}
-                >
-                  Usar teclado do aparelho
-                </button>
-                {error ? (
-                  <p className={styles.errorBox} role="alert">
-                    {error}
-                  </p>
-                ) : null}
-                {renderTouchKeypad(() => void submitCredentials(username, pin))}
-              </>
-            ) : (
-              <>
-                <Input
-                  id="login-pin"
-                  type="password"
-                  inputMode="numeric"
-                  pattern="[0-9]*"
-                  label="PIN"
-                  value={pin}
-                  onChange={(e) => {
-                    setError('');
-                    setPin(e.target.value.replace(/\D/g, ''));
-                  }}
-                  required
-                />
-                {isTouchOrMobile ? (
-                  <button
-                    type="button"
-                    className={styles.keypadToggleBtn}
-                    onClick={() => setUseTouchKeypadInOther(true)}
-                  >
-                    Usar teclado numérico na tela
-                  </button>
-                ) : null}
-                {error ? (
-                  <p className={styles.errorBox} role="alert">
-                    {error}
-                  </p>
-                ) : null}
-                <Button type="submit" variant="primary" fullWidth disabled={submitting}>
-                  {submitting ? 'Entrando...' : 'Entrar'}
-                </Button>
-              </>
-            )}
-
+            <Input
+              id="login-pin"
+              type="password"
+              inputMode="numeric"
+              pattern="[0-9]*"
+              label="PIN"
+              value={pin}
+              onChange={(e) => {
+                setError('');
+                setPin(e.target.value.replace(/\D/g, ''));
+              }}
+              required
+            />
+            {error ? (
+              <p className={styles.errorBox} role="alert">
+                {error}
+              </p>
+            ) : null}
+            <Button type="submit" variant="primary" fullWidth disabled={submitting}>
+              {submitting ? 'Entrando...' : 'Entrar'}
+            </Button>
             {profiles.length > 0 ? (
               <button
                 type="button"
