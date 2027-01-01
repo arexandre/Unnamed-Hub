@@ -72,7 +72,7 @@ export function SettingsHomeView() {
         ) : (
           <>
             <SectionHeader title="Pastas" />
-            <div className={styles.list}>
+            <div className={styles.folderGrid}>
               {visibleFolders.map((folder) => (
                 <Link key={folder.id} href={folder.route} className={styles.rowLink}>
                   <span className={styles.rowCopy}>

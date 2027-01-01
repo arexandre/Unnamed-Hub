@@ -57,72 +57,74 @@ export function SettingsNotificacoesView() {
         subtitle="Telegram (1 bot), Apps Script e stub Muse"
         backHref="/ajustes"
       />
-      <div className={styles.page}>
+      <div className={`${styles.page} ${styles.pageReading}`}>
         {msg ? <p className={`${styles.feedback} ${styles.toneOk}`}>{msg}</p> : null}
 
-        <Card>
-          <div className={styles.sectionCard}>
-            <div className={styles.userHeader}>
-              <span className={styles.logTitle}>Telegram (1 bot · principal)</span>
-              <span className={styles.metaTag}>Simulado</span>
+        <div className={styles.cardsGrid}>
+          <Card>
+            <div className={styles.sectionCard}>
+              <div className={styles.userHeader}>
+                <span className={styles.logTitle}>Telegram (1 bot · principal)</span>
+                <span className={styles.metaTag}>Simulado</span>
+              </div>
+              <p className={styles.rowDesc}>{adapters[0].description}</p>
+              <pre className={styles.previewBox}>{telegramText}</pre>
+              <div className={styles.btnGrid}>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => {
+                    dispatchNotification({
+                      channel: 'telegram',
+                      subject: 'Resumo diário do Hub',
+                      body: telegramText,
+                    });
+                    show('Envio simulado registrado.');
+                  }}
+                >
+                  <Send size={14} strokeWidth={1.75} aria-hidden="true" />
+                  <span>Simular envio</span>
+                </Button>
+                <Button size="sm" onClick={() => void handleCopy(telegramText)}>
+                  <Copy size={14} strokeWidth={1.75} aria-hidden="true" />
+                  <span>Copiar</span>
+                </Button>
+              </div>
             </div>
-            <p className={styles.rowDesc}>{adapters[0].description}</p>
-            <pre className={styles.previewBox}>{telegramText}</pre>
-            <div className={styles.btnGrid}>
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => {
-                  dispatchNotification({
-                    channel: 'telegram',
-                    subject: 'Resumo diário do Hub',
-                    body: telegramText,
-                  });
-                  show('Envio simulado registrado.');
-                }}
-              >
-                <Send size={14} strokeWidth={1.75} aria-hidden="true" />
-                <span>Simular envio</span>
-              </Button>
-              <Button size="sm" onClick={() => void handleCopy(telegramText)}>
-                <Copy size={14} strokeWidth={1.75} aria-hidden="true" />
-                <span>Copiar</span>
-              </Button>
-            </div>
-          </div>
-        </Card>
+          </Card>
 
-        <Card>
-          <div className={styles.sectionCard}>
-            <div className={styles.userHeader}>
-              <span className={styles.logTitle}>E-mail (Google Apps Script)</span>
-              <span className={styles.metaTag}>Simulado</span>
+          <Card>
+            <div className={styles.sectionCard}>
+              <div className={styles.userHeader}>
+                <span className={styles.logTitle}>E-mail (Google Apps Script)</span>
+                <span className={styles.metaTag}>Simulado</span>
+              </div>
+              <p className={styles.rowDesc}>{adapters[1].description}</p>
+              <pre className={styles.previewBox}>{emailText}</pre>
+              <div className={styles.btnGrid}>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => {
+                    dispatchNotification({
+                      channel: 'email_apps_script',
+                      subject: 'Resumo semanal (Apps Script)',
+                      body: emailText,
+                    });
+                    show('Resumo simulado registrado.');
+                  }}
+                >
+                  <Send size={14} strokeWidth={1.75} aria-hidden="true" />
+                  <span>Simular envio</span>
+                </Button>
+                <Button size="sm" onClick={() => void handleCopy(emailText)}>
+                  <Copy size={14} strokeWidth={1.75} aria-hidden="true" />
+                  <span>Copiar</span>
+                </Button>
+              </div>
             </div>
-            <p className={styles.rowDesc}>{adapters[1].description}</p>
-            <pre className={styles.previewBox}>{emailText}</pre>
-            <div className={styles.btnGrid}>
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => {
-                  dispatchNotification({
-                    channel: 'email_apps_script',
-                    subject: 'Resumo semanal (Apps Script)',
-                    body: emailText,
-                  });
-                  show('Resumo simulado registrado.');
-                }}
-              >
-                <Send size={14} strokeWidth={1.75} aria-hidden="true" />
-                <span>Simular envio</span>
-              </Button>
-              <Button size="sm" onClick={() => void handleCopy(emailText)}>
-                <Copy size={14} strokeWidth={1.75} aria-hidden="true" />
-                <span>Copiar</span>
-              </Button>
-            </div>
-          </div>
-        </Card>
+          </Card>
+        </div>
 
         <Card subtle>
           <div className={styles.sectionCard}>

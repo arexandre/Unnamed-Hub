@@ -9,6 +9,7 @@ import { getEnabledModules, MODULE_MAP } from '@/core/moduleRegistry';
 import { formatLogicalDatePtBr, formatShortDate, getCurrentTurn } from '@/core/time';
 import { formatSaoPauloHhmm, getActiveTimeWindow } from '@/core/timeWindows';
 import type { ModuleId } from '@/core/types';
+import { computeGoalProgress } from '@/modules/goals/logic';
 import { ModuleIcon } from '@/components/shell/moduleIcons';
 import { PageHeader } from '@/components/shell/PageHeader';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -79,6 +80,18 @@ export function TodayView() {
   const dateSubtitle = hydrated
     ? formatLogicalDatePtBr(logicalToday)
     : 'Carregando dia lógico...';
+
+  const goalsSnapshot = useMemo(
+    () => state.goals.map((g) => computeGoalProgress(g, state.events, logicalToday)).slice(0, 3),
+    [state.goals, state.events, logicalToday]
+  );
+
+  const floorStatusLabel =
+    streak.todayPoints >= streak.dailyFullGoal
+      ? 'Dia completo'
+      : streak.todayPoints >= streak.dailyFloor
+      ? 'Piso atingido'
+      : null;
 
   async function handleQuickRowAction(moduleId: ModuleId) {
     const turn = getCurrentTurn();
@@ -213,6 +226,9 @@ export function TodayView() {
               <Shield size={13} strokeWidth={1.75} aria-hidden="true" />
               {streak.shields} {streak.shields === 1 ? 'escudo' : 'escudos'}
             </span>
+            {floorStatusLabel ? (
+              <span className={styles.statusPill}>{floorStatusLabel}</span>
+            ) : null}
           </div>
           {!collapsed ? (
             <Link href="/progresso" className={styles.streakDetail}>
@@ -239,112 +255,202 @@ export function TodayView() {
           </p>
         ) : null}
 
-        <div className={styles.windowStrip} role="tablist" aria-label="Janela de horário">
-          {activeWindows.map((win) => {
-            const active = selectedWindowId !== 'all' && currentWindow?.id === win.id;
-            return (
+        <div className={styles.layoutGrid}>
+          <div className={styles.mainCol}>
+            <div className={styles.windowStrip} role="tablist" aria-label="Janela de horário">
+              {activeWindows.map((win) => {
+                const active = selectedWindowId !== 'all' && currentWindow?.id === win.id;
+                return (
+                  <button
+                    key={win.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    className={`${styles.windowChip} ${active ? styles.windowChipActive : ''}`}
+                    onClick={() => setSelectedWindowId(win.id)}
+                  >
+                    <span>{win.name}</span>
+                    <span className={styles.windowChipTime}>
+                      {win.startHhmm}–{win.endHhmm}
+                    </span>
+                  </button>
+                );
+              })}
               <button
-                key={win.id}
                 type="button"
                 role="tab"
-                aria-selected={active}
-                className={`${styles.windowChip} ${active ? styles.windowChipActive : ''}`}
-                onClick={() => setSelectedWindowId(win.id)}
+                aria-selected={selectedWindowId === 'all'}
+                className={`${styles.windowChip} ${selectedWindowId === 'all' ? styles.windowChipActive : ''}`}
+                onClick={() => setSelectedWindowId('all')}
               >
-                <span>{win.name}</span>
-                <span className={styles.windowChipTime}>
-                  {win.startHhmm}–{win.endHhmm}
-                </span>
+                Todas
               </button>
-            );
-          })}
-          <button
-            type="button"
-            role="tab"
-            aria-selected={selectedWindowId === 'all'}
-            className={`${styles.windowChip} ${selectedWindowId === 'all' ? styles.windowChipActive : ''}`}
-            onClick={() => setSelectedWindowId('all')}
-          >
-            Todas
-          </button>
-        </div>
+            </div>
 
-        <SectionHeader
-          title={
-            selectedWindowId === 'all' || !currentWindow
-              ? 'Todos os módulos'
-              : `Janela · ${currentWindow.name}`
-          }
-          action={
-            <Link href="/ajustes/janelas" className={styles.inlineLink}>
-              Editar janelas
-            </Link>
-          }
-        />
+            <SectionHeader
+              title={
+                selectedWindowId === 'all' || !currentWindow
+                  ? 'Todos os módulos'
+                  : `Janela · ${currentWindow.name}`
+              }
+              action={
+                <Link href="/ajustes/janelas" className={styles.inlineLink}>
+                  Editar janelas
+                </Link>
+              }
+            />
 
-        {visibleModules.length === 0 ? (
-          <EmptyState
-            title="Nenhum módulo nesta janela"
-            description="Ajuste os módulos em Ajustes > Janelas de Horário ou toque em Todas."
-          />
-        ) : (
-          <div className={styles.rowsCard}>
-            {visibleModules.map((mod) => {
-              const def = MODULE_MAP[mod.id];
-              const weight = state.settings.moduleWeights[mod.id] ?? 0;
-              const pts = streak.todayByModule[mod.id] ?? 0;
-              const completedByScore = mod.countsForStreak && weight > 0 && pts >= weight;
-              const completedByAction = Boolean(completedModuleTodayMap[mod.id]);
-              const isDone = completedByScore || completedByAction;
+            {visibleModules.length === 0 ? (
+              <EmptyState
+                title="Nenhum módulo nesta janela"
+                description="Ajuste os módulos em Ajustes > Janelas de Horário ou toque em Todas."
+              />
+            ) : (
+              <div className={styles.rowsCard}>
+                {visibleModules.map((mod) => {
+                  const def = MODULE_MAP[mod.id];
+                  const weight = state.settings.moduleWeights[mod.id] ?? 0;
+                  const pts = streak.todayByModule[mod.id] ?? 0;
+                  const completedByScore = mod.countsForStreak && weight > 0 && pts >= weight;
+                  const completedByAction = Boolean(completedModuleTodayMap[mod.id]);
+                  const isDone = completedByScore || completedByAction;
 
-              return (
-                <div key={mod.id} className={`${styles.row} ${isDone ? styles.rowDone : ''}`}>
-                  <Link href={def.route} className={styles.rowLink}>
-                    <span className={styles.iconBox}>
-                      <ModuleIcon id={mod.id} />
-                    </span>
-                    <span className={styles.rowCopy}>
-                      <span className={styles.rowTitle}>{def.shortName}</span>
-                      <span className={styles.rowMeta}>{getRowSummary(mod.id)}</span>
-                    </span>
-                  </Link>
+                  return (
+                    <div key={mod.id} className={`${styles.row} ${isDone ? styles.rowDone : ''}`}>
+                      <Link href={def.route} className={styles.rowLink}>
+                        <span className={styles.iconBox}>
+                          <ModuleIcon id={mod.id} />
+                        </span>
+                        <span className={styles.rowCopy}>
+                          <span className={styles.rowTitle}>{def.shortName}</span>
+                          <span className={styles.rowMeta}>{getRowSummary(mod.id)}</span>
+                        </span>
+                      </Link>
 
-                  {mod.id === 'financas' ? (
-                    <Link href={def.route} className={styles.actionBtn}>
-                      Abrir
-                    </Link>
-                  ) : isDone ? (
-                    <button
-                      type="button"
-                      className={`${styles.actionBtn} ${styles.actionBtnDone}`}
-                      disabled
-                      aria-label={`${def.shortName} registrado hoje`}
-                    >
-                      <Check size={14} strokeWidth={2.25} aria-hidden="true" />
-                      <span>Feito</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className={styles.actionBtn}
-                      onClick={() => void handleQuickRowAction(mod.id)}
-                    >
-                      {weight > 0 ? `+${weight} pt` : 'Marcar'}
-                    </button>
-                  )}
-                </div>
-              );
-            })}
+                      {mod.id === 'financas' ? (
+                        <Link href={def.route} className={styles.actionBtn}>
+                          Abrir
+                        </Link>
+                      ) : isDone ? (
+                        <button
+                          type="button"
+                          className={`${styles.actionBtn} ${styles.actionBtnDone}`}
+                          disabled
+                          aria-label={`${def.shortName} registrado hoje`}
+                        >
+                          <Check size={14} strokeWidth={2.25} aria-hidden="true" />
+                          <span>Feito</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className={styles.actionBtn}
+                          onClick={() => void handleQuickRowAction(mod.id)}
+                        >
+                          {weight > 0 ? `+${weight} pt` : 'Marcar'}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className={styles.footerLinks}>
+              <Link href="/apps" className={styles.inlineLink}>
+                Abrir diretório Apps
+              </Link>
+              <Link href="/metas" className={styles.inlineLink}>
+                Ver metas
+              </Link>
+            </div>
           </div>
-        )}
 
-        <div className={styles.footerLinks}>
-          <Link href="/apps" className={styles.inlineLink}>
-            Abrir diretório Apps
-          </Link>
-          <Link href="/metas" className={styles.inlineLink}>
-            Ver metas
-          </Link>
+          <aside className={styles.sideCol} aria-label="Resumo do dia">
+            <div className={styles.summaryCard}>
+              <div className={styles.summaryHeader}>
+                <h2 className={styles.summaryTitle}>Resumo do dia</h2>
+                {floorStatusLabel ? (
+                  <span className={styles.statusPill}>{floorStatusLabel}</span>
+                ) : (
+                  <span className={styles.summaryBoxSub}>
+                    Piso: {streak.dailyFloor} pts
+                  </span>
+                )}
+              </div>
+
+              <div className={styles.summaryMetrics}>
+                <div className={styles.summaryBox}>
+                  <span className={styles.summaryBoxLabel}>Ofensiva</span>
+                  <span className={styles.summaryBoxValue}>{streak.currentStreak} dias</span>
+                  <span className={styles.summaryBoxSub}>
+                    Recorde: {streak.longestStreak}
+                  </span>
+                </div>
+                <div className={styles.summaryBox}>
+                  <span className={styles.summaryBoxLabel}>Escudos</span>
+                  <span className={styles.summaryBoxValue}>
+                    {streak.shields}/{streak.maxShields}
+                  </span>
+                  <span className={styles.summaryBoxSub}>
+                    {streak.shields >= streak.maxShields
+                      ? 'Reserva cheia'
+                      : `${streak.daysTowardNextShield}/${streak.shieldEveryDays} p/ +1`}
+                  </span>
+                </div>
+              </div>
+
+              {detectedWindow ? (
+                <>
+                  <hr className={styles.summaryDivider} />
+                  <div className={styles.summaryBlock}>
+                    <span className={styles.summaryBoxLabel}>Janela ativa agora</span>
+                    <span className={styles.summaryTitle}>
+                      {detectedWindow.name} · {detectedWindow.startHhmm}–{detectedWindow.endHhmm}
+                    </span>
+                  </div>
+                </>
+              ) : null}
+
+              {goalsSnapshot.length > 0 ? (
+                <>
+                  <hr className={styles.summaryDivider} />
+                  <div className={styles.summaryBlock}>
+                    <span className={styles.summaryBoxLabel}>Metas vinculadas</span>
+                    {goalsSnapshot.map((item) => (
+                      <div key={item.goal.id} className={styles.summaryGoalRow}>
+                        <div className={styles.summaryGoalTop}>
+                          <span>{item.goal.title}</span>
+                          <span className={styles.summaryGoalNums}>
+                            {item.current}/{item.target} {item.goal.unit}
+                          </span>
+                        </div>
+                        <ProgressBar
+                          value={item.current}
+                          max={item.target}
+                          thin
+                          label={item.goal.title}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </>
+              ) : null}
+
+              <hr className={styles.summaryDivider} />
+              <div className={styles.summaryLinks}>
+                <Link href="/apps" className={styles.inlineLink}>
+                  Diretório Apps
+                </Link>
+                <Link href="/metas" className={styles.inlineLink}>
+                  Metas
+                </Link>
+                <Link href="/ajustes/janelas" className={styles.inlineLink}>
+                  Janelas
+                </Link>
+              </div>
+            </div>
+          </aside>
         </div>
       </div>
     </>

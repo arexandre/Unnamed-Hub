@@ -5,6 +5,16 @@
   padding: var(--space-4);
 }
 
+.pageReading {
+  max-width: var(--reading-max-width);
+}
+
+.cardsGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
 .sectionCard {
   display: flex;
   flex-direction: column;
@@ -33,6 +43,7 @@
   background-color: var(--bg-surface);
   color: var(--text-primary);
   font-size: var(--text-md);
+  transition: border-color var(--transition-fast);
 
   &::placeholder {
     color: var(--text-muted);
@@ -47,7 +58,16 @@
 .list {
   display: flex;
   flex-direction: column;
-  border: var(--border-width) solid var(--border-subtle);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-lg);
+  background-color: var(--bg-surface);
+  overflow: hidden;
+}
+
+.folderGrid {
+  display: flex;
+  flex-direction: column;
+  border: var(--border-width) solid var(--border);
   border-radius: var(--radius-lg);
   background-color: var(--bg-surface);
   overflow: hidden;
@@ -59,15 +79,16 @@
   justify-content: space-between;
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4);
-  min-height: 58px;
-  border-bottom: var(--border-width) solid var(--border-subtle);
+  min-height: 60px;
+  border-bottom: var(--border-width) solid var(--border);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast);
 
   &:last-child {
     border-bottom: none;
   }
 
   &:hover {
-    background-color: var(--bg-surface-subtle);
+    background-color: var(--bg-subtle);
   }
 }
 
@@ -80,7 +101,7 @@
 
 .rowTitle {
   font-size: var(--text-base);
-  font-weight: var(--weight-medium);
+  font-weight: var(--weight-semibold);
   color: var(--text-primary);
 }
 
@@ -96,7 +117,7 @@
 }
 
 .toggleRowWrap {
-  border-bottom: var(--border-width) solid var(--border-subtle);
+  border-bottom: var(--border-width) solid var(--border);
   padding: var(--space-1) 0;
 
   &:last-child {
@@ -106,7 +127,7 @@
 
 .lockTag {
   font-size: 11px;
-  font-weight: var(--weight-medium);
+  font-weight: var(--weight-semibold);
   padding: 2px var(--space-2);
   border-radius: var(--radius-sm);
   border: var(--border-width) solid var(--status-warn-border);
@@ -119,7 +140,7 @@
 
 .kvGrid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-2);
 }
 
@@ -129,8 +150,8 @@
   gap: 2px;
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-md);
-  background-color: var(--bg-surface-subtle);
-  border: var(--border-width) solid var(--border-subtle);
+  background-color: var(--bg-subtle);
+  border: var(--border-width) solid var(--border);
 }
 
 .kvLabel {
@@ -147,7 +168,7 @@
 
 .btnGrid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-2);
 }
 
@@ -162,24 +183,25 @@
   padding: 0 var(--space-3);
   border-radius: var(--radius-md);
   border: var(--border-width) solid var(--border-strong);
-  background-color: var(--bg-surface-subtle);
+  background-color: var(--bg-subtle);
   color: var(--text-secondary);
   font-size: var(--text-xs);
   font-weight: var(--weight-medium);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast);
 }
 
 .chipActive {
-  background-color: var(--accent-primary);
-  border-color: var(--accent-primary);
-  color: var(--text-inverse);
+  background-color: var(--brand-primary);
+  border-color: var(--brand-primary);
+  color: var(--brand-primary-ink);
 }
 
 .feedback {
   font-size: var(--text-xs);
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-md);
-  border: var(--border-width) solid var(--border-subtle);
-  background-color: var(--bg-surface-subtle);
+  border: var(--border-width) solid var(--border);
+  background-color: var(--bg-subtle);
   color: var(--text-primary);
   line-height: var(--leading-snug);
 }
@@ -209,8 +231,8 @@
 }
 
 .previewBox {
-  background-color: var(--bg-surface-subtle);
-  border: var(--border-width) solid var(--border-subtle);
+  background-color: var(--bg-subtle);
+  border: var(--border-width) solid var(--border);
   border-radius: var(--radius-md);
   padding: var(--space-3);
   font-family: var(--font-mono);
@@ -227,7 +249,7 @@
   flex-direction: column;
   gap: 2px;
   padding: var(--space-3) var(--space-4);
-  border-bottom: var(--border-width) solid var(--border-subtle);
+  border-bottom: var(--border-width) solid var(--border);
 
   &:last-child {
     border-bottom: none;
@@ -277,19 +299,25 @@
 
 .metaTag {
   font-size: 11px;
-  font-weight: var(--weight-medium);
+  font-weight: var(--weight-semibold);
   padding: 2px var(--space-2);
   border-radius: var(--radius-sm);
-  border: var(--border-width) solid var(--border-subtle);
-  background-color: var(--bg-surface-subtle);
+  border: var(--border-width) solid var(--border);
+  background-color: var(--bg-subtle);
   color: var(--text-secondary);
   white-space: nowrap;
+}
+
+.metaTagAdmin {
+  background-color: var(--brand-accent);
+  border-color: var(--brand-accent-border);
+  color: var(--brand-accent-ink);
 }
 
 .inlineLink {
   font-size: var(--text-xs);
   font-weight: var(--weight-medium);
-  color: var(--text-secondary);
+  color: var(--brand-primary);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
@@ -299,4 +327,38 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
+}
+
+@media (min-width: 900px) {
+  .page {
+    padding: 0;
+  }
+
+  .folderGrid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3);
+    border: none;
+    border-radius: 0;
+    background-color: transparent;
+    overflow: visible;
+  }
+
+  .folderGrid .rowLink {
+    border: var(--border-width) solid var(--border);
+    border-radius: var(--radius-lg);
+    background-color: var(--bg-surface);
+    min-height: 76px;
+
+    &:hover {
+      background-color: var(--bg-surface);
+      border-color: var(--brand-primary-border);
+    }
+  }
+
+  .cardsGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-4);
+    align-items: start;
+  }
 }
