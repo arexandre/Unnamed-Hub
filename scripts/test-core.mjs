@@ -11,7 +11,7 @@ const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-core-test-'));
 async function main() {
   try {
     execSync(
-      `npx tsc src/core/types.ts src/core/time.ts src/core/streak.ts src/core/ai/config.ts src/core/auth/types.ts src/core/auth/permissions.ts src/core/auth/secrets.ts src/core/auth/session.ts src/core/timeWindows.ts src/core/cron/schedule.ts src/core/settings/catalog.ts src/core/settings/cascade.ts src/core/sprint2/progress.ts src/core/sprint2/academia.ts src/core/sprint2/leitura.ts src/core/sprint2/companero.ts src/core/sprint3/inara.ts src/core/sprint3/calendar.ts --outDir "${outDir}" --module commonjs --target ES2022 --moduleResolution node --esModuleInterop --strict --skipLibCheck`,
+      `npx tsc src/core/types.ts src/core/time.ts src/core/streak.ts src/core/ai/config.ts src/core/auth/types.ts src/core/auth/permissions.ts src/core/auth/secrets.ts src/core/auth/session.ts src/core/auth/pinHash.ts src/core/auth/d1AuthRules.ts src/core/appearance/googleFonts.ts src/core/appearance/presets.ts src/core/timeWindows.ts src/core/cron/schedule.ts src/core/settings/catalog.ts src/core/settings/cascade.ts src/core/sprint2/progress.ts src/core/sprint2/academia.ts src/core/sprint2/leitura.ts src/core/sprint2/companero.ts src/core/sprint3/inara.ts src/core/sprint3/calendar.ts src/core/sprint4/avenca.ts --outDir "${outDir}" --module commonjs --target ES2022 --moduleResolution node --esModuleInterop --strict --skipLibCheck`,
       { stdio: 'inherit' }
     );
 
@@ -507,7 +507,228 @@ async function main() {
     assert.equal(canAccessInaraFullApi({ role: 'full_user', inHousehold: false }), false);
     assert.equal(canAccessInaraFullApi({ role: 'admin', inHousehold: false }), true);
 
-    console.log('CORE_TESTS_PASSED (18 suites)');
+    // 19) Sprint 4 — PBKDF2 hashPin / verifyPin & PIN validation
+    const { hashPin, verifyPin, validatePinForRole } = require(path.join(outDir, 'auth', 'pinHash.js'));
+    assert.equal(validatePinForRole('1234567', 'admin').valid, false);
+    assert.equal(validatePinForRole('12345678', 'admin').valid, true);
+    assert.equal(validatePinForRole('12345', 'user').valid, false);
+    assert.equal(validatePinForRole('123456', 'user').valid, true);
+    assert.equal(validatePinForRole('123456', 'restricted_resident').valid, true);
+    assert.equal(validatePinForRole('12ab56', 'user').valid, false);
+    const hashedAdmin = await hashPin('87654321');
+    assert.ok(hashedAdmin.startsWith('pbkdf2_sha256$100000$'));
+    assert.equal(await verifyPin('87654321', hashedAdmin), true);
+    assert.equal(await verifyPin('87654320', hashedAdmin), false);
+    assert.equal(await verifyPin('87654321', 'invalid-hash'), false);
+    const hashedAdmin2 = await hashPin('87654321');
+    assert.notEqual(hashedAdmin, hashedAdmin2); // random salt
+
+    // 20) Sprint 4 — Hybrid D1 -> env optional login rules & last-admin guard
+    const {
+      toUsersTableRole,
+      toAuthUsersRole,
+      normalizeUsername,
+      resolveHybridLoginMode,
+      canMutateD1AdminStatus,
+    } = require(path.join(outDir, 'auth', 'd1AuthRules.js'));
+    assert.equal(toUsersTableRole('user'), 'full_user');
+    assert.equal(toAuthUsersRole('full_user'), 'user');
+    assert.equal(normalizeUsername('  Alex.Hub  ').username, 'alex.hub');
+    assert.equal(normalizeUsername('alex hub').ok, false);
+
+    // No D1 users and no env secret -> 503
+    assert.deepEqual(
+      resolveHybridLoginMode({
+        activeD1UserCount: 0,
+        hasD1RecordForUsername: false,
+        d1RecordActive: false,
+        envSecretPresent: false,
+        envSecretParseOk: false,
+      }),
+      { action: 'error_503', code: 'MISSING_AUTH_USERS_SECRET' }
+    );
+    // Active D1 user exists, NO env secret -> works normally!
+    assert.deepEqual(
+      resolveHybridLoginMode({
+        activeD1UserCount: 1,
+        hasD1RecordForUsername: true,
+        d1RecordActive: true,
+        envSecretPresent: false,
+        envSecretParseOk: false,
+      }),
+      { action: 'verify_d1' }
+    );
+    // D1 inactive account overrides env (never falls back)
+    assert.deepEqual(
+      resolveHybridLoginMode({
+        activeD1UserCount: 1,
+        hasD1RecordForUsername: true,
+        d1RecordActive: false,
+        envSecretPresent: true,
+        envSecretParseOk: true,
+      }),
+      { action: 'deny_inactive_d1' }
+    );
+    // Username absent in D1 falls back to env when present
+    assert.deepEqual(
+      resolveHybridLoginMode({
+        activeD1UserCount: 1,
+        hasD1RecordForUsername: false,
+        d1RecordActive: false,
+        envSecretPresent: true,
+        envSecretParseOk: true,
+      }),
+      { action: 'verify_env' }
+    );
+
+    // Last active D1 admin protection
+    assert.equal(
+      canMutateD1AdminStatus({
+        targetCurrentRole: 'admin',
+        targetCurrentlyActive: true,
+        activeD1AdminCount: 1,
+        operation: 'delete',
+      }).allowed,
+      false
+    );
+    assert.equal(
+      canMutateD1AdminStatus({
+        targetCurrentRole: 'admin',
+        targetCurrentlyActive: true,
+        activeD1AdminCount: 1,
+        operation: 'update',
+        nextIsActive: false,
+      }).allowed,
+      false
+    );
+    assert.equal(
+      canMutateD1AdminStatus({
+        targetCurrentRole: 'admin',
+        targetCurrentlyActive: true,
+        activeD1AdminCount: 1,
+        operation: 'update',
+        nextRole: 'user',
+      }).allowed,
+      false
+    );
+    assert.equal(
+      canMutateD1AdminStatus({
+        targetCurrentRole: 'admin',
+        targetCurrentlyActive: true,
+        activeD1AdminCount: 2,
+        operation: 'delete',
+      }).allowed,
+      true
+    );
+
+    // 21) Sprint 4 — Online Google Fonts sanitizer/URL + dynamic greeting
+    const {
+      sanitizeGoogleFontName,
+      buildGoogleFontsCssUrl,
+      formatDynamicGreeting,
+    } = require(path.join(outDir, 'appearance', 'googleFonts.js'));
+    assert.equal(sanitizeGoogleFontName('Bagel Fat One<script>'), 'Bagel Fat Onescript');
+    assert.equal(sanitizeGoogleFontName('sistema'), 'Sistema');
+    assert.equal(buildGoogleFontsCssUrl('Sistema', 'Sistema'), null);
+    const fontUrl = buildGoogleFontsCssUrl('Bagel Fat One', 'Plus Jakarta Sans');
+    assert.equal(
+      fontUrl,
+      'https://fonts.googleapis.com/css2?family=Bagel+Fat+One&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap'
+    );
+    assert.equal(
+      formatDynamicGreeting({ displayName: 'Alexandre Silva', greetingName: '', greetingEnabled: true, hourOverride: 8 }),
+      'Bom dia, Alexandre'
+    );
+    assert.equal(
+      formatDynamicGreeting({ displayName: 'Alexandre Silva', greetingName: 'Alex', greetingEnabled: true, hourOverride: 15 }),
+      'Boa tarde, Alex'
+    );
+    assert.equal(
+      formatDynamicGreeting({ displayName: 'Alexandre Silva', greetingName: 'Alex', greetingEnabled: true, hourOverride: 22 }),
+      'Boa noite, Alex'
+    );
+    assert.equal(
+      formatDynamicGreeting({ displayName: 'Alexandre Silva', greetingName: 'Alex', greetingEnabled: true, hourOverride: 2 }),
+      'Boa noite, Alex'
+    );
+    assert.equal(
+      formatDynamicGreeting({ displayName: 'Alexandre Silva', greetingName: 'Alex', greetingEnabled: false, hourOverride: 8 }),
+      null
+    );
+
+    // 22) Sprint 4 — Avenca shift, weekday cycle, expiry, adherence & Calendar integration
+    const {
+      detectAvencaShift,
+      filterAvencaStepsForShiftAndDay,
+      getProductExpiryStatus,
+      buildAvencaAdherenceGrid,
+    } = require(path.join(outDir, 'sprint4', 'avenca.js'));
+    assert.equal(detectAvencaShift(new Date(), 9), 'manha');
+    assert.equal(detectAvencaShift(new Date(), 16), 'manha');
+    assert.equal(detectAvencaShift(new Date(), 17), 'noite');
+    assert.equal(detectAvencaShift(new Date(), 23), 'noite');
+
+    const avSteps = [
+      { id: 's1', shift: 'noite', isActive: true, daysOfWeek: [0, 1, 2, 3, 4, 5, 6], stepOrder: 1 },
+      { id: 's2', shift: 'noite', isActive: true, daysOfWeek: [1, 3, 5], stepOrder: 0 }, // retinol Mon/Wed/Fri
+      { id: 's3', shift: 'manha', isActive: true, daysOfWeek: [0, 1, 2, 3, 4, 5, 6], stepOrder: 0 },
+      { id: 's4', shift: 'noite', isActive: false, daysOfWeek: [1], stepOrder: 2 },
+    ];
+    assert.deepEqual(
+      filterAvencaStepsForShiftAndDay(avSteps, 'noite', 1).map((s) => s.id),
+      ['s2', 's1']
+    );
+    assert.deepEqual(
+      filterAvencaStepsForShiftAndDay(avSteps, 'noite', 2).map((s) => s.id),
+      ['s1']
+    );
+    assert.equal(getProductExpiryStatus('2027-01-01', '2027-01-10').status, 'expired');
+    assert.equal(getProductExpiryStatus('2027-01-25', '2027-01-10').status, 'expiring_soon');
+    assert.equal(getProductExpiryStatus('2027-06-01', '2027-01-10').status, 'ok');
+    assert.equal(getProductExpiryStatus(null, '2027-01-10').status, 'none');
+
+    const grid14 = buildAvencaAdherenceGrid(
+      [
+        { businessDate: '2027-01-10', shift: 'manha' },
+        { businessDate: '2027-01-10', shift: 'noite' },
+        { businessDate: '2027-01-09', shift: 'noite' },
+      ],
+      '2027-01-10',
+      14
+    );
+    assert.equal(grid14.length, 14);
+    assert.equal(grid14[13].manhaDone, true);
+    assert.equal(grid14[13].noiteDone, true);
+    assert.equal(grid14[12].manhaDone, false);
+    assert.equal(grid14[12].noiteDone, true);
+
+    const calWithAvenca = aggregateCalendarItems({
+      monthYm: '2027-01',
+      calendarEvents: [],
+      inaraTasks: [],
+      workouts: [],
+      readingSessions: [],
+      avencaLogs: [
+        { id: 'al1', businessDate: '2027-01-10', shift: 'manha', completedCount: 3 },
+        { id: 'al2', businessDate: '2027-02-01', shift: 'noite', completedCount: 2 },
+      ],
+      goals: [],
+    });
+    assert.equal(calWithAvenca.length, 1);
+    assert.equal(filterCalendarItems(calWithAvenca, 'avenca').length, 1);
+    assert.equal(filterCalendarItems(calWithAvenca, 'academia').length, 0);
+
+    // 23) Sprint 4 — Resident isolation updated checks
+    assert.equal(isResidentAllowedPath('/api/appearance'), true);
+    assert.equal(isResidentAllowedPath('/api/auth/change-pin'), true);
+    assert.equal(isResidentAllowedPath('/avenca'), false);
+    assert.equal(isResidentAllowedPath('/api/avenca'), false);
+    assert.equal(isResidentAllowedPath('/api/avenca/products'), false);
+    assert.equal(isResidentAllowedPath('/ajustes/aparencia'), false);
+    assert.equal(isResidentAllowedPath('/ajustes/admin'), false);
+    assert.equal(isResidentAllowedPath('/api/admin/users'), false);
+
+    console.log('CORE_TESTS_PASSED (23 suites)');
   } finally {
     fs.rmSync(outDir, { recursive: true, force: true });
   }
