@@ -144,6 +144,50 @@ export async function handleShoppingPost(request: Request, mode: InaraApiMode) {
   if (!auth.ok) return auth.response;
   const body = await readJsonBody(request);
   if (!body) return NextResponse.json({ ok: false, error: 'JSON inválido.' }, { status: 400 });
+
+  if (typeof body.quickLine === 'string' && body.quickLine.trim()) {
+    const { parseQuickShoppingInput } = await import('../inara/quickShopping');
+    const { addItemsToShoppingNoDuplicate } = await import('../inara/pantryRecipesRepo');
+    const catalogRes = await auth.db
+      .prepare(
+        `SELECT name, shopping_category, default_unit
+           FROM catalog_shopping_staples
+          LIMIT 300`
+      )
+      .all<{ name: string; shopping_category: string; default_unit: string }>()
+      .catch(() => ({ results: [] }));
+    const parsed = parseQuickShoppingInput(
+      body.quickLine,
+      (catalogRes.results ?? []).map((r) => ({
+        name: r.name,
+        shoppingCategory: r.shopping_category,
+        defaultUnit: r.default_unit,
+      }))
+    );
+    if (parsed.length === 0) {
+      return NextResponse.json({ ok: false, error: 'Informe ao menos um item.' }, { status: 400 });
+    }
+    const res = await addItemsToShoppingNoDuplicate(
+      auth.db,
+      auth.user.id,
+      parsed.map((item) => ({
+        name: item.name,
+        category: item.category,
+        quantity: item.quantity,
+        urgency: 'Normal',
+      }))
+    );
+    return NextResponse.json(
+      {
+        ok: true,
+        addedCount: res.addedNames.length,
+        addedNames: res.addedNames,
+        skippedCount: res.skippedNames.length,
+      },
+      { status: 201 }
+    );
+  }
+
   const result = await createShoppingItemRecord(auth.db, auth.user, body);
   if (!result.ok) {
     return NextResponse.json({ ok: false, error: result.error }, { status: result.status });

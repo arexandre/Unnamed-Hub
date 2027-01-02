@@ -954,6 +954,7 @@ export async function createHouseExpense(
     category?: string;
     expenseDate?: string;
     notes?: string;
+    linkedFinanceTxId?: string | null;
   }
 ): Promise<string> {
   const id = createId('ihe');
@@ -963,8 +964,8 @@ export async function createHouseExpense(
   await db
     .prepare(
       `INSERT INTO inara_house_expenses
-         (id, description, amount_cents, expense_type, paid_by_user_id, beneficiary_user_id, category, expense_date, status, notes, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`
+         (id, description, amount_cents, expense_type, paid_by_user_id, beneficiary_user_id, category, expense_date, status, linked_finance_tx_id, notes, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`
     )
     .bind(
       id,
@@ -975,6 +976,7 @@ export async function createHouseExpense(
       input.expenseType === 'individual' ? (input.beneficiaryUserId || input.paidByUserId) : null,
       (input.category ?? 'casa').slice(0, 40),
       expenseDate,
+      input.linkedFinanceTxId ?? null,
       (input.notes ?? '').slice(0, 400),
       nowIso
     )
@@ -1010,7 +1012,7 @@ export async function ensureDefaultRoutines(db: D1Database): Promise<void> {
     { key: 'despensa_alertas', name: 'Alertas da Despensa & Receitas', hhmm: '10:00' },
     { key: 'boa_noite', name: 'Boa Noite / Lembrete Leve', hhmm: '22:00' },
     { key: 'ociosidade', name: 'Checagem de Ociosidade', hhmm: null },
-    { key: 'cobranca', name: 'Resumo de Acerto da Casa', hhmm: '19:00' },
+    { key: 'cobranca', name: 'Resumo de Finanças da Casa', hhmm: '19:00' },
     { key: 'garbage_collector', name: 'Limpeza de Logs e Ações Expiradas', hhmm: '04:00' },
   ];
 
@@ -1088,4 +1090,28 @@ export async function getLatestDailyJournal(
     weatherSummary: row.weather_summary ?? '',
     createdAt: row.created_at,
   };
+}
+
+export async function listDailyJournals(
+  db: D1Database,
+  limit = 14
+): Promise<InaraDailyJournalDto[]> {
+  const rows = await db
+    .prepare(`SELECT * FROM inara_daily_journal ORDER BY journal_date DESC LIMIT ?`)
+    .bind(Math.max(1, Math.min(30, limit)))
+    .all<{
+      id: string;
+      journal_date: string;
+      content: string;
+      weather_summary: string;
+      created_at: string;
+    }>();
+
+  return (rows.results ?? []).map((row) => ({
+    id: row.id,
+    journalDate: row.journal_date,
+    content: row.content,
+    weatherSummary: row.weather_summary ?? '',
+    createdAt: row.created_at,
+  }));
 }
