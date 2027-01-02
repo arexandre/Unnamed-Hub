@@ -1,0 +1,46 @@
+.track {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2.5px;
+  z-index: calc(var(--z-sheet) + 100);
+  pointer-events: none;
+}
+
+.bar {
+  display: block;
+  height: 100%;
+  background: var(--brand-primary);
+  transform-origin: left center;
+}
+
+.running {
+  width: 100%;
+  transform: scaleX(0.08);
+  animation: grow 8s cubic-bezier(0.1, 0.6, 0.2, 1) forwards;
+}
+
+.done {
+  width: 100%;
+  transform: scaleX(1);
+  opacity: 0;
+  transition: transform 160ms ease-out, opacity 240ms ease 120ms;
+}
+
+@keyframes grow {
+  to {
+    transform: scaleX(0.92);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .running {
+    animation: none;
+    transform: scaleX(0.6);
+  }
+
+  .done {
+    transition: none;
+  }
+}
