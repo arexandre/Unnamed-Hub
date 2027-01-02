@@ -2109,8 +2109,15 @@ async function main() {
     assert.equal(sanitizeHexColor(42), null);
 
     const vm = require('node:vm');
-    const { buildAppearanceBootScript } = require(path.join(outDir, 'appearance', 'bootScript.js'));
+    const {
+      buildAppearanceBootScript,
+      serializeInlineScriptValue,
+    } = require(path.join(outDir, 'appearance', 'bootScript.js'));
     const { APPEARANCE_CACHE_KEY } = require(path.join(outDir, 'appearance', 'presets.js'));
+    assert.equal(
+      serializeInlineScriptValue('</script><script>&\u2028'),
+      '"\\u003c/script\\u003e\\u003cscript\\u003e\\u0026\\u2028"'
+    );
     function runBoot(cacheValue) {
       const props = {};
       const ctx = {
