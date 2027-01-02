@@ -1,7 +1,17 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import { ACTIVES_LIST } from '@/core/avenca/activesCompendium';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Moon, Search, Sun, X } from 'lucide-react';
+import {
+  ACTIVES_COMPENDIUM,
+  ACTIVES_LIST,
+  type ActiveIngredientId,
+} from '@/core/avenca/activesCompendium';
+import { deriveBottleToneFromHex } from '@/core/avenca/clinicalEngine';
+import {
+  searchProductCatalog,
+  type CatalogProductEntry,
+} from '@/core/avenca/productCatalog';
 import type {
   AvencaProductFull,
   BodyZone,
@@ -10,10 +20,8 @@ import type {
 } from '@/core/avenca/types';
 import {
   AVENCA_BOTTLE_STYLES,
-  AVENCA_BOTTLE_TONES,
   AVENCA_CATEGORIES,
   type AvencaBottleStyle,
-  type AvencaBottleTone,
   type AvencaProductCategory,
 } from '@/core/sprint4/avenca';
 import { Button } from '@/components/ui/Button';
@@ -21,18 +29,51 @@ import { Input, Select, Textarea } from '@/components/ui/Input';
 import { Sheet } from '@/components/ui/Sheet';
 import { Toggle } from '@/components/ui/Toggle';
 import { ProductBottle } from './ProductBottle';
-import styles from './Avenca.module.scss';
+import styles from './AddProductSheet.module.scss';
 
-const BOTTLE_ACCENT_SWATCHES: readonly { label: string; hex: string | null }[] = [
-  { label: 'Padrão', hex: null },
+const BOTTLE_COLOR_SWATCHES: readonly { label: string; hex: string }[] = [
+  { label: 'Creme', hex: '#F2ECE1' },
   { label: 'Cobalto', hex: '#1248C8' },
-  { label: 'Botânico', hex: '#2F6F4E' },
-  { label: 'Âmbar', hex: '#C7852B' },
-  { label: 'Cereja', hex: '#C82E42' },
+  { label: 'Musgo', hex: '#1A3626' },
+  { label: 'Âmbar', hex: '#C48B3B' },
+  { label: 'Cereja', hex: '#6E2633' },
   { label: 'Lavanda', hex: '#6D3B7D' },
   { label: 'Marinho', hex: '#1F3A5F' },
   { label: 'Terracota', hex: '#B85D3B' },
+  { label: 'Rosa suave', hex: '#D98CA3' },
+  { label: 'Grafite', hex: '#1E242B' },
 ];
+
+const BOTTLE_STYLE_SHORT_LABELS: Record<AvencaBottleStyle, string> = {
+  dropper: 'Gotas',
+  pump: 'Pump',
+  tube: 'Bisnaga',
+  jar: 'Pote',
+  spray: 'Spray',
+};
+
+function normalizeSearch(value: string): string {
+  return (value ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+function normalizeTurnsFromProduct(periods: readonly UsagePeriod[]): Array<'day' | 'night'> {
+  const out = new Set<'day' | 'night'>();
+  if (periods.includes('daily')) {
+    out.add('day');
+    out.add('night');
+  }
+  if (periods.includes('day') || periods.includes('morning')) {
+    out.add('day');
+  }
+  if (periods.includes('night')) {
+    out.add('night');
+  }
+  return [...out];
+}
 
 export interface AddProductSheetProps {
   open: boolean;
@@ -51,18 +92,27 @@ export function AddProductSheet({
   onSaved,
   onError,
 }: AddProductSheetProps) {
+  // Catalog preset search (only for new products)
+  const [catalogQuery, setCatalogQuery] = useState('');
+  const [catalogFocused, setCatalogFocused] = useState(false);
+  const [selectedCatalogName, setSelectedCatalogName] = useState<string | null>(null);
+
+  // Actives search
+  const [activeQuery, setActiveQuery] = useState('');
+  const [activeFocused, setActiveFocused] = useState(false);
+
+  // Product fields
   const [name, setName] = useState('');
   const [brand, setBrand] = useState('');
   const [category, setCategory] = useState<AvencaProductCategory>('serum');
   const [bottleStyle, setBottleStyle] = useState<AvencaBottleStyle>('dropper');
-  const [bottleTone, setBottleTone] = useState<AvencaBottleTone>('cobalt');
-  const [accentColor, setAccentColor] = useState<string | null>(null);
+  const [accentColor, setAccentColor] = useState<string>('#1248C8');
   const [volume, setVolume] = useState('30ml');
   const [bodyZone, setBodyZone] = useState<BodyZone>('face');
   const [keyActives, setKeyActives] = useState<string[]>([]);
   const [intensityMode, setIntensityMode] = useState<'1' | '2' | '3' | 'ai'>('1');
   const [waitTimeSeconds, setWaitTimeSeconds] = useState('0');
-  const [usagePeriod, setUsagePeriod] = useState<UsagePeriod[]>(['daily']);
+  const [turns, setTurns] = useState<Array<'day' | 'night'>>(['day', 'night']);
   const [paoMonths, setPaoMonths] = useState<PaoMonths>(12);
   const [openedAt, setOpenedAt] = useState(logicalToday);
   const [expiresAt, setExpiresAt] = useState('');
@@ -74,13 +124,18 @@ export function AddProductSheet({
 
   useEffect(() => {
     if (!open) return;
+    setCatalogQuery('');
+    setCatalogFocused(false);
+    setSelectedCatalogName(null);
+    setActiveQuery('');
+    setActiveFocused(false);
+
     if (editingProduct) {
       setName(editingProduct.name);
       setBrand(editingProduct.brand);
       setCategory(editingProduct.category);
       setBottleStyle(editingProduct.bottleStyle);
-      setBottleTone(editingProduct.bottleTone);
-      setAccentColor(editingProduct.accentColor);
+      setAccentColor(editingProduct.accentColor || '#1248C8');
       setVolume(editingProduct.volume || '30ml');
       setBodyZone(editingProduct.bodyZone);
       setKeyActives(editingProduct.keyActives);
@@ -90,7 +145,7 @@ export function AddProductSheet({
           : (String(editingProduct.intensityLevel) as '1' | '2' | '3')
       );
       setWaitTimeSeconds(String(editingProduct.waitTimeSeconds));
-      setUsagePeriod(editingProduct.usagePeriod.length ? editingProduct.usagePeriod : ['daily']);
+      setTurns(normalizeTurnsFromProduct(editingProduct.usagePeriod));
       setPaoMonths(editingProduct.paoMonths);
       setOpenedAt(editingProduct.openedAt ?? logicalToday);
       setExpiresAt(editingProduct.expiresAt ?? '');
@@ -103,14 +158,13 @@ export function AddProductSheet({
       setBrand('');
       setCategory('serum');
       setBottleStyle('dropper');
-      setBottleTone('cobalt');
-      setAccentColor(null);
+      setAccentColor('#1248C8');
       setVolume('30ml');
       setBodyZone('face');
       setKeyActives([]);
       setIntensityMode('1');
       setWaitTimeSeconds('0');
-      setUsagePeriod(['daily']);
+      setTurns(['day', 'night']);
       setPaoMonths(12);
       setOpenedAt(logicalToday);
       setExpiresAt('');
@@ -121,20 +175,76 @@ export function AddProductSheet({
     }
   }, [open, editingProduct, logicalToday]);
 
-  function toggleActive(id: string) {
-    setKeyActives((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id].slice(0, 6)
-    );
+  const derivedBottleTone = useMemo(
+    () => deriveBottleToneFromHex(accentColor),
+    [accentColor]
+  );
+
+  const catalogSuggestions = useMemo(() => {
+    if (!catalogQuery.trim() && !catalogFocused) return [];
+    return searchProductCatalog(catalogQuery).slice(0, 6);
+  }, [catalogQuery, catalogFocused]);
+
+  const activeSuggestions = useMemo(() => {
+    const q = normalizeSearch(activeQuery);
+    if (!q && !activeFocused) return [];
+    return ACTIVES_LIST.filter((act) => {
+      if (keyActives.includes(act.id)) return false;
+      if (!q) return true;
+      const hay = normalizeSearch(`${act.name} ${act.id} ${act.aliases.join(' ')}`);
+      return hay.includes(q);
+    }).slice(0, 5);
+  }, [activeQuery, activeFocused, keyActives]);
+
+  function applyCatalogPreset(entry: CatalogProductEntry) {
+    setName(entry.name);
+    setBrand(entry.brand);
+    setCategory(entry.category);
+    setBodyZone(entry.bodyZone);
+    setVolume(entry.volume);
+    setBottleStyle(entry.bottleStyle);
+    setAccentColor(entry.accentColor);
+    setKeyActives([...entry.keyActives]);
+    setIntensityMode(String(entry.intensityLevel) as '1' | '2' | '3');
+    setTurns([...entry.turns]);
+    setPaoMonths(entry.paoMonths);
+    setWaitTimeSeconds(String(entry.waitTimeSeconds));
+    setSelectedCatalogName(`${entry.brand} · ${entry.name}`);
+    setCatalogQuery('');
+    setCatalogFocused(false);
   }
 
-  function togglePeriod(period: UsagePeriod) {
-    setUsagePeriod((prev) => {
-      if (prev.includes(period)) {
-        const next = prev.filter((p) => p !== period);
-        return next.length > 0 ? next : prev;
-      }
-      return [...prev, period];
-    });
+  function clearCatalogPreset() {
+    setSelectedCatalogName(null);
+    setCatalogQuery('');
+    setName('');
+    setBrand('');
+    setCategory('serum');
+    setBodyZone('face');
+    setVolume('30ml');
+    setBottleStyle('dropper');
+    setAccentColor('#1248C8');
+    setKeyActives([]);
+    setIntensityMode('1');
+    setTurns(['day', 'night']);
+    setPaoMonths(12);
+    setWaitTimeSeconds('0');
+  }
+
+  function addActive(id: string) {
+    setKeyActives((prev) => (prev.includes(id) ? prev : [...prev, id].slice(0, 6)));
+    setActiveQuery('');
+    setActiveFocused(false);
+  }
+
+  function removeActive(id: string) {
+    setKeyActives((prev) => prev.filter((x) => x !== id));
+  }
+
+  function toggleTurn(turn: 'day' | 'night') {
+    setTurns((prev) =>
+      prev.includes(turn) ? prev.filter((t) => t !== turn) : [...prev, turn]
+    );
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -150,7 +260,7 @@ export function AddProductSheet({
         brand: brand.trim(),
         category,
         bottleStyle,
-        bottleTone,
+        bottleTone: derivedBottleTone,
         accentColor,
         volume: volume.trim() || '30ml',
         bodyZone,
@@ -158,7 +268,7 @@ export function AddProductSheet({
         intensityLevel: intensityMode === 'ai' ? 1 : Number(intensityMode),
         intensityPendingAi: intensityMode === 'ai',
         waitTimeSeconds: Math.max(0, Math.round(Number(waitTimeSeconds) || 0)),
-        usagePeriod,
+        usagePeriod: turns,
         paoMonths,
         openedAt: openedAt || null,
         expiresAt: expiresAt || null,
@@ -194,31 +304,97 @@ export function AddProductSheet({
       onClose={onClose}
       title={editingProduct ? 'Editar produto' : 'Novo produto na Bancada'}
     >
-      <form onSubmit={(e) => void handleSubmit(e)} className={styles.stack}>
+      <form onSubmit={(e) => void handleSubmit(e)} className={styles.form}>
+        {!editingProduct ? (
+          <div className={styles.catalogBox}>
+            <div className={styles.catalogHeader}>
+              <span className={styles.catalogTitle}>
+                Preencher de produto pronto (opcional)
+              </span>
+              {selectedCatalogName ? (
+                <button
+                  type="button"
+                  className={styles.clearBtn}
+                  onClick={clearCatalogPreset}
+                >
+                  Limpar seleção
+                </button>
+              ) : null}
+            </div>
+
+            {selectedCatalogName ? (
+              <p className={styles.fieldHint}>
+                Preenchido com: <strong>{selectedCatalogName}</strong> (você pode editar qualquer
+                campo abaixo).
+              </p>
+            ) : (
+              <>
+                <Input
+                  id="avp-catalog-search"
+                  placeholder="Buscar ex.: Principia, Creamy, CeraVe, niacinamida..."
+                  value={catalogQuery}
+                  onFocus={() => setCatalogFocused(true)}
+                  onChange={(e) => setCatalogQuery(e.target.value)}
+                />
+                {catalogSuggestions.length > 0 ? (
+                  <div className={styles.dropdownList} role="listbox" aria-label="Produtos prontos">
+                    {catalogSuggestions.map((entry) => (
+                      <button
+                        key={entry.id}
+                        type="button"
+                        role="option"
+                        aria-selected={false}
+                        className={styles.dropdownItem}
+                        onClick={() => applyCatalogPreset(entry)}
+                      >
+                        <span className={styles.dropdownTitle}>
+                          {entry.brand} · {entry.name}
+                        </span>
+                        <span className={styles.dropdownMeta}>
+                          {entry.volume} ·{' '}
+                          {entry.keyActives.length > 0
+                            ? entry.keyActives
+                                .map((id) => ACTIVES_COMPENDIUM[id]?.name ?? id)
+                                .join(', ')
+                            : 'Fórmula suave'}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                ) : catalogQuery.trim() ? (
+                  <p className={styles.fieldHint}>
+                    Não encontrado no catálogo — siga o cadastro manual normalmente abaixo.
+                  </p>
+                ) : null}
+              </>
+            )}
+          </div>
+        ) : null}
+
         <div className={styles.previewBanner}>
           <ProductBottle
             style={bottleStyle}
-            tone={bottleTone}
+            tone={derivedBottleTone}
             accentColor={accentColor}
             volume={volume}
             usageCount={editingProduct?.usageCount ?? 0}
             scale="md"
             label={name}
           />
-          <div className={styles.stepCopy}>
-            <span className={styles.stepTitle}>{name.trim() || 'Prévia do frasco'}</span>
-            <span className={styles.stepMeta}>
+          <div className={styles.previewCopy}>
+            <span className={styles.previewName}>{name.trim() || 'Prévia do frasco'}</span>
+            <span className={styles.previewMeta}>
               {brand.trim() ? `${brand.trim()} · ` : ''}
               {volume || '30ml'} · PAO {paoMonths}M
             </span>
           </div>
         </div>
 
-        <div className={styles.formGrid2}>
+        <div className={styles.grid2}>
           <Input
             id="avp-name"
             label="Nome"
-            placeholder="Ex.: Sérum Niacinamida 5%"
+            placeholder="Ex.: Sérum Niacinamida 10%"
             value={name}
             onChange={(e) => setName(e.target.value)}
             required
@@ -232,7 +408,7 @@ export function AddProductSheet({
           />
         </div>
 
-        <div className={styles.formGrid2}>
+        <div className={styles.grid2}>
           <Select
             id="avp-cat"
             label="Categoria"
@@ -258,38 +434,42 @@ export function AddProductSheet({
           </Select>
         </div>
 
-        <div className={styles.formGrid2}>
-          <Select
-            id="avp-style"
-            label="Formato do frasco"
-            value={bottleStyle}
-            onChange={(e) => setBottleStyle(e.target.value as AvencaBottleStyle)}
-          >
-            {AVENCA_BOTTLE_STYLES.map((s) => (
-              <option key={s.key} value={s.key}>
-                {s.label}
-              </option>
-            ))}
-          </Select>
-          <Select
-            id="avp-tone"
-            label="Tom base"
-            value={bottleTone}
-            onChange={(e) => setBottleTone(e.target.value as AvencaBottleTone)}
-          >
-            {AVENCA_BOTTLE_TONES.map((t) => (
-              <option key={t.key} value={t.key}>
-                {t.label}
-              </option>
-            ))}
-          </Select>
+        {/* Seletor visual de Formato do Frasco */}
+        <div className={styles.fieldBlock}>
+          <span className={styles.fieldLabel}>Formato do frasco</span>
+          <div className={styles.styleGrid5} role="radiogroup" aria-label="Formato do frasco">
+            {AVENCA_BOTTLE_STYLES.map((st) => {
+              const selected = bottleStyle === st.key;
+              return (
+                <button
+                  key={st.key}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  className={`${styles.styleCard} ${selected ? styles.styleCardActive : ''}`}
+                  onClick={() => setBottleStyle(st.key)}
+                >
+                  <ProductBottle
+                    style={st.key}
+                    tone={derivedBottleTone}
+                    accentColor={accentColor}
+                    scale="sm"
+                  />
+                  <span className={styles.styleLabel}>
+                    {BOTTLE_STYLE_SHORT_LABELS[st.key]}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
-        <div>
-          <span className={styles.fieldLabel}>Cor personalizada do frasco</span>
+        {/* Seletor unificado de Cor do Frasco */}
+        <div className={styles.fieldBlock}>
+          <span className={styles.fieldLabel}>Cor do frasco</span>
           <div className={styles.swatchRow}>
-            {BOTTLE_ACCENT_SWATCHES.map((sw) => {
-              const selected = accentColor === sw.hex;
+            {BOTTLE_COLOR_SWATCHES.map((sw) => {
+              const selected = accentColor.toLowerCase() === sw.hex.toLowerCase();
               return (
                 <button
                   key={sw.label}
@@ -297,17 +477,24 @@ export function AddProductSheet({
                   title={sw.label}
                   aria-label={`Cor ${sw.label}`}
                   className={`${styles.swatchBtn} ${selected ? styles.swatchBtnActive : ''}`}
-                  style={{
-                    backgroundColor: sw.hex ?? 'var(--bg-subtle)',
-                  }}
+                  style={{ backgroundColor: sw.hex }}
                   onClick={() => setAccentColor(sw.hex)}
                 />
               );
             })}
+            <label className={styles.customColorLabel} title="Escolher cor personalizada">
+              <input
+                type="color"
+                aria-label="Cor personalizada do frasco"
+                value={accentColor}
+                onChange={(e) => setAccentColor(e.target.value)}
+              />
+              <span>Outra</span>
+            </label>
           </div>
         </div>
 
-        <div className={styles.formGrid2}>
+        <div className={styles.grid2}>
           <Input
             id="avp-volume"
             label="Volume / Peso"
@@ -327,26 +514,66 @@ export function AddProductSheet({
           </Select>
         </div>
 
-        <div>
-          <span className={styles.fieldLabel}>Princípios ativos (16 canônicos)</span>
-          <div className={styles.chipStrip}>
-            {ACTIVES_LIST.map((act) => {
-              const active = keyActives.includes(act.id);
-              return (
+        {/* Princípios Ativos com busca compacta + chips selecionados */}
+        <div className={styles.fieldBlock}>
+          <span className={styles.fieldLabel}>Princípios ativos</span>
+          <Input
+            id="avp-active-search"
+            placeholder="Buscar ativo (ex.: niacinamida, retinol, glicólico...)"
+            value={activeQuery}
+            onFocus={() => setActiveFocused(true)}
+            onChange={(e) => setActiveQuery(e.target.value)}
+          />
+          {activeSuggestions.length > 0 ? (
+            <div className={styles.dropdownList} role="listbox" aria-label="Sugestões de ativos">
+              {activeSuggestions.map((act) => (
                 <button
                   key={act.id}
                   type="button"
-                  className={`${styles.chip} ${active ? styles.chipActive : ''}`}
-                  onClick={() => toggleActive(act.id)}
+                  role="option"
+                  aria-selected={false}
+                  className={styles.dropdownItem}
+                  onClick={() => addActive(act.id)}
                 >
-                  {act.name}
+                  <span className={styles.dropdownTitle}>
+                    <Search size={12} style={{ display: 'inline', marginRight: 5 }} />
+                    {act.name}
+                  </span>
+                  <span className={styles.dropdownMeta}>
+                    {act.category} · Nível {act.intensityLevel}
+                  </span>
                 </button>
-              );
-            })}
-          </div>
+              ))}
+            </div>
+          ) : null}
+
+          {keyActives.length > 0 ? (
+            <div className={styles.selectedChips}>
+              {keyActives.map((id) => {
+                const label =
+                  ACTIVES_COMPENDIUM[id as ActiveIngredientId]?.name ?? id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    className={styles.selectedChip}
+                    onClick={() => removeActive(id)}
+                    aria-label={`Remover ${label}`}
+                  >
+                    <span>{label}</span>
+                    <X size={13} aria-hidden="true" />
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <span className={styles.fieldHint}>
+              Nenhum ativo marcado ainda (busque acima para adicionar).
+            </span>
+          )}
         </div>
 
-        <div className={styles.formGrid2}>
+        <div className={styles.grid2}>
           <Select
             id="avp-intensity"
             label="Intensidade"
@@ -369,30 +596,36 @@ export function AddProductSheet({
           />
         </div>
 
-        <div>
+        {/* Turnos de uso simplificados: Dia / Noite */}
+        <div className={styles.fieldBlock}>
           <span className={styles.fieldLabel}>Turnos de uso</span>
-          <div className={styles.chipStrip}>
-            {(
-              [
-                ['daily', 'Diário'],
-                ['morning', 'Manhã (Araci)'],
-                ['night', 'Noite (Jaci)'],
-                ['weekly', 'Semanal'],
-              ] as [UsagePeriod, string][]
-            ).map(([k, lbl]) => (
-              <button
-                key={k}
-                type="button"
-                className={`${styles.chip} ${usagePeriod.includes(k) ? styles.chipActive : ''}`}
-                onClick={() => togglePeriod(k)}
-              >
-                {lbl}
-              </button>
-            ))}
+          <div className={styles.turnRow}>
+            <button
+              type="button"
+              aria-pressed={turns.includes('day')}
+              className={`${styles.turnBtn} ${turns.includes('day') ? styles.turnBtnActive : ''}`}
+              onClick={() => toggleTurn('day')}
+            >
+              <Sun size={15} aria-hidden="true" />
+              <span>Dia</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={turns.includes('night')}
+              className={`${styles.turnBtn} ${turns.includes('night') ? styles.turnBtnActive : ''}`}
+              onClick={() => toggleTurn('night')}
+            >
+              <Moon size={15} aria-hidden="true" />
+              <span>Noite</span>
+            </button>
           </div>
+          <span className={styles.fieldHint}>
+            Deixe desmarcado se for uso ocasional / sob demanda.
+          </span>
         </div>
 
-        <div className={styles.formGrid2}>
+        {/* Datas empilhadas em 1 coluna no mobile (<640px) */}
+        <div className={styles.dateGrid}>
           <Input
             id="avp-opened"
             type="date"

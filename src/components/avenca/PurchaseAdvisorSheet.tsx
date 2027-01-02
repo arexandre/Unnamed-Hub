@@ -149,10 +149,10 @@ export function PurchaseAdvisorSheet({
           intensityLevel: activeEval?.verdict === 'avoid' ? 3 : 2,
           usagePeriod:
             activeEval?.suggestedTurn === 'Manhã (Araci)'
-              ? ['morning']
+              ? ['day']
               : activeEval?.suggestedTurn === 'Noite (Jaci)'
               ? ['night']
-              : ['daily'],
+              : ['day', 'night'],
           openedAt: logicalToday,
           notes: notes.trim(),
         }),

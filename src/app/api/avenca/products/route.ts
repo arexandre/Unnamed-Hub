@@ -23,7 +23,7 @@ const VALID_STYLES = new Set<string>(AVENCA_BOTTLE_STYLES.map((s) => s.key));
 const VALID_TONES = new Set<string>(AVENCA_BOTTLE_TONES.map((t) => t.key));
 const VALID_STATUS = new Set<string>(['active', 'low', 'archived']);
 const VALID_ZONES = new Set<string>(['face', 'body', 'face_body', 'targeted']);
-const VALID_PERIODS = new Set<string>(['morning', 'night', 'daily', 'weekly']);
+const VALID_PERIODS = new Set<string>(['day', 'night', 'morning', 'daily', 'weekly', 'occasional']);
 
 function inferIntensityDeterministic(
   keyActives: string[],
@@ -126,10 +126,11 @@ export async function POST(request: Request) {
       : keyActives
           .map((id) => ACTIVES_COMPENDIUM[id as keyof typeof ACTIVES_COMPENDIUM]?.name ?? id)
           .join(', ');
-  const usagePeriod: UsagePeriod[] = Array.isArray(body.usagePeriod)
-    ? (body.usagePeriod.filter((u): u is string => typeof u === 'string' && VALID_PERIODS.has(u)) as UsagePeriod[])
-    : ['daily'];
-  const effectiveUsagePeriod: UsagePeriod[] = usagePeriod.length > 0 ? usagePeriod : ['daily'];
+  const effectiveUsagePeriod: UsagePeriod[] = Array.isArray(body.usagePeriod)
+    ? (body.usagePeriod.filter(
+        (u): u is string => typeof u === 'string' && VALID_PERIODS.has(u)
+      ) as UsagePeriod[])
+    : ['day', 'night'];
 
   const intensityPendingAi = body.intensityPendingAi === true;
   let intensityLevel: 1 | 2 | 3 =
