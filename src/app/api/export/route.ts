@@ -99,7 +99,7 @@ export async function GET(request: Request) {
 
   const payload = {
     exportedAt: new Date().toISOString(),
-    schemaVersion: 'sprint-8a',
+    schemaVersion: 'sprint-8b',
     user,
     userAppearance: userAppearance ?? null,
     userStreakRules: userStreakRules ?? null,

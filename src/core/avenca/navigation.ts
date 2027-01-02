@@ -10,10 +10,10 @@ export const AVENCA_NAV_ITEMS: readonly AvencaNavItem[] = [
   { key: 'hoje', label: 'Hoje', availableIn8A: true },
   { key: 'bancada', label: 'Bancada', availableIn8A: true },
   { key: 'playlists', label: 'Playlists', availableIn8A: true },
-  { key: 'sos', label: 'SOS', availableIn8A: false },
-  { key: 'perfil', label: 'Perfil', availableIn8A: false },
-  { key: 'estatisticas', label: 'Estatísticas', availableIn8A: false },
-  { key: 'amigos', label: 'Amigos', availableIn8A: false },
+  { key: 'sos', label: 'SOS', availableIn8A: true },
+  { key: 'perfil', label: 'Perfil', availableIn8A: true },
+  { key: 'estatisticas', label: 'Estatísticas', availableIn8A: true },
+  { key: 'amigos', label: 'Amigos', availableIn8A: true },
 ];
 
 export function avencaHref(

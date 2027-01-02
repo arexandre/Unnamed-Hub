@@ -81,6 +81,7 @@ export interface EventPrepState {
   active?: boolean;
   eventTitle?: string;
   eventDate?: string;
+  focusNote?: string;
 }
 
 export interface QuickCheckinSnapshot {
@@ -126,6 +127,7 @@ export interface AvencaProfileState {
   faceZones: FaceZonesMap;
   eventPrep: EventPrepState;
   lastQuickCheckin: QuickCheckinSnapshot;
+  masterAnamnesis: Record<string, unknown>;
   activePlayerStep: ActivePlayerStepState;
   readNotificationIds: string[];
   updatedAt: string;
@@ -190,8 +192,24 @@ export interface AvencaSosCrisis {
   reason: string;
   dayCurrent: number;
   dayTotal: number;
+  crisisStartLogId?: string | null;
+  clinicalPayload?: Record<string, unknown>;
   startedAt: string;
   resolvedAt: string | null;
+}
+
+export interface AvencaSosLog {
+  id: string;
+  crisisId: string | null;
+  userId: string;
+  targetZone: 'face' | 'body';
+  severity: number;
+  symptoms: string[];
+  whatHappened: string;
+  durationLabel: string;
+  note: string;
+  clinicalPayload: Record<string, unknown>;
+  createdAt: string;
 }
 
 export interface AvencaMedication {
@@ -229,6 +247,59 @@ export interface AvencaContextEntry {
   stressLevel: number;
   extractedTags: string[];
   biologicalInsight: string;
+  metrics: Record<string, unknown>;
+  pulsePayload: Record<string, unknown>;
+  createdAt: string;
+}
+
+export type AssessmentKind =
+  | 'master_anamnesis'
+  | 'weekly'
+  | 'cycle_14d'
+  | 'cycle_28d'
+  | 'monthly_dossier';
+
+export interface GuardianAssessmentReport {
+  diagnosticoBarreira: string;
+  planoAcao7Dias: string[];
+  alertasQuimicos: string[];
+  aiUsed?: boolean;
+}
+
+export interface AvencaAssessment {
+  id: string;
+  userId: string;
+  kind: AssessmentKind;
+  title: string;
+  summary: string;
+  metrics: Record<string, unknown>;
+  guardianReport: GuardianAssessmentReport;
+  acceptedCultivationPact: boolean;
+  submittedAt: string;
+  createdAt: string;
+}
+
+export interface AvencaDailyMission {
+  id: string;
+  userId: string;
+  missionKey: string;
+  title: string;
+  points: number;
+  icon: 'sun' | 'droplets' | 'moon';
+  completed: boolean;
+  missionDate: string;
+  completedAt: string | null;
+  createdAt: string;
+}
+
+export interface AvencaSharedConnection {
+  id: string;
+  userId: string;
+  friendUserId: string | null;
+  friendName: string;
+  friendSkinType: SkinType;
+  notes: string;
+  status: 'pending' | 'accepted' | 'revoked';
   createdAt: string;
 }
 
@@ -250,4 +321,6 @@ export interface AvencaOverviewFullResponse {
   medications: AvencaMedication[];
   vitalityLogs: AvencaVitalityLog[];
   contextEntries: AvencaContextEntry[];
+  assessments?: AvencaAssessment[];
+  dailyMissions?: AvencaDailyMission[];
 }

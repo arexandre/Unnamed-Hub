@@ -97,7 +97,7 @@ export const HUB_MODULES_REGISTRY: readonly HubModuleRegistryEntry[] = [
     route: '/avenca',
     iconKey: 'avenca',
     category: 'habits',
-    maturity: 'mvp_ready_for_port',
+    maturity: 'core',
     supportsStreak: true,
     supportsCalendar: true,
     supportsQuickAdd: true,
