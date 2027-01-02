@@ -80,6 +80,123 @@ export function getGuardianPersona(
   };
 }
 
+export interface SolarGuardianResolution {
+  guardian: 'Araci' | 'Jaci';
+  persona: GuardianPersona;
+  shift: AvencaShift;
+  isDaytime: boolean;
+  sunriseHhmm: string;
+  sunsetHhmm: string;
+  nextTransitionType: 'sunrise' | 'sunset';
+  nextTransitionHhmm: string;
+  nextTransitionLabel: string;
+  source: 'solar' | 'fallback';
+}
+
+const FALLBACK_SUNRISE_MINUTES = 6 * 60;
+const FALLBACK_SUNSET_MINUTES = 18 * 60;
+
+function formatMinutesHhmm(totalMinutes: number): string {
+  const safe = ((Math.round(totalMinutes) % 1440) + 1440) % 1440;
+  const h = Math.floor(safe / 60);
+  const m = safe % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+function extractSpMinutes(input: Date | string | null | undefined): number | null {
+  if (input === null || input === undefined) return null;
+  if (typeof input === 'string') {
+    const trimmed = input.trim();
+    if (!trimmed) return null;
+
+    // Plain HH:MM
+    const hhmmMatch = trimmed.match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+    if (hhmmMatch) {
+      const h = Number(hhmmMatch[1]);
+      const m = Number(hhmmMatch[2]);
+      if (h >= 0 && h <= 23 && m >= 0 && m <= 59) return h * 60 + m;
+      return null;
+    }
+
+    // Naive local ISO string (no Z or numeric offset) treated directly as America/Sao_Paulo
+    const naiveIsoMatch = trimmed.match(/^\d{4}-\d{2}-\d{2}[T\s](\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?$/);
+    if (naiveIsoMatch) {
+      const h = Number(naiveIsoMatch[1]);
+      const m = Number(naiveIsoMatch[2]);
+      if (h >= 0 && h <= 23 && m >= 0 && m <= 59) return h * 60 + m;
+      return null;
+    }
+
+    const parsed = new Date(trimmed);
+    if (Number.isNaN(parsed.getTime())) return null;
+    input = parsed;
+  }
+
+  if (!(input instanceof Date) || Number.isNaN(input.getTime())) return null;
+  const formatter = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Sao_Paulo',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+  const parts = formatter.formatToParts(input);
+  const hourStr = parts.find((p) => p.type === 'hour')?.value ?? '12';
+  const minStr = parts.find((p) => p.type === 'minute')?.value ?? '0';
+  const rawHour = Number(hourStr);
+  const rawMin = Number(minStr);
+  const hour = Number.isFinite(rawHour) ? (rawHour === 24 ? 0 : rawHour) : 12;
+  const minute = Number.isFinite(rawMin) ? rawMin : 0;
+  return hour * 60 + minute;
+}
+
+export function resolveSolarGuardian(
+  nowSp: Date | string = new Date(),
+  sunriseIso?: string | null,
+  sunsetIso?: string | null
+): SolarGuardianResolution {
+  const nowMin = extractSpMinutes(nowSp) ?? 12 * 60;
+  const parsedSunrise = extractSpMinutes(sunriseIso);
+  const parsedSunset = extractSpMinutes(sunsetIso);
+
+  const hasValidSolar =
+    parsedSunrise !== null && parsedSunset !== null && parsedSunrise < parsedSunset;
+  const sunriseMin = hasValidSolar ? parsedSunrise : FALLBACK_SUNRISE_MINUTES;
+  const sunsetMin = hasValidSolar ? parsedSunset : FALLBACK_SUNSET_MINUTES;
+  const sunriseHhmm = formatMinutesHhmm(sunriseMin);
+  const sunsetHhmm = formatMinutesHhmm(sunsetMin);
+
+  const nowDate = nowSp instanceof Date && !Number.isNaN(nowSp.getTime()) ? nowSp : new Date();
+  const isDaytime = nowMin >= sunriseMin && nowMin < sunsetMin;
+
+  if (isDaytime) {
+    return {
+      guardian: 'Araci',
+      persona: getGuardianPersona(nowDate, 9),
+      shift: 'manha',
+      isDaytime: true,
+      sunriseHhmm,
+      sunsetHhmm,
+      nextTransitionType: 'sunset',
+      nextTransitionHhmm: sunsetHhmm,
+      nextTransitionLabel: `Pôr do sol às ${sunsetHhmm}`,
+      source: hasValidSolar ? 'solar' : 'fallback',
+    };
+  }
+
+  return {
+    guardian: 'Jaci',
+    persona: getGuardianPersona(nowDate, 21),
+    shift: 'noite',
+    isDaytime: false,
+    sunriseHhmm,
+    sunsetHhmm,
+    nextTransitionType: 'sunrise',
+    nextTransitionHhmm: sunriseHhmm,
+    nextTransitionLabel: `Nascer do sol às ${sunriseHhmm}`,
+    source: hasValidSolar ? 'solar' : 'fallback',
+  };
+}
+
 export const PLANT_STAGE_META: Record<
   PlantStage,
   { label: string; rangeLabel: string; description: string }
@@ -597,9 +714,11 @@ export function computeBottleFillRatio(
   const consumptionPerUse =
     variant === 'dropper'
       ? 0.5
+      : variant === 'stick'
+      ? 0.7
       : variant === 'spray'
       ? 0.8
-      : variant === 'pump'
+      : variant === 'pump' || variant === 'other'
       ? 1.0
       : variant === 'jar'
       ? 1.2

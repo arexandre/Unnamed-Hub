@@ -1,7 +1,12 @@
 import type { D1Database } from '../db/d1';
 import { createId } from '../id';
 import {
+  AVENCA_SHAPE_OVERRIDES_SETTING_KEY,
+  isOverrideBottleStyle,
   parseDaysOfWeek,
+  resolveEffectiveBottleStyle,
+  sanitizeBottleShapeOverrides,
+  type AvencaBottleShapeOverride,
   type AvencaBottleStyle,
   type AvencaBottleTone,
   type AvencaProductCategory,
@@ -245,31 +250,99 @@ export function mapJoinedProduct(r: JoinedProductRow): AvencaProductFull {
   };
 }
 
+export async function loadProductShapeOverrides(
+  db: D1Database,
+  userId: string
+): Promise<Record<string, AvencaBottleShapeOverride>> {
+  const row = await db
+    .prepare(
+      `SELECT value_json
+         FROM settings_entries
+        WHERE layer = 'user_pref'
+          AND user_id = ?
+          AND setting_key = ?
+        LIMIT 1`
+    )
+    .bind(userId, AVENCA_SHAPE_OVERRIDES_SETTING_KEY)
+    .first<{ value_json: string }>();
+
+  return row ? sanitizeBottleShapeOverrides(row.value_json) : {};
+}
+
+export async function setProductShapeOverride(
+  db: D1Database,
+  userId: string,
+  productId: string,
+  style: AvencaBottleStyle | null
+): Promise<void> {
+  const current = await loadProductShapeOverrides(db, userId);
+  const hadOverride = productId in current;
+  const shouldStore = style !== null && isOverrideBottleStyle(style);
+
+  if (!shouldStore && !hadOverride) return;
+  if (shouldStore && current[productId] === style) return;
+
+  const next = { ...current };
+  if (shouldStore) {
+    next[productId] = style;
+  } else {
+    delete next[productId];
+  }
+
+  const nowIso = new Date().toISOString();
+  await db
+    .prepare(
+      `INSERT INTO settings_entries
+         (id, layer, user_id, setting_key, value_json, locked_by_admin, updated_at)
+       VALUES (?, 'user_pref', ?, ?, ?, 0, ?)
+       ON CONFLICT(layer, COALESCE(user_id, '__global__'), setting_key) DO UPDATE SET
+         value_json = excluded.value_json,
+         updated_at = excluded.updated_at`
+    )
+    .bind(
+      createId('set'),
+      userId,
+      AVENCA_SHAPE_OVERRIDES_SETTING_KEY,
+      JSON.stringify(next),
+      nowIso
+    )
+    .run();
+}
+
 export async function loadUserProductsFull(
   db: D1Database,
   userId: string
 ): Promise<AvencaProductFull[]> {
-  const res = await db
-    .prepare(
-      `SELECT p.*,
-              m.volume, m.body_zone, m.accent_color, m.active_ingredient,
-              m.key_actives_json, m.usage_period_json, m.intensity_level,
-              m.intensity_pending_ai, m.wait_time_seconds, m.in_routine,
-              m.usage_count, m.pao_months, m.is_holy_grail, m.is_shared,
-              m.quarantined, m.incompatible_reason, m.incompatible_at, m.restocked_at
-         FROM avenca_products p
-         LEFT JOIN avenca_product_meta m
-           ON m.product_id = p.id AND m.user_id = p.user_id
-        WHERE p.user_id = ?
-        ORDER BY
-          COALESCE(m.quarantined, 0) ASC,
-          CASE p.status WHEN 'active' THEN 0 WHEN 'low' THEN 1 ELSE 2 END,
-          p.name ASC`
-    )
-    .bind(userId)
-    .all<JoinedProductRow>();
+  const [res, overrides] = await Promise.all([
+    db
+      .prepare(
+        `SELECT p.*,
+                m.volume, m.body_zone, m.accent_color, m.active_ingredient,
+                m.key_actives_json, m.usage_period_json, m.intensity_level,
+                m.intensity_pending_ai, m.wait_time_seconds, m.in_routine,
+                m.usage_count, m.pao_months, m.is_holy_grail, m.is_shared,
+                m.quarantined, m.incompatible_reason, m.incompatible_at, m.restocked_at
+           FROM avenca_products p
+           LEFT JOIN avenca_product_meta m
+             ON m.product_id = p.id AND m.user_id = p.user_id
+          WHERE p.user_id = ?
+          ORDER BY
+            COALESCE(m.quarantined, 0) ASC,
+            CASE p.status WHEN 'active' THEN 0 WHEN 'low' THEN 1 ELSE 2 END,
+            p.name ASC`
+      )
+      .bind(userId)
+      .all<JoinedProductRow>(),
+    loadProductShapeOverrides(db, userId),
+  ]);
 
-  return (res.results ?? []).map(mapJoinedProduct);
+  return (res.results ?? []).map((row) => {
+    const mapped = mapJoinedProduct(row);
+    return {
+      ...mapped,
+      bottleStyle: resolveEffectiveBottleStyle(mapped.bottleStyle, mapped.id, overrides),
+    };
+  });
 }
 
 interface PlaylistRow {
@@ -487,7 +560,7 @@ export async function loadStepsAndLogs(db: D1Database, userId: string): Promise<
   steps: D1AvencaStep[];
   logs: D1AvencaLog[];
 }> {
-  const [stepsRes, logsRes] = await Promise.all([
+  const [stepsRes, logsRes, overrides] = await Promise.all([
     db
       .prepare(
         `SELECT s.id, s.user_id, s.product_id, s.shift, s.step_order, s.days_of_week_json,
@@ -511,6 +584,7 @@ export async function loadStepsAndLogs(db: D1Database, userId: string): Promise<
       )
       .bind(userId)
       .all<LogRow>(),
+    loadProductShapeOverrides(db, userId),
   ]);
 
   const steps: D1AvencaStep[] = (stepsRes.results ?? []).map((r) => ({
@@ -520,7 +594,7 @@ export async function loadStepsAndLogs(db: D1Database, userId: string): Promise<
     productName: r.product_name,
     productBrand: r.product_brand ?? '',
     productCategory: r.product_category,
-    bottleStyle: r.bottle_style,
+    bottleStyle: resolveEffectiveBottleStyle(r.bottle_style, r.product_id, overrides),
     bottleTone: r.bottle_tone,
     productStatus: r.product_status,
     shift: r.shift,

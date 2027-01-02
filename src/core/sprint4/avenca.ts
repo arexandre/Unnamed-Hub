@@ -13,9 +13,66 @@ export type AvencaProductCategory =
   | 'tratamento'
   | 'outro';
 
-export type AvencaBottleStyle = 'pump' | 'dropper' | 'tube' | 'jar' | 'spray';
+export type D1AvencaBottleStyle = 'pump' | 'dropper' | 'tube' | 'jar' | 'spray';
+export type AvencaBottleShapeOverride = 'stick' | 'other';
+export type AvencaBottleStyle = D1AvencaBottleStyle | AvencaBottleShapeOverride;
 export type AvencaBottleTone = 'cobalt' | 'green' | 'red' | 'amber' | 'cream' | 'ink';
 export type AvencaProductStatus = 'active' | 'low' | 'archived';
+
+export const AVENCA_SHAPE_OVERRIDES_SETTING_KEY = 'avenca.product_shape_overrides';
+
+const VALID_D1_BOTTLE_STYLES = new Set<D1AvencaBottleStyle>([
+  'pump',
+  'dropper',
+  'tube',
+  'jar',
+  'spray',
+]);
+
+export function isOverrideBottleStyle(
+  style: AvencaBottleStyle
+): style is AvencaBottleShapeOverride {
+  return style === 'stick' || style === 'other';
+}
+
+export function toD1BottleStyle(style: AvencaBottleStyle): D1AvencaBottleStyle {
+  if (style === 'stick') return 'tube';
+  if (style === 'other') return 'jar';
+  return VALID_D1_BOTTLE_STYLES.has(style) ? style : 'dropper';
+}
+
+export function sanitizeBottleShapeOverrides(
+  raw: unknown
+): Record<string, AvencaBottleShapeOverride> {
+  let obj: unknown = raw;
+  if (typeof raw === 'string') {
+    try {
+      obj = JSON.parse(raw);
+    } catch {
+      return {};
+    }
+  }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return {};
+  const out: Record<string, AvencaBottleShapeOverride> = {};
+  for (const [k, v] of Object.entries(obj as Record<string, unknown>)) {
+    const key = k.trim();
+    if (!key) continue;
+    if (v === 'stick' || v === 'other') {
+      out[key] = v;
+    }
+  }
+  return out;
+}
+
+export function resolveEffectiveBottleStyle(
+  dbStyle: AvencaBottleStyle,
+  productId: string,
+  overrides: Record<string, AvencaBottleShapeOverride>
+): AvencaBottleStyle {
+  const override = overrides[productId];
+  if (override === 'stick' || override === 'other') return override;
+  return dbStyle;
+}
 
 export const AVENCA_CATEGORIES: readonly { key: AvencaProductCategory; label: string }[] = [
   { key: 'limpeza', label: 'Limpeza' },
@@ -35,6 +92,8 @@ export const AVENCA_BOTTLE_STYLES: readonly { key: AvencaBottleStyle; label: str
   { key: 'tube', label: 'Bisnaga' },
   { key: 'jar', label: 'Pote' },
   { key: 'spray', label: 'Spray' },
+  { key: 'stick', label: 'Bastão' },
+  { key: 'other', label: 'Outros' },
 ];
 
 export const AVENCA_BOTTLE_TONES: readonly { key: AvencaBottleTone; label: string }[] = [

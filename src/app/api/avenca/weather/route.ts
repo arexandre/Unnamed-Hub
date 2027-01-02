@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requirePersonalAuth } from '@/core/auth/serverAuth';
+import { resolveSolarGuardian } from '@/core/avenca/clinicalEngine';
 import { ensureAvencaProfile } from '@/core/avenca/d1Store';
 import { fetchWeatherForCity } from '@/core/avenca/weather';
 
@@ -19,6 +20,22 @@ export async function GET(request: Request) {
     travelMode: profile.travelMode,
     travelScenario: profile.travelScenario,
   });
+  const solar = resolveSolarGuardian(new Date(), weather.sunriseIso, weather.sunsetIso);
 
-  return NextResponse.json({ ok: true, weather });
+  return NextResponse.json({
+    ok: true,
+    weather,
+    solar: {
+      guardian: solar.guardian,
+      shift: solar.shift,
+      isDaytime: solar.isDaytime,
+      sunriseHhmm: solar.sunriseHhmm,
+      sunsetHhmm: solar.sunsetHhmm,
+      nextTransitionType: solar.nextTransitionType,
+      nextTransitionHhmm: solar.nextTransitionHhmm,
+      nextTransitionLabel: solar.nextTransitionLabel,
+      source: solar.source,
+      city: weather.city,
+    },
+  });
 }

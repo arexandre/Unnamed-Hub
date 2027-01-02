@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requirePersonalAuth } from '@/core/auth/serverAuth';
 import { ACTIVES_COMPENDIUM, findActiveIngredient } from '@/core/avenca/activesCompendium';
-import { upsertProductMeta } from '@/core/avenca/d1Store';
+import { setProductShapeOverride, upsertProductMeta } from '@/core/avenca/d1Store';
 import { runAvencaGeminiCall } from '@/core/avenca/hubAdapter';
 import type { BodyZone, PaoMonths, UsagePeriod } from '@/core/avenca/types';
 import { createId } from '@/core/id';
@@ -9,6 +9,8 @@ import {
   AVENCA_BOTTLE_STYLES,
   AVENCA_BOTTLE_TONES,
   AVENCA_CATEGORIES,
+  isOverrideBottleStyle,
+  toD1BottleStyle,
   type AvencaBottleStyle,
   type AvencaBottleTone,
   type AvencaProductCategory,
@@ -188,7 +190,7 @@ export async function POST(request: Request) {
       name,
       brand,
       category,
-      bottleStyle,
+      toD1BottleStyle(bottleStyle),
       bottleTone,
       status,
       openedAt,
@@ -198,6 +200,10 @@ export async function POST(request: Request) {
       nowIso
     )
     .run();
+
+  if (isOverrideBottleStyle(bottleStyle)) {
+    await setProductShapeOverride(auth.db, auth.user.id, id, bottleStyle);
+  }
 
   await upsertProductMeta(auth.db, {
     productId: id,
