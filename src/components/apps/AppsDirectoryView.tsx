@@ -2,10 +2,13 @@
 
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { ArrowDown, ArrowUp, CalendarDays, UserRound } from 'lucide-react';
+import { ArrowDown, ArrowUp, UserRound } from 'lucide-react';
 import { useHub } from '@/core/HubProvider';
 import { useSession } from '@/core/SessionProvider';
-import { getEnabledModules } from '@/core/moduleRegistry';
+import {
+  HUB_MATURITY_LABELS,
+  HUB_MODULES_REGISTRY,
+} from '@/core/modules/registry';
 import { DEFAULT_MODULE_ORDER } from '@/core/settings/catalog';
 import { formatSaoPauloHhmm, getActiveTimeWindow } from '@/core/timeWindows';
 import type { ModuleId } from '@/core/types';
@@ -16,6 +19,16 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { Toggle } from '@/components/ui/Toggle';
 import styles from './AppsDirectoryView.module.scss';
+
+const APP_TOGGLEABLE_KEYS = new Set<string>([
+  'academia',
+  'leitura',
+  'companero',
+  'avenca',
+  'inara',
+  'layers',
+  'financas',
+]);
 
 export function AppsDirectoryView() {
   const { state } = useHub();
@@ -33,26 +46,44 @@ export function AppsDirectoryView() {
   );
 
   const orderedEnabled = useMemo(() => {
-    const enabled = getEnabledModules(state.settings.enabledModules).filter((mod) =>
-      isModuleAllowed(mod.id)
-    );
-    const rank = (id: ModuleId) => {
-      const idx = savedOrder.indexOf(id);
+    const enabled = HUB_MODULES_REGISTRY.filter((mod) => {
+      if (!APP_TOGGLEABLE_KEYS.has(mod.key)) return false;
+      if (!isModuleAllowed(mod.key)) return false;
+      if (mod.requiresHousehold && authUser && !authUser.inHousehold) return false;
+      return state.settings.enabledModules[mod.key as ModuleId] !== false;
+    });
+    const rank = (id: string) => {
+      const idx = savedOrder.indexOf(id as ModuleId);
       return idx === -1 ? 999 : idx;
     };
-    const byManual = [...enabled].sort((a, b) => rank(a.id) - rank(b.id));
+    const byManual = [...enabled].sort((a, b) => rank(a.key) - rank(b.key));
     if (!highlightCurrent || !currentWindow) return byManual;
     const inNow = new Set<string>(currentWindow.moduleIds);
     return [...byManual].sort((a, b) => {
-      const aNow = inNow.has(a.id) ? 0 : 1;
-      const bNow = inNow.has(b.id) ? 0 : 1;
+      const aNow = inNow.has(a.key) ? 0 : 1;
+      const bNow = inNow.has(b.key) ? 0 : 1;
       if (aNow !== bNow) return aNow - bNow;
-      return rank(a.id) - rank(b.id);
+      return rank(a.key) - rank(b.key);
     });
-  }, [state.settings.enabledModules, savedOrder, highlightCurrent, currentWindow, isModuleAllowed]);
+  }, [
+    state.settings.enabledModules,
+    savedOrder,
+    highlightCurrent,
+    currentWindow,
+    isModuleAllowed,
+    authUser,
+  ]);
+
+  const planningTools = useMemo(
+    () =>
+      HUB_MODULES_REGISTRY.filter(
+        (mod) => mod.category === 'planning' && isModuleAllowed(mod.key)
+      ),
+    [isModuleAllowed]
+  );
 
   async function moveModule(index: number, delta: -1 | 1) {
-    const nextList = orderedEnabled.map((m) => m.id);
+    const nextList = orderedEnabled.map((m) => m.key as ModuleId);
     const target = index + delta;
     if (target < 0 || target >= nextList.length) return;
     [nextList[index], nextList[target]] = [nextList[target], nextList[index]];
@@ -73,7 +104,7 @@ export function AppsDirectoryView() {
 
   return (
     <>
-      <PageHeader title="Apps" subtitle="Diretório real dos módulos" />
+      <PageHeader title="Apps" subtitle="Diretório central dos módulos" />
 
       <div className={styles.page}>
         <Card compact>
@@ -102,27 +133,27 @@ export function AppsDirectoryView() {
           <div className={styles.list}>
             {orderedEnabled.map((mod, idx) => {
               const inCurrentWindow = Boolean(
-                highlightCurrent && currentWindow?.moduleIds.includes(mod.id)
+                highlightCurrent && currentWindow?.moduleIds.includes(mod.key as ModuleId)
               );
               return (
-                <div key={mod.id} className={styles.row}>
+                <div key={mod.key} className={styles.row}>
                   <Link href={mod.route} className={styles.linkMain}>
                     <span className={styles.iconBox}>
-                      <ModuleIcon id={mod.id} />
+                      <ModuleIcon id={mod.iconKey} />
                     </span>
                     <span className={styles.copy}>
                       <span className={styles.titleRow}>
-                        <span className={styles.title}>{mod.name}</span>
+                        <span className={styles.title}>{mod.label}</span>
                         {inCurrentWindow ? (
                           <span className={`${styles.tag} ${styles.tagNow}`}>Agora</span>
                         ) : null}
-                        {mod.tier !== 'mvp' ? (
+                        {mod.maturity !== 'core' ? (
                           <span className={styles.tag}>
-                            {mod.tier === 'bridge' ? 'Ponte' : 'Preview'}
+                            {HUB_MATURITY_LABELS[mod.maturity]}
                           </span>
                         ) : null}
                       </span>
-                      <span className={styles.desc}>{mod.description}</span>
+                      <span className={styles.desc}>{mod.shortDescription}</span>
                     </span>
                   </Link>
                   <div className={styles.orderControls}>
@@ -131,7 +162,7 @@ export function AppsDirectoryView() {
                       className={styles.orderBtn}
                       disabled={idx === 0}
                       onClick={() => void moveModule(idx, -1)}
-                      aria-label={`Subir ${mod.name}`}
+                      aria-label={`Subir ${mod.label}`}
                     >
                       <ArrowUp size={15} strokeWidth={1.75} />
                     </button>
@@ -140,7 +171,7 @@ export function AppsDirectoryView() {
                       className={styles.orderBtn}
                       disabled={idx === orderedEnabled.length - 1}
                       onClick={() => void moveModule(idx, 1)}
-                      aria-label={`Descer ${mod.name}`}
+                      aria-label={`Descer ${mod.label}`}
                     >
                       <ArrowDown size={15} strokeWidth={1.75} />
                     </button>
@@ -151,21 +182,21 @@ export function AppsDirectoryView() {
           </div>
         )}
 
-        <SectionHeader title="Ferramentas & acessos" />
+        <SectionHeader title="Planejamento & acessos" />
         <div className={styles.list}>
-          {isModuleAllowed('calendario') ? (
-            <div className={styles.row}>
-              <Link href="/calendario" className={styles.linkMain}>
+          {planningTools.map((tool) => (
+            <div key={tool.key} className={styles.row}>
+              <Link href={tool.route} className={styles.linkMain}>
                 <span className={styles.iconBox}>
-                  <CalendarDays size={18} strokeWidth={1.75} aria-hidden="true" />
+                  <ModuleIcon id={tool.iconKey} />
                 </span>
                 <span className={styles.copy}>
-                  <span className={styles.title}>Super Calendário</span>
-                  <span className={styles.desc}>Mês, semana, agenda, rotinas recorrentes e .ics</span>
+                  <span className={styles.title}>{tool.label}</span>
+                  <span className={styles.desc}>{tool.shortDescription}</span>
                 </span>
               </Link>
             </div>
-          ) : null}
+          ))}
           {authUser?.inHousehold ? (
             <div className={styles.row}>
               <Link href="/inara/morador" className={styles.linkMain}>

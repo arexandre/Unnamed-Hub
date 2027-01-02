@@ -5,16 +5,21 @@ import Link from 'next/link';
 import type { PermissionModuleKey } from '@/core/auth/policies';
 import { useHub } from '@/core/HubProvider';
 import { useSession } from '@/core/SessionProvider';
-import { MODULE_MAP } from '@/core/moduleRegistry';
+import { HUB_MODULE_MAP } from '@/core/modules/registry';
 import type { ModuleId } from '@/core/types';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Button } from '@/components/ui/Button';
 import { PageHeader } from './PageHeader';
 
-const EXTRA_MODULE_NAMES: Partial<Record<PermissionModuleKey, string>> = {
-  calendario: 'Super Calendário',
-  metas: 'Metas',
-};
+const LEGACY_TOGGLEABLE_KEYS = new Set<string>([
+  'academia',
+  'leitura',
+  'companero',
+  'avenca',
+  'inara',
+  'layers',
+  'financas',
+]);
 
 export function ModuleGuard({
   moduleId,
@@ -24,12 +29,10 @@ export function ModuleGuard({
   children: React.ReactNode;
 }) {
   const { state } = useHub();
-  const { isModuleAllowed } = useSession();
+  const { isModuleAllowed, authUser } = useSession();
 
-  const isCoreModule = moduleId in MODULE_MAP;
-  const modName = isCoreModule
-    ? MODULE_MAP[moduleId as ModuleId].name
-    : EXTRA_MODULE_NAMES[moduleId] ?? moduleId;
+  const meta = HUB_MODULE_MAP[moduleId];
+  const modName = meta?.label ?? moduleId;
 
   if (!isModuleAllowed(moduleId)) {
     return (
@@ -50,7 +53,26 @@ export function ModuleGuard({
     );
   }
 
-  const enabled = isCoreModule
+  if (meta?.requiresHousehold && authUser && !authUser.inHousehold) {
+    return (
+      <>
+        <PageHeader title={modName} subtitle="Vínculo de casa necessário" backHref="/" />
+        <div style={{ padding: 'var(--space-4)' }}>
+          <EmptyState
+            title={`${modName} requer vínculo com a casa`}
+            description="Solicite ao administrador para vincular sua conta à residência."
+            action={
+              <Link href="/">
+                <Button variant="primary">Voltar para o início</Button>
+              </Link>
+            }
+          />
+        </div>
+      </>
+    );
+  }
+
+  const enabled = LEGACY_TOGGLEABLE_KEYS.has(moduleId)
     ? state.settings.enabledModules[moduleId as ModuleId] !== false
     : true;
 
