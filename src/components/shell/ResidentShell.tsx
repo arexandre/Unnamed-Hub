@@ -5,13 +5,15 @@ import { LogOut } from 'lucide-react';
 import { useAppearance } from '@/core/AppearanceProvider';
 import { useSession } from '@/core/SessionProvider';
 import { BrandMark } from '@/components/ui/BrandMark';
+import { HubLoadingScreen } from '@/components/ui/HubLoadingScreen';
+import { useLoadingGate } from '@/core/ui/useLoadingGate';
 import styles from './ResidentShell.module.scss';
 
 /**
  * Isolated shell for /inara/morador.
  * Deliberately excludes Hub bottom navigation, sidebar, streak, and links to other modules.
  */
-export function ResidentShell({ children }: { children: React.ReactNode }) {
+function ResidentShellInner({ children }: { children: React.ReactNode }) {
   const { authUser, logout } = useSession();
   const { effectiveAppearance } = useAppearance();
   const monogramChar = (effectiveAppearance.greetingName || authUser?.displayName || 'I').charAt(0);
@@ -50,5 +52,23 @@ export function ResidentShell({ children }: { children: React.ReactNode }) {
         </footer>
       </div>
     </div>
+  );
+}
+
+export function ResidentShell({ children }: { children: React.ReactNode }) {
+  const { authLoaded } = useSession();
+  const gate = useLoadingGate(!authLoaded);
+
+  if (!authLoaded) {
+    return <HubLoadingScreen variant="fullscreen" label="Abrindo seu Hub..." />;
+  }
+
+  return (
+    <>
+      <ResidentShellInner>{children}</ResidentShellInner>
+      {gate.mounted ? (
+        <HubLoadingScreen variant="fullscreen" label="Abrindo seu Hub..." exiting />
+      ) : null}
+    </>
   );
 }

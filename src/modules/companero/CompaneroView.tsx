@@ -21,6 +21,7 @@ import { ProgressBar } from '@/components/ui/ProgressBar';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { Sheet } from '@/components/ui/Sheet';
 import styles from './Companero.module.scss';
+import { HubLoadingScreen } from '@/components/ui/HubLoadingScreen';
 
 export function CompaneroView() {
   const { dataVersion, notifyDataChanged, refreshProgress, showUndoToast } = useSession();
@@ -293,9 +294,7 @@ export function CompaneroView() {
         {error ? <p className={styles.errorText}>{error}</p> : null}
 
         {loading && !data ? (
-          <Card>
-            <p className={styles.meta}>Carregando painel nutricional...</p>
-          </Card>
+          <HubLoadingScreen variant="panel" label="Carregando Compañero..." onRetry={() => void loadData()} />
         ) : s ? (
           <div className={styles.grid}>
             <div className={styles.column}>

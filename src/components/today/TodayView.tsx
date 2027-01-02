@@ -36,6 +36,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { ProgressBar } from '@/components/ui/ProgressBar';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import styles from './TodayView.module.scss';
+import { HubLoadingScreen } from '@/components/ui/HubLoadingScreen';
 
 export function TodayView() {
   const { state, hydrated, logicalToday, realClock, streak: localStreak } = useHub();
@@ -439,6 +440,19 @@ export function TodayView() {
           </Link>
         )}
       </div>
+    );
+  }
+
+  if (!hydrated && !progressData) {
+    return (
+      <>
+        <PageHeader title={greetingTitle} subtitle="Preparando seu dia..." />
+        <HubLoadingScreen
+          variant="panel"
+          label="Preparando seu dia..."
+          onRetry={() => void refreshProgress()}
+        />
+      </>
     );
   }
 

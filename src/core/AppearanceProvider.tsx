@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { buildGoogleFontsCssUrl } from './appearance/googleFonts';
 import {
   APPEARANCE_CACHE_KEY,
@@ -91,18 +91,17 @@ export function AppearanceProvider({ children }: { children: React.ReactNode }) 
     applyAppearanceToDom(previewDraft ?? appearance);
   }, [appearance, previewDraft]);
 
-  // Fetch per-user appearance from D1 once authenticated.
-  useEffect(() => {
-    if (!authUser?.id) {
-      setLoaded(true);
-      return;
-    }
+  // Fetch per-user appearance from D1. Starts on mount in parallel with /api/auth/me
+  // (no cascade). Re-fetches only if the authenticated user changes afterwards.
+  const requestSeqRef = useRef(0);
+  const prevUserIdRef = useRef<string | null>(null);
 
-    let cancelled = false;
+  const loadAppearance = useCallback(() => {
+    const seq = ++requestSeqRef.current;
     fetch('/api/appearance', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { ok?: boolean; appearance?: UserAppearance } | null) => {
-        if (cancelled) return;
+        if (seq !== requestSeqRef.current) return;
         if (data?.ok && data.appearance) {
           const normalized = normalizeAppearance(data.appearance);
           setAppearance(normalized);
@@ -112,13 +111,24 @@ export function AppearanceProvider({ children }: { children: React.ReactNode }) 
       })
       .catch(() => undefined)
       .finally(() => {
-        if (!cancelled) setLoaded(true);
+        if (seq === requestSeqRef.current) setLoaded(true);
       });
+  }, []);
 
-    return () => {
-      cancelled = true;
-    };
-  }, [authUser?.id]);
+  useEffect(() => {
+    if (window.location.pathname === '/login') {
+      setLoaded(true);
+      return;
+    }
+    loadAppearance();
+  }, [loadAppearance]);
+
+  useEffect(() => {
+    const userId = authUser?.id ?? null;
+    const prev = prevUserIdRef.current;
+    prevUserIdRef.current = userId;
+    if (userId && prev && prev !== userId) loadAppearance();
+  }, [authUser?.id, loadAppearance]);
 
   const previewAppearance = useCallback((draft: UserAppearance) => {
     setPreviewDraft(normalizeAppearance(draft));
