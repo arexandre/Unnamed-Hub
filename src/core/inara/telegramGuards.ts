@@ -6,20 +6,60 @@ export type InaraRoutineKey =
   | 'boa_noite'
   | 'ociosidade'
   | 'cobranca'
-  | 'garbage_collector';
+  | 'despensa_alertas'
+  | 'garbage_collector'
+  | string;
 
 export function shouldSendProactiveToStatus(
   routineKey: InaraRoutineKey,
   status: UserAvailabilityStatus | undefined
 ): boolean {
   const s = status ?? 'available';
-  if (routineKey === 'ociosidade' || routineKey === 'cobranca') {
-    return s === 'available';
-  }
   if (routineKey === 'bom_dia' || routineKey === 'boa_noite') {
     return s !== 'sleeping' && s !== 'away';
   }
-  return false;
+  if (routineKey === 'garbage_collector') {
+    return false;
+  }
+  // ociosidade, cobranca, despensa_alertas and all custom_* routines only send when available
+  return s === 'available';
+}
+
+export function isRoutineDueForSchedule(input: {
+  routineKey: string;
+  scheduleHhmm: string | null;
+  daysOfWeekJson: string;
+  lastRunDate: string | null;
+  lastRunAt: string | null;
+  todayIso: string;
+  nowHhmm: string;
+  nowMs: number;
+  idleTimeMin: number;
+}): boolean {
+  let days = [0, 1, 2, 3, 4, 5, 6];
+  try {
+    const parsed = JSON.parse(input.daysOfWeekJson);
+    if (Array.isArray(parsed)) days = parsed;
+  } catch {
+    // default
+  }
+
+  const weekday = new Date(`${input.todayIso}T12:00:00.000Z`).getUTCDay();
+  if (!days.includes(weekday)) return false;
+
+  if (input.routineKey === 'ociosidade') {
+    if (input.lastRunAt) {
+      const lastMs = Date.parse(input.lastRunAt);
+      if (Number.isFinite(lastMs) && input.nowMs - lastMs < input.idleTimeMin * 60_000) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  if (input.lastRunDate === input.todayIso) return false;
+  if (!input.scheduleHhmm) return false;
+  return input.nowHhmm >= input.scheduleHhmm;
 }
 
 export function verifyTelegramSecretToken(

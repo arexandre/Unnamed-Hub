@@ -8,6 +8,9 @@ export type InaraBotIntent =
   | 'shopping_list'
   | 'shopping_add'
   | 'shopping_done'
+  | 'pantry_list'
+  | 'pantry_add'
+  | 'pantry_update'
   | 'mural_add'
   | 'expense_create'
   | 'balance_check'
@@ -62,6 +65,9 @@ const VALID_INTENTS = new Set<InaraBotIntent>([
   'shopping_list',
   'shopping_add',
   'shopping_done',
+  'pantry_list',
+  'pantry_add',
+  'pantry_update',
   'mural_add',
   'expense_create',
   'balance_check',
@@ -180,6 +186,9 @@ export function buildInaraSystemPrompt(ctx: InaraPromptContextInput): string {
     '- shopping_list: params {}',
     '- shopping_add: params { items: [{ name, category?("mercado"|"limpeza"|"hortifruti"|"pets"|"farmacia"|"casa"), quantity?, urgency?("Alta"|"Normal"|"Baixa") }] }',
     '- shopping_done: params { names: string[] }',
+    '- pantry_list: params { location?("armario"|"geladeira"|"freezer"|"limpeza"|"outro"), filter?("all"|"expiring"|"low_stock") }',
+    '- pantry_add: params { name, quantity?(number), unit?, location?("armario"|"geladeira"|"freezer"|"limpeza"|"outro"), expiresAt?(YYYY-MM-DD), minQuantity?(number) }',
+    '- pantry_update: params { name, deltaQty?(number), quantity?(number), openedToday?(boolean), openShelfLifeDays?(number) }',
     '- mural_add: params { title?, body, pinned?(boolean) }',
     '- expense_create: params { description, amountCents?(number) | amountText?(string), expenseType?("collective"|"individual"), beneficiaryUserId?, category? } (sempre pede confirmação)',
     '- balance_check: params {}',

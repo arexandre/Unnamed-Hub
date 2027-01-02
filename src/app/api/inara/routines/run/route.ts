@@ -6,11 +6,12 @@ import { runSingleInaraRoutine, type InaraRoutineKey } from '@/core/inara/routin
 
 export const dynamic = 'force-dynamic';
 
-const VALID_KEYS = new Set<InaraRoutineKey>([
+const VALID_BUILTIN_KEYS = new Set<string>([
   'bom_dia',
   'boa_noite',
   'ociosidade',
   'cobranca',
+  'despensa_alertas',
   'garbage_collector',
 ]);
 
@@ -33,7 +34,7 @@ export async function POST(request: Request) {
   }
 
   const key = String(body.routineKey ?? '').trim() as InaraRoutineKey;
-  if (!VALID_KEYS.has(key)) {
+  if (!VALID_BUILTIN_KEYS.has(key) && !key.startsWith('custom_')) {
     return NextResponse.json({ ok: false, error: 'Rotina inválida.' }, { status: 400 });
   }
 

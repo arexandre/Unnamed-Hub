@@ -1007,6 +1007,7 @@ export async function ensureDefaultRoutines(db: D1Database): Promise<void> {
   const nowIso = new Date().toISOString();
   const defaults = [
     { key: 'bom_dia', name: 'Bom Dia / Jornal da Casa', hhmm: '08:30' },
+    { key: 'despensa_alertas', name: 'Alertas da Despensa & Receitas', hhmm: '10:00' },
     { key: 'boa_noite', name: 'Boa Noite / Lembrete Leve', hhmm: '22:00' },
     { key: 'ociosidade', name: 'Checagem de Ociosidade', hhmm: null },
     { key: 'cobranca', name: 'Resumo de Acerto da Casa', hhmm: '19:00' },

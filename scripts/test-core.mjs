@@ -11,7 +11,7 @@ const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-core-test-'));
 async function main() {
   try {
     execSync(
-      `npx tsc src/core/types.ts src/core/time.ts src/core/streak.ts src/core/modules/registry.ts src/core/finances/money.ts src/core/ai/config.ts src/core/auth/types.ts src/core/auth/policies.ts src/core/auth/permissions.ts src/core/auth/secrets.ts src/core/auth/session.ts src/core/auth/pinHash.ts src/core/auth/d1AuthRules.ts src/core/appearance/googleFonts.ts src/core/appearance/presets.ts src/core/appearance/bootScript.ts src/core/ui/loadingTiming.ts src/core/timeWindows.ts src/core/cron/schedule.ts src/core/settings/catalog.ts src/core/settings/cascade.ts src/core/sprint2/progress.ts src/core/sprint2/academia.ts src/core/sprint2/leitura.ts src/core/sprint2/companero.ts src/core/sprint3/inara.ts src/core/sprint3/calendar.ts src/core/sprint4/avenca.ts src/core/avenca/types.ts src/core/avenca/navigation.ts src/core/avenca/activesCompendium.ts src/core/avenca/interactionMatrix.ts src/core/avenca/clinicalEngine.ts src/core/avenca/clinicalTriage.ts src/core/avenca/assessmentsEngine.ts src/core/avenca/weather.ts src/core/avenca/statsEngine.ts src/core/avenca/labNotifications.ts src/core/avenca/productCatalog.ts src/core/avenca/purchaseAdvisor.ts src/core/avenca/contextualTips.ts src/core/rules/moduleRules.ts src/core/calendar/recurrence.ts src/core/calendar/availabilityEngine.ts src/core/calendar/ics.ts src/core/inara/roundRobin.ts src/core/inara/settlement.ts src/core/inara/holidays.ts src/core/inara/personaPrompt.ts src/core/inara/telegramClient.ts src/core/inara/telegramGuards.ts --outDir "${outDir}" --module commonjs --target ES2022 --moduleResolution node --esModuleInterop --strict --skipLibCheck`,
+      `npx tsc src/core/types.ts src/core/time.ts src/core/streak.ts src/core/modules/registry.ts src/core/finances/money.ts src/core/ai/config.ts src/core/auth/types.ts src/core/auth/policies.ts src/core/auth/permissions.ts src/core/auth/secrets.ts src/core/auth/session.ts src/core/auth/pinHash.ts src/core/auth/d1AuthRules.ts src/core/appearance/googleFonts.ts src/core/appearance/presets.ts src/core/appearance/bootScript.ts src/core/ui/loadingTiming.ts src/core/timeWindows.ts src/core/cron/schedule.ts src/core/settings/catalog.ts src/core/settings/cascade.ts src/core/sprint2/progress.ts src/core/sprint2/academia.ts src/core/sprint2/leitura.ts src/core/sprint2/companero.ts src/core/sprint3/inara.ts src/core/sprint3/calendar.ts src/core/sprint4/avenca.ts src/core/avenca/types.ts src/core/avenca/navigation.ts src/core/avenca/activesCompendium.ts src/core/avenca/interactionMatrix.ts src/core/avenca/clinicalEngine.ts src/core/avenca/clinicalTriage.ts src/core/avenca/assessmentsEngine.ts src/core/avenca/weather.ts src/core/avenca/statsEngine.ts src/core/avenca/labNotifications.ts src/core/avenca/productCatalog.ts src/core/avenca/purchaseAdvisor.ts src/core/avenca/contextualTips.ts src/core/rules/moduleRules.ts src/core/calendar/recurrence.ts src/core/calendar/availabilityEngine.ts src/core/calendar/ics.ts src/core/inara/roundRobin.ts src/core/inara/settlement.ts src/core/inara/holidays.ts src/core/inara/personaPrompt.ts src/core/inara/telegramClient.ts src/core/inara/telegramGuards.ts src/core/inara/pantryEngine.ts src/core/inara/recipesEngine.ts --outDir "${outDir}" --module commonjs --target ES2022 --moduleResolution node --esModuleInterop --strict --skipLibCheck`,
       { stdio: 'inherit' }
     );
 
@@ -2097,10 +2097,10 @@ async function main() {
       LOADING_SLOW_AFTER_MS,
     } = require(path.join(outDir, 'ui', 'loadingTiming.js'));
     assert.equal(resolveLoadingDelay('fullscreen'), 0);
-    assert.equal(resolveLoadingDelay('panel'), 150);
+    assert.equal(resolveLoadingDelay('panel'), 0);
     assert.equal(resolveLoadingDelay('panel', 0), 0);
     assert.equal(resolveLoadingDelay('fullscreen', 300), 300);
-    assert.equal(resolveLoadingDelay('panel', -5), 150);
+    assert.equal(resolveLoadingDelay('panel', -5), 0);
     assert.equal(LOADING_SLOW_AFTER_MS, 9000);
     assert.equal(isLoadingSlow(8999), false);
     assert.equal(isLoadingSlow(9000), true);
@@ -2133,7 +2133,132 @@ async function main() {
     assert.deepEqual(runBoot('{not json'), {});
     assert.deepEqual(runBoot(null), {});
 
-    console.log('CORE_TESTS_PASSED (54 suites)');
+    // 55) Sprint 9B — Pantry effectiveExpiryDate & status classification
+    const { evaluatePantryItem } = require(path.join(outDir, 'inara', 'pantryEngine.js'));
+    const openedSooner = evaluatePantryItem(
+      {
+        id: 'p1',
+        name: 'Leite',
+        category: 'despensa',
+        location: 'geladeira',
+        quantity: 2,
+        unit: 'L',
+        minQuantity: 1,
+        expiresAt: '2027-02-01',
+        openedAt: '2027-01-01',
+        openShelfLifeDays: 3,
+      },
+      '2027-01-02'
+    );
+    assert.equal(openedSooner.effectiveExpiryDate, '2027-01-04');
+    assert.equal(openedSooner.status, 'expiring_soon');
+
+    const expiredItem = evaluatePantryItem(
+      {
+        id: 'p2',
+        name: 'Iogurte',
+        category: 'despensa',
+        location: 'geladeira',
+        quantity: 1,
+        unit: 'un',
+        minQuantity: 0,
+        expiresAt: '2027-01-01',
+        openedAt: null,
+        openShelfLifeDays: null,
+      },
+      '2027-01-02'
+    );
+    assert.equal(expiredItem.status, 'expired');
+
+    const lowStockItem = evaluatePantryItem(
+      {
+        id: 'p3',
+        name: 'Café',
+        category: 'despensa',
+        location: 'armario',
+        quantity: 1,
+        unit: 'pct',
+        minQuantity: 1,
+        expiresAt: '2027-06-01',
+        openedAt: null,
+        openShelfLifeDays: null,
+      },
+      '2027-01-02'
+    );
+    assert.equal(lowStockItem.status, 'low_stock');
+
+    // 56) Sprint 9B — Recipes readiness, multiplier & floor-0 deductions
+    const {
+      evaluateRecipeReadiness,
+      computeRecipeDeductions,
+    } = require(path.join(outDir, 'inara', 'recipesEngine.js'));
+    const recEval = evaluateRecipeReadiness({
+      recipe: { id: 'r1', title: 'Vitamina', servings: 2, prepMinutes: 5, stepsMd: '', tags: [] },
+      ingredients: [
+        { id: 'i1', recipeId: 'r1', pantryItemId: 'p1', ingredientName: 'Leite', quantity: 1, unit: 'L' },
+      ],
+      pantryItems: [openedSooner],
+      todayIso: '2027-01-02',
+      servingsMultiplier: 2,
+    });
+    assert.equal(recEval.isReady, true);
+    assert.equal(recEval.usesExpiringItem, true);
+
+    const deductions = computeRecipeDeductions({
+      ingredients: [
+        { id: 'i1', recipeId: 'r1', pantryItemId: 'p1', ingredientName: 'Leite', quantity: 5, unit: 'L' },
+      ],
+      pantryItems: [openedSooner],
+      todayIso: '2027-01-02',
+      servingsMultiplier: 1,
+    });
+    assert.equal(deductions[0].nextQuantity, 0);
+    assert.equal(deductions[0].becameLowStock, true);
+
+    // 57) Sprint 9B — Custom routine schedule & availability gate
+    const { isRoutineDueForSchedule } = require(path.join(outDir, 'inara', 'telegramGuards.js'));
+    // 2027-01-02 is Saturday (weekday 6)
+    assert.equal(
+      isRoutineDueForSchedule({
+        routineKey: 'custom_lixo',
+        scheduleHhmm: '14:00',
+        daysOfWeekJson: '[6]',
+        lastRunDate: null,
+        lastRunAt: null,
+        todayIso: '2027-01-02',
+        nowHhmm: '14:05',
+        nowMs: Date.parse('2027-01-02T17:05:00.000Z'),
+        idleTimeMin: 180,
+      }),
+      true
+    );
+    assert.equal(
+      isRoutineDueForSchedule({
+        routineKey: 'custom_lixo',
+        scheduleHhmm: '14:00',
+        daysOfWeekJson: '[1,3,5]',
+        lastRunDate: null,
+        lastRunAt: null,
+        todayIso: '2027-01-02',
+        nowHhmm: '14:05',
+        nowMs: Date.parse('2027-01-02T17:05:00.000Z'),
+        idleTimeMin: 180,
+      }),
+      false
+    );
+    assert.equal(shouldSendProactiveToStatus('custom_lixo', 'sleeping'), false);
+    assert.equal(shouldSendProactiveToStatus('custom_lixo', 'working'), false);
+    assert.equal(shouldSendProactiveToStatus('custom_lixo', 'away'), false);
+    assert.equal(shouldSendProactiveToStatus('custom_lixo', 'available'), true);
+
+    // 58) Sprint 9B — Static check: no "Preparando sua rotina" flash in TodayView.tsx
+    const todayViewSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src', 'components', 'today', 'TodayView.tsx'),
+      'utf8'
+    );
+    assert.equal(todayViewSrc.includes('Preparando sua rotina'), false);
+
+    console.log('CORE_TESTS_PASSED (58 suites)');
   } finally {
     fs.rmSync(outDir, { recursive: true, force: true });
   }

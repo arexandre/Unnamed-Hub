@@ -1,8 +1,6 @@
 import { createId } from '../id';
-import { executeTrackedGeminiCall, GeminiClientError } from '../ai/geminiClient';
 import type { D1Database, WorkerEnv } from '../db/d1';
-import { getLogicalDate } from '../time';
-import { formatSaoPauloHhmm } from '../timeWindows';
+import { runUnifiedInaraChatTurn } from './chatEngine';
 import { writeInaraBotLog } from './botLogs';
 import {
   createHouseExpense,
@@ -773,172 +771,37 @@ export async function processTelegramUpdate(
 
   if (!userPromptText) return;
 
-  const now = new Date();
-  const [settings, residents, openTasks, pendingShoppingRows, historyRows] = await Promise.all([
-    getOrInitHouseSettings(db),
-    getActiveHouseholdResidents(db),
-    listInaraTasksV2(db, { includeArchived: false }),
-    db
-      .prepare(
-        `SELECT s.name, s.category, s.quantity, COALESCE(m.urgency, 'Normal') AS urgency
-           FROM inara_shopping_items s
-           LEFT JOIN inara_shopping_meta m ON m.item_id = s.id
-          WHERE s.is_checked = 0
-          LIMIT 40`
-      )
-      .all<{ name: string; category: string; quantity: string; urgency: string }>(),
-    db
-      .prepare(
-        `SELECT role, content
-           FROM inara_chat_history
-          WHERE user_id = ?
-          ORDER BY created_at DESC
-          LIMIT 8`
-      )
-      .bind(resident.userId)
-      .all<{ role: 'user' | 'assistant'; content: string }>(),
-  ]);
-
-  const systemInstruction = buildInaraSystemPrompt({
-    personaMode: settings.personaMode,
-    sarcasmLevel: settings.sarcasmLevel,
-    houseAddress: settings.houseAddress,
-    houseRules: settings.houseRules,
-    customPersonaNotes: settings.customPersonaNotes,
-    senderName: resident.displayName,
-    senderUserId: resident.userId,
-    personalContext: resident.personalContext,
-    foodRestrictions: resident.foodRestrictions,
-    residentsList: residents.map((r) => ({ userId: r.id, displayName: r.display_name })),
-    openTasks: openTasks
-      .filter((t) => t.boardStatus !== 'done')
-      .map((t) => ({
-        seqId: t.seqId,
-        title: t.title,
-        boardStatus: t.boardStatus,
-        assignedToName: t.assignedToName,
-        dueDate: t.dueDate,
-      })),
-    pendingShopping: pendingShoppingRows.results ?? [],
-    recentHistory: [...(historyRows.results ?? [])].reverse(),
-    todayIso: getLogicalDate(now),
-    nowHhmm: formatSaoPauloHhmm(now),
+  const turn = await runUnifiedInaraChatTurn({
+    env,
+    db,
+    resident,
+    channel: 'telegram',
+    promptText: userPromptText,
+    inlineMedia,
+    telegramUserId: tgUserId,
+    chatId,
   });
 
-  let replyText = '';
-  let parsedActions: InaraBotAction[] = [];
-
-  try {
-    const aiRes = await executeTrackedGeminiCall({
-      db,
-      user: {
-        id: resident.userId,
-        aiEnabled: resident.aiEnabled,
-        aiDailyLimit: resident.aiDailyLimit,
-      },
-      featureKey: 'inara_telegram',
-      prompt: userPromptText,
-      systemInstruction,
-      tier: 'default',
-      temperature: 0.4,
-      structuredJson: true,
-      inlineMedia,
-      overrideEnv: env as unknown as Record<string, unknown>,
-      now,
-    });
-
-    const parsed = parseInaraModelResponse(aiRes.text);
-    replyText = parsed.reply;
-    parsedActions = parsed.actions;
-
-    if (parsed.parseError) {
-      await writeInaraBotLog(db, {
-        level: 'warning',
-        category: 'parsing',
-        message: 'Gemini retornou JSON malformado; fallback humano aplicado.',
-        details: { userId: resident.userId },
-      });
-    }
-  } catch (err) {
-    const msgErr =
-      err instanceof GeminiClientError
-        ? err.message
-        : 'Tive uma instabilidade momentânea na IA. Tente novamente em instantes.';
-    await writeInaraBotLog(db, {
-      level: 'error',
-      category: 'ia',
-      message: `Falha Gemini no Telegram: ${msgErr}`,
-      details: { userId: resident.userId },
-    });
+  if (!turn.ok) {
     await sendTelegramMessage({
       token,
       chatId,
-      text: msgErr,
+      text: turn.error,
       replyToMessageId: msg.message_id,
       db,
     });
     return;
   }
 
-  // Execute each intent in isolated try/catch
-  const extraNotes: string[] = [];
-  const pendingConfirmations: Array<{ id: string; summaryText: string }> = [];
-
-  for (const action of parsedActions) {
-    try {
-      const outcome = await executeActionIntent(
-        db,
-        resident,
-        tgUserId,
-        chatId,
-        action
-      );
-      if (outcome.extraNote) extraNotes.push(outcome.extraNote);
-      if (outcome.pendingConfirmation) pendingConfirmations.push(outcome.pendingConfirmation);
-    } catch (err) {
-      await writeInaraBotLog(db, {
-        level: 'error',
-        category: 'db',
-        message: `Erro ao executar intent ${action.intent}: ${err instanceof Error ? err.message : 'erro'}`,
-        details: { intent: action.intent },
-      });
-    }
-  }
-
-  // Save short history
-  const histNow = new Date().toISOString();
-  await db.batch([
-    db
-      .prepare(
-        `INSERT INTO inara_chat_history (id, user_id, channel, role, content, created_at)
-         VALUES (?, ?, 'telegram', 'user', ?, ?)`
-      )
-      .bind(createId('ich'), resident.userId, userPromptText.slice(0, 1500), histNow),
-    db
-      .prepare(
-        `INSERT INTO inara_chat_history (id, user_id, channel, role, content, created_at)
-         VALUES (?, ?, 'telegram', 'assistant', ?, ?)`
-      )
-      .bind(
-        createId('ich'),
-        resident.userId,
-        replyText.slice(0, 1500),
-        new Date(Date.now() + 10).toISOString()
-      ),
-  ]);
-
-  const combinedReply =
-    extraNotes.length > 0 ? `${replyText}\n\n${extraNotes.join('\n')}` : replyText;
-
   await sendTelegramMessage({
     token,
     chatId,
-    text: combinedReply,
+    text: turn.fullReply,
     replyToMessageId: msg.message_id,
     db,
   });
 
-  for (const pending of pendingConfirmations) {
+  for (const pending of turn.pendingConfirmations) {
     await sendTelegramMessage({
       token,
       chatId,

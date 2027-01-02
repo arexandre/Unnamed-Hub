@@ -193,8 +193,11 @@ export const HUB_MODULES_REGISTRY: readonly HubModuleRegistryEntry[] = [
       { key: 'visao_geral', label: 'Visão Geral', href: '/inara', iconKey: 'home', primary: true },
       { key: 'tarefas', label: 'Tarefas', href: '/inara/tarefas', iconKey: 'list', primary: true },
       { key: 'compras', label: 'Compras', href: '/inara/compras', iconKey: 'shopping_cart', primary: true },
-      { key: 'acerto', label: 'Acerto', href: '/inara/acerto', iconKey: 'wallet', primary: true },
+      { key: 'despensa', label: 'Despensa', href: '/inara/despensa', iconKey: 'package', primary: true },
+      { key: 'receitas', label: 'Receitas', href: '/inara/receitas', iconKey: 'chef_hat' },
+      { key: 'acerto', label: 'Acerto', href: '/inara/acerto', iconKey: 'wallet' },
       { key: 'mural', label: 'Mural', href: '/inara/mural', iconKey: 'sticky_note' },
+      { key: 'chat', label: 'Chat', href: '/inara/chat', iconKey: 'message_square' },
       { key: 'config', label: 'Telegram & Casa', href: '/inara/config', iconKey: 'bot' },
     ],
     quickActions: [

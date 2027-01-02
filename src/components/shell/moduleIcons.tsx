@@ -7,11 +7,14 @@ import {
   CalendarDays,
   CheckCircle2,
   CheckSquare,
+  ChefHat,
   Dumbbell,
   FlaskConical,
   Home,
   Layers,
   ListChecks,
+  MessageSquare,
+  Package,
   Play,
   Plus,
   ShieldAlert,
@@ -98,6 +101,12 @@ export function ModuleSubIcon({
       return <Bot {...props} />;
     case 'plus':
       return <Plus {...props} />;
+    case 'package':
+      return <Package {...props} />;
+    case 'chef_hat':
+      return <ChefHat {...props} />;
+    case 'message_square':
+      return <MessageSquare {...props} />;
     default:
       return <Sparkles {...props} />;
   }
