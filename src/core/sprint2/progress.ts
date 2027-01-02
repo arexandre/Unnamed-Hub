@@ -19,6 +19,7 @@ export interface EvaluateProgressInput {
   logicalToday: LogicalDate;
   moduleWeights?: Partial<Record<ModuleId, number>>;
   enabledModules?: Partial<Record<ModuleId, boolean>>;
+  protectedDates?: LogicalDate[];
 }
 
 export interface WeeklyProgressSummary {
@@ -98,6 +99,7 @@ export function evaluateProgressFromEvents(
     closedDates: [],
     seedStartDate: firstEventDate ?? logicalToday,
     historyDays: 30,
+    protectedDates: input.protectedDates,
   });
 
   const days30 = snapshot.recentDays;

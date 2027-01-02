@@ -77,6 +77,10 @@ export interface TodayModulesSummary {
 }
 
 import type {
+  TimeOffInput,
+  UserAvailabilityEvaluation,
+} from '../calendar/availabilityEngine';
+import type {
   AllModuleRules,
   BonusProgressResult,
   DayEvaluationResult,
@@ -107,6 +111,8 @@ export interface ProgressApiResponse {
   dayEvaluation?: DayEvaluationResult;
   bonusProgress?: BonusProgressResult;
   quickRailPresets?: D1NutritionPreset[];
+  currentAvailability?: UserAvailabilityEvaluation;
+  todayTimeOff?: TimeOffInput | null;
   agendaPreview?: {
     today: AgendaPreviewItem[];
     tomorrow: AgendaPreviewItem[];

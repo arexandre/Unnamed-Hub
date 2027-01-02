@@ -2,7 +2,11 @@ export type ObligationLevel = 'mandatory' | 'optional' | 'off';
 export type RuleModuleKey = 'academia' | 'avenca' | 'companero' | 'leitura' | 'inara';
 export type AcademiaSessionSlot = 'manha' | 'tarde' | 'noite' | 'livre';
 export type CompaneroDayType = 'default' | 'double_training' | 'weekend_rest';
-export type DayStreakStatus = 'below_floor' | 'floor_met' | 'ideal_met';
+export type DayStreakStatus =
+  | 'below_floor'
+  | 'floor_met'
+  | 'ideal_met'
+  | 'protected_time_off';
 
 export interface StreakRulesConfig {
   floorPoints: number;
@@ -640,6 +644,7 @@ export interface DayEvaluationInput {
     inaraCompletedTodayCount: number;
   };
   includeInara?: boolean;
+  timeOffProtected?: { title: string; kind: string } | null;
 }
 
 export interface DayEvaluationResult {
@@ -658,6 +663,7 @@ export interface DayEvaluationResult {
   statusLabel: string;
   missingMandatoryForFloor: boolean;
   companeroDay: ResolvedCompaneroDayTargets;
+  timeOffProtectionLabel?: string | null;
 }
 
 export function evaluateDayStatus(input: DayEvaluationInput): DayEvaluationResult {
@@ -872,10 +878,14 @@ export function evaluateDayStatus(input: DayEvaluationInput): DayEvaluationResul
   const missingMandatoryForFloor = streakRules.requireMandatoryForFloor && !allMandatoryMet;
 
   let status: DayStreakStatus = 'below_floor';
+  let timeOffProtectionLabel: string | null = null;
   if (pointsEarned >= streakRules.idealPoints && !missingMandatoryForFloor) {
     status = 'ideal_met';
   } else if (pointsEarned >= streakRules.floorPoints && !missingMandatoryForFloor) {
     status = 'floor_met';
+  } else if (input.timeOffProtected) {
+    status = 'protected_time_off';
+    timeOffProtectionLabel = `Protegido (${input.timeOffProtected.title})`;
   }
 
   const statusLabel =
@@ -883,6 +893,8 @@ export function evaluateDayStatus(input: DayEvaluationInput): DayEvaluationResul
       ? 'Dia Estrela'
       : status === 'floor_met'
       ? 'Ofensiva acesa'
+      : status === 'protected_time_off'
+      ? `Protegido (Férias/Folga)`
       : missingMandatoryForFloor && pointsEarned >= streakRules.floorPoints
       ? 'Faltam obrigatórios'
       : 'Abaixo do piso';
@@ -903,6 +915,7 @@ export function evaluateDayStatus(input: DayEvaluationInput): DayEvaluationResul
     statusLabel,
     missingMandatoryForFloor,
     companeroDay,
+    timeOffProtectionLabel,
   };
 }
 
@@ -971,7 +984,7 @@ export function evaluateBonusProgress(input: {
 }
 
 export interface NowBannerResult {
-  mode: 'now_mandatory' | 'now_optional' | 'upcoming' | 'all_done';
+  mode: 'now_mandatory' | 'now_optional' | 'upcoming' | 'all_done' | 'unavailable';
   eyebrow: string;
   title: string;
   subtitle: string;
@@ -983,8 +996,46 @@ export function resolveNowBanner(input: {
   expectedItems: ExpectedDayItem[];
   currentHhmm: string;
   dayStatus: DayStreakStatus;
+  availability?: {
+    status: 'away' | 'sleeping' | 'working' | 'busy' | 'available';
+    label: string;
+    detail: string;
+    untilHhmm: string | null;
+  } | null;
 }): NowBannerResult {
   const pending = input.expectedItems.filter((item) => !item.done);
+  const avail = input.availability;
+
+  if (avail && (avail.status === 'working' || avail.status === 'sleeping' || avail.status === 'away' || avail.status === 'busy')) {
+    const nowMin = hhmmToMinutes(input.currentHhmm);
+    const nextUpcoming = pending
+      .map((item) => ({ item, diff: hhmmToMinutes(item.time) - nowMin }))
+      .sort((a, b) => {
+        const aFuture = a.diff >= 0 ? 0 : 1;
+        const bFuture = b.diff >= 0 ? 0 : 1;
+        if (aFuture !== bFuture) return aFuture - bFuture;
+        return a.diff - b.diff;
+      })[0]?.item ?? null;
+
+    return {
+      mode: 'unavailable',
+      eyebrow:
+        avail.status === 'sleeping'
+          ? 'Horário de sono'
+          : avail.status === 'working'
+          ? 'Expediente em andamento'
+          : avail.status === 'away'
+          ? 'Período de ausência'
+          : 'Compromisso ocupado',
+      title: avail.label,
+      subtitle: nextUpcoming
+        ? `${avail.detail} · Próximo hábito: ${nextUpcoming.title} (${nextUpcoming.time})`
+        : avail.detail,
+      item: nextUpcoming,
+      nextLabel: nextUpcoming ? `${nextUpcoming.time} — ${nextUpcoming.title}` : null,
+    };
+  }
+
   if (pending.length === 0) {
     return {
       mode: 'all_done',

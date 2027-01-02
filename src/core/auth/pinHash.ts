@@ -8,9 +8,11 @@ export type PinRoleInput = 'admin' | 'user' | 'full_user' | 'restricted_resident
 
 export function validatePinForRole(
   pin: string,
-  role: PinRoleInput
+  role: PinRoleInput,
+  customMinLength?: number
 ): { valid: boolean; minLength: number; reason?: string } {
-  const minLength = role === 'admin' ? 8 : 6;
+  const baseMin = role === 'admin' ? 8 : 6;
+  const minLength = customMinLength ? Math.max(baseMin, Math.round(customMinLength)) : baseMin;
   if (!/^\d+$/.test(pin)) {
     return {
       valid: false,
@@ -24,8 +26,8 @@ export function validatePinForRole(
       minLength,
       reason:
         role === 'admin'
-          ? 'PIN de Admin deve ter no mínimo 8 dígitos.'
-          : 'PIN de usuário deve ter no mínimo 6 dígitos.',
+          ? `PIN de Admin deve ter no mínimo ${minLength} dígitos.`
+          : `PIN de usuário deve ter no mínimo ${minLength} dígitos.`,
     };
   }
   return { valid: true, minLength };

@@ -64,6 +64,7 @@ export interface StreakDaySummary {
   status: DayStreakStatus;
   shieldEarned: boolean;
   shieldUsed: boolean;
+  protectedByTimeOff?: boolean;
 }
 
 export interface StreakSnapshot {

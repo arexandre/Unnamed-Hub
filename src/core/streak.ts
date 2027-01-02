@@ -63,12 +63,14 @@ export interface EvaluateStreakInput {
   closedDates: LogicalDate[];
   seedStartDate: LogicalDate;
   historyDays?: number;
+  protectedDates?: LogicalDate[];
 }
 
 export function evaluateStreak(input: EvaluateStreakInput): StreakSnapshot {
   const { events, settings, logicalToday, closedDates, seedStartDate, historyDays } = input;
   const { dailyFloor, dailyFullGoal, moduleWeights } = settings;
   const closedSet = new Set(closedDates);
+  const protectedSet = new Set(input.protectedDates ?? []);
 
   const eventsByDate = new Map<LogicalDate, HabitEvent[]>();
   let earliestDate = seedStartDate;
@@ -108,6 +110,7 @@ export function evaluateStreak(input: EvaluateStreakInput): StreakSnapshot {
       let status: DayStreakStatus;
       let shieldEarned = false;
       let shieldUsed = false;
+      let protectedByTimeOff = false;
 
       if (total >= dailyFloor) {
         currentStreak += 1;
@@ -121,6 +124,9 @@ export function evaluateStreak(input: EvaluateStreakInput): StreakSnapshot {
           daysTowardNextShield = 0;
         }
         status = total >= dailyFullGoal ? 'completed' : 'qualified';
+      } else if (protectedSet.has(cursor)) {
+        protectedByTimeOff = true;
+        status = 'shielded';
       } else if (currentStreak > 0 && shields > 0) {
         shields -= 1;
         daysTowardNextShield = 0;
@@ -139,6 +145,7 @@ export function evaluateStreak(input: EvaluateStreakInput): StreakSnapshot {
         status,
         shieldEarned,
         shieldUsed,
+        ...(protectedByTimeOff ? { protectedByTimeOff: true } : {}),
       });
 
       cursor = addLogicalDays(cursor, 1);
