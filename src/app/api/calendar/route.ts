@@ -1,5 +1,18 @@
 import { NextResponse } from 'next/server';
 import { requirePersonalAuth } from '@/core/auth/serverAuth';
+import { isValidIsoDate, expandRecurringItems } from '@/core/calendar/recurrence';
+import {
+  buildProtectedDateList,
+  loadCalendarCategories,
+  loadUserOccurrenceLogs,
+  mapRecurringRow,
+  mapScheduleRow,
+  mapTimeOffRow,
+  type ExternalEventRow,
+  type RecurringItemRow,
+  type ScheduleRow,
+  type TimeOffRow,
+} from '@/core/db/calendarService';
 import { loadUserRules } from '@/core/db/rulesService';
 import {
   aggregateCalendarItems,
@@ -56,19 +69,44 @@ interface GoalRow {
 }
 
 export async function GET(request: Request) {
-  const auth = await requirePersonalAuth(request);
+  const auth = await requirePersonalAuth(request, { moduleKey: 'calendario' });
   if (!auth.ok) return auth.response;
 
   const { user, db } = auth;
   const logicalToday = getLogicalDate(new Date());
   const url = new URL(request.url);
+  const fromParam = url.searchParams.get('from');
+  const toParam = url.searchParams.get('to');
   const monthParam = url.searchParams.get('month');
-  const monthYm =
-    monthParam && /^\d{4}-\d{2}$/.test(monthParam) ? monthParam : logicalToday.slice(0, 7);
-  const { start, end } = getMonthRange(monthYm);
-  const canSeeHousehold = user.inHousehold || user.role === 'admin';
 
-  const [calEventsRes, inaraTasksRes, workoutsRes, readingsRes, avencaLogsRes, goalsRes] = await Promise.all([
+  const monthYm =
+    monthParam && /^\d{4}-\d{2}$/.test(monthParam)
+      ? monthParam
+      : fromParam && /^\d{4}-\d{2}-\d{2}$/.test(fromParam)
+      ? fromParam.slice(0, 7)
+      : logicalToday.slice(0, 7);
+
+  const monthRange = getMonthRange(monthYm);
+  const start = fromParam && isValidIsoDate(fromParam) ? fromParam : monthRange.start;
+  const end = toParam && isValidIsoDate(toParam) && toParam >= start ? toParam : monthRange.end;
+  const canSeeHousehold = user.inHousehold;
+
+  const [
+    calEventsRes,
+    inaraTasksRes,
+    workoutsRes,
+    readingsRes,
+    avencaLogsRes,
+    goalsRes,
+    rulesLoaded,
+    monthPointsRes,
+    recurringRes,
+    occLogs,
+    schedulesRes,
+    timeOffRes,
+    categories,
+    extEventsRes,
+  ] = await Promise.all([
     canSeeHousehold
       ? db
           .prepare(
@@ -150,10 +188,87 @@ export async function GET(request: Request) {
       )
       .bind(user.id, start, end)
       .all<GoalRow>(),
+    loadUserRules(db, user.id),
+    db
+      .prepare(
+        `SELECT logical_date, SUM(points) AS day_pts
+           FROM habit_events
+          WHERE (user_id = ? OR scope = 'household')
+            AND deleted_at IS NULL
+            AND logical_date >= ? AND logical_date <= ?
+          GROUP BY logical_date`
+      )
+      .bind(user.id, start, end)
+      .all<{ logical_date: string; day_pts: number }>(),
+    canSeeHousehold
+      ? db
+          .prepare(
+            `SELECT r.id, r.user_id, r.title, r.category_id, c.name AS category_name, c.color_token AS category_color,
+                    r.start_date, r.end_date, r.start_time, r.end_time, r.recurrence_type,
+                    r.recurrence_days_json, r.recurrence_day_of_month, r.is_actionable,
+                    r.blocks_inara, r.is_household, r.notes, r.created_at, r.updated_at
+               FROM calendar_recurring_items r
+               LEFT JOIN calendar_categories c ON c.id = r.category_id
+              WHERE (r.user_id = ? OR r.is_household = 1)
+                AND r.deleted_at IS NULL
+              ORDER BY r.title ASC`
+          )
+          .bind(user.id)
+          .all<RecurringItemRow>()
+          .catch(() => ({ results: [] as RecurringItemRow[] }))
+      : db
+          .prepare(
+            `SELECT r.id, r.user_id, r.title, r.category_id, c.name AS category_name, c.color_token AS category_color,
+                    r.start_date, r.end_date, r.start_time, r.end_time, r.recurrence_type,
+                    r.recurrence_days_json, r.recurrence_day_of_month, r.is_actionable,
+                    r.blocks_inara, r.is_household, r.notes, r.created_at, r.updated_at
+               FROM calendar_recurring_items r
+               LEFT JOIN calendar_categories c ON c.id = r.category_id
+              WHERE r.user_id = ? AND r.deleted_at IS NULL
+              ORDER BY r.title ASC`
+          )
+          .bind(user.id)
+          .all<RecurringItemRow>()
+          .catch(() => ({ results: [] as RecurringItemRow[] })),
+    loadUserOccurrenceLogs(db, user.id, start, end).catch(() => []),
+    db
+      .prepare(
+        `SELECT id, user_id, block_type, label, days_of_week_json, start_time, end_time, is_active, created_at, updated_at
+           FROM user_availability_schedules
+          WHERE user_id = ? AND is_active = 1
+          ORDER BY block_type ASC, start_time ASC`
+      )
+      .bind(user.id)
+      .all<ScheduleRow>()
+      .catch(() => ({ results: [] as ScheduleRow[] })),
+    db
+      .prepare(
+        `SELECT id, user_id, kind, title, start_date, end_date, hide_work_blocks, pause_streak, unavailable_for_inara, notes, deleted_at, created_at, updated_at
+           FROM user_time_off
+          WHERE user_id = ? AND deleted_at IS NULL
+            AND end_date >= ? AND start_date <= ?
+          ORDER BY start_date ASC`
+      )
+      .bind(user.id, start, end)
+      .all<TimeOffRow>()
+      .catch(() => ({ results: [] as TimeOffRow[] })),
+    loadCalendarCategories(db, user.id).catch(() => []),
+    db
+      .prepare(
+        `SELECT id, user_id, external_uid, title, event_date, start_time, end_time, is_all_day, blocks_inara, synced_at
+           FROM calendar_external_events
+          WHERE user_id = ? AND event_date >= ? AND event_date <= ?
+          ORDER BY event_date ASC, start_time ASC`
+      )
+      .bind(user.id, start, end)
+      .all<ExternalEventRow>()
+      .catch(() => ({ results: [] as ExternalEventRow[] })),
   ]);
 
   const items = aggregateCalendarItems({
     monthYm,
+    fromDate: start,
+    toDate: end,
     calendarEvents: (calEventsRes.results ?? []).map((r) => ({
       id: r.id,
       title: r.title,
@@ -211,22 +326,16 @@ export async function GET(request: Request) {
     })),
   });
 
-  const [rulesLoaded, monthPointsRes] = await Promise.all([
-    loadUserRules(db, user.id),
-    db
-      .prepare(
-        `SELECT logical_date, SUM(points) AS day_pts
-           FROM habit_events
-          WHERE (user_id = ? OR scope = 'household')
-            AND deleted_at IS NULL
-            AND logical_date >= ? AND logical_date <= ?
-          GROUP BY logical_date`
-      )
-      .bind(user.id, start, end)
-      .all<{ logical_date: string; day_pts: number }>(),
-  ]);
+  const recurringDefinitions = (recurringRes.results ?? []).map(mapRecurringRow);
+  const recurringOccurrences = expandRecurringItems(recurringDefinitions, occLogs, start, end);
+  const schedules = (schedulesRes.results ?? []).map(mapScheduleRow);
+  const timeOff = (timeOffRes.results ?? []).map(mapTimeOffRow);
+  const protectedDates = buildProtectedDateList(timeOff, start, end);
 
-  const dayStatusMap: Record<string, 'ideal' | 'floor'> = {};
+  const dayStatusMap: Record<string, 'ideal' | 'floor' | 'protected_time_off'> = {};
+  for (const d of protectedDates) {
+    dayStatusMap[d] = 'protected_time_off';
+  }
   for (const row of monthPointsRes.results ?? []) {
     const pts = Number(row.day_pts ?? 0);
     if (pts >= rulesLoaded.streakRules.idealPoints) {
@@ -236,11 +345,47 @@ export async function GET(request: Request) {
     }
   }
 
+  const externalEvents = (extEventsRes.results ?? []).map((ev) => ({
+    id: ev.id,
+    externalUid: ev.external_uid,
+    title: ev.title,
+    eventDate: ev.event_date,
+    startTime: ev.start_time,
+    endTime: ev.end_time,
+    isAllDay: ev.is_all_day === 1,
+    blocksInara: ev.blocks_inara === 1,
+  }));
+
   return NextResponse.json({
     ok: true,
     month: monthYm,
+    from: start,
+    to: end,
     logicalToday,
     items,
+    recurringOccurrences,
+    recurringDefinitions: recurringDefinitions.map((r) => ({
+      id: r.id,
+      title: r.title,
+      categoryId: r.categoryId,
+      categoryName: r.categoryName ?? null,
+      categoryColor: r.categoryColor ?? 'cobalt',
+      startDate: r.startDate,
+      endDate: r.endDate,
+      startTime: r.startTime,
+      endTime: r.endTime,
+      recurrenceType: r.recurrenceType,
+      recurrenceDays: r.recurrenceDays,
+      recurrenceDayOfMonth: r.recurrenceDayOfMonth,
+      isActionable: r.isActionable,
+      blocksInara: r.blocksInara,
+      isHousehold: r.isHousehold,
+      notes: r.notes,
+    })),
+    schedules,
+    timeOff,
+    categories,
+    externalEvents,
     dayStatusMap,
   });
 }

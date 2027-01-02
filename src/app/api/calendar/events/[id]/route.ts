@@ -23,7 +23,7 @@ export async function PATCH(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
-  const auth = await requirePersonalAuth(request);
+  const auth = await requirePersonalAuth(request, { moduleKey: 'calendario' });
   if (!auth.ok) return auth.response;
 
   const { user, db } = auth;
@@ -99,7 +99,7 @@ export async function DELETE(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
-  const auth = await requirePersonalAuth(request);
+  const auth = await requirePersonalAuth(request, { moduleKey: 'calendario' });
   if (!auth.ok) return auth.response;
 
   const { user, db } = auth;

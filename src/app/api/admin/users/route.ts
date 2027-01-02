@@ -8,9 +8,15 @@ import {
 import { countActiveD1Admins, syncAuthUserToLegacyUsers } from '@/core/auth/d1Users';
 import { readAuthSecrets } from '@/core/auth/env';
 import { hashPin, validatePinForRole } from '@/core/auth/pinHash';
+import { DEFAULT_ALLOWED_MODULES, type PermissionModuleKey } from '@/core/auth/policies';
 import { parseAuthUsersSecretDetailed } from '@/core/auth/secrets';
 import { mapDbUser, requireAuth } from '@/core/auth/serverAuth';
 import type { AuthRole } from '@/core/auth/types';
+import {
+  loadAllUserModulePermissions,
+  loadSystemPolicies,
+  saveUserAllowedModules,
+} from '@/core/db/policiesService';
 import { ensureUserSeeded } from '@/core/db/seedUser';
 import { createId } from '@/core/id';
 
@@ -39,7 +45,7 @@ interface DbUserRow {
   ai_daily_limit: number;
 }
 
-function mapD1AdminUser(row: JoinedD1UserRow) {
+function mapD1AdminUser(row: JoinedD1UserRow, allowedModules?: PermissionModuleKey[]) {
   return {
     id: row.id,
     username: row.username,
@@ -50,6 +56,7 @@ function mapD1AdminUser(row: JoinedD1UserRow) {
     isActive: row.is_active === 1,
     aiEnabled: (row.ai_enabled ?? (row.role === 'admin' ? 1 : 0)) === 1,
     aiDailyLimit: Number(row.ai_daily_limit ?? (row.role === 'admin' ? 50 : 0)),
+    allowedModules: allowedModules ?? [...DEFAULT_ALLOWED_MODULES],
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     source: 'd1' as const,
@@ -60,7 +67,7 @@ export async function GET(request: Request) {
   const auth = await requireAuth(request, { adminOnly: true });
   if (!auth.ok) return auth.response;
 
-  const [d1Res, legacyRes, activeD1Admins, secrets] = await Promise.all([
+  const [d1Res, legacyRes, activeD1Admins, secrets, permsMap] = await Promise.all([
     auth.db
       .prepare(
         `SELECT au.id, au.username, au.display_name, au.role, au.in_household, au.is_active,
@@ -79,9 +86,12 @@ export async function GET(request: Request) {
       .all<DbUserRow>(),
     countActiveD1Admins(auth.db),
     readAuthSecrets(),
+    loadAllUserModulePermissions(auth.db),
   ]);
 
-  const d1Users = (d1Res.results ?? []).map(mapD1AdminUser);
+  const d1Users = (d1Res.results ?? []).map((row) =>
+    mapD1AdminUser(row, permsMap[row.id])
+  );
   const d1UsernameSet = new Set(d1Users.map((u) => u.username.toLowerCase()));
 
   const hasEnvSecret = Boolean(secrets.usersSecretRaw);
@@ -108,6 +118,7 @@ export async function GET(request: Request) {
     envUsers,
     users: (legacyRes.results ?? []).map((u) => ({
       ...mapDbUser(u),
+      allowedModules: permsMap[u.id] ?? [...DEFAULT_ALLOWED_MODULES],
       authSource: d1UsernameSet.has(u.username.toLowerCase()) ? ('d1' as const) : ('env' as const),
     })),
     hasActiveD1Admin: activeD1Admins > 0,
@@ -125,6 +136,7 @@ export async function POST(request: Request) {
     role?: unknown;
     inHousehold?: unknown;
     pin?: unknown;
+    allowedModules?: unknown;
   };
   try {
     body = (await request.json()) as typeof body;
@@ -153,7 +165,12 @@ export async function POST(request: Request) {
 
   const inHousehold = body.inHousehold === true;
   const pin = typeof body.pin === 'string' ? body.pin.trim() : '';
-  const pinRule = validatePinForRole(pin, role);
+  const policies = await loadSystemPolicies(auth.db);
+  const pinRule = validatePinForRole(
+    pin,
+    role,
+    role === 'admin' ? policies.minPinAdmin : policies.minPinUser
+  );
   if (!pinRule.valid) {
     return NextResponse.json(
       { ok: false, error: pinRule.reason ?? 'PIN inválido.' },
@@ -198,6 +215,11 @@ export async function POST(request: Request) {
 
   await ensureUserSeeded(auth.db, id);
 
+  let savedModules: PermissionModuleKey[] = [...DEFAULT_ALLOWED_MODULES];
+  if (role === 'user' && Array.isArray(body.allowedModules)) {
+    savedModules = await saveUserAllowedModules(auth.db, id, body.allowedModules, auth.user.id);
+  }
+
   const created = await auth.db
     .prepare(
       `SELECT au.id, au.username, au.display_name, au.role, au.in_household, au.is_active,
@@ -212,7 +234,7 @@ export async function POST(request: Request) {
   return NextResponse.json(
     {
       ok: true,
-      user: created ? mapD1AdminUser(created) : null,
+      user: created ? mapD1AdminUser(created, savedModules) : null,
     },
     { status: 201 }
   );

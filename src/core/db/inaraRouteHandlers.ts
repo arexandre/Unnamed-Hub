@@ -7,6 +7,12 @@ import {
 } from '../auth/permissions';
 import { requireAuth, type RequireAuthResult } from '../auth/serverAuth';
 import {
+  isModuleAllowedForUser,
+  MODULE_DISABLED_BY_ADMIN_CODE,
+  MODULE_DISABLED_BY_ADMIN_MESSAGE,
+} from '../auth/policies';
+import { loadUserAllowedModules } from './policiesService';
+import {
   clearCheckedShoppingItemsRecord,
   createInaraNoteRecord,
   createInaraTaskRecord,
@@ -50,6 +56,22 @@ async function authorize(request: Request, mode: InaraApiMode): Promise<RequireA
         { status: 403 }
       ),
     };
+  }
+  if (mode === 'full') {
+    const allowedModules = await loadUserAllowedModules(auth.db, auth.user.id);
+    if (!isModuleAllowedForUser(allowedModules, 'inara')) {
+      return {
+        ok: false,
+        response: NextResponse.json(
+          {
+            ok: false,
+            error: MODULE_DISABLED_BY_ADMIN_MESSAGE,
+            code: MODULE_DISABLED_BY_ADMIN_CODE,
+          },
+          { status: 403 }
+        ),
+      };
+    }
   }
   return auth;
 }

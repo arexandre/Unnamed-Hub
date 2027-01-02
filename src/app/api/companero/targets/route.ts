@@ -11,7 +11,7 @@ function clampInt(raw: unknown, fallback: number, min: number, max: number): num
 }
 
 export async function PUT(request: Request) {
-  const auth = await requirePersonalAuth(request);
+  const auth = await requirePersonalAuth(request, { moduleKey: 'companero' });
   if (!auth.ok) return auth.response;
 
   const { user, db } = auth;

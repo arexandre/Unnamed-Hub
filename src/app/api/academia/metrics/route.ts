@@ -13,7 +13,7 @@ function parseOptionalMetric(value: unknown, min: number, max: number): number |
 }
 
 export async function POST(request: Request) {
-  const auth = await requirePersonalAuth(request);
+  const auth = await requirePersonalAuth(request, { moduleKey: 'academia' });
   if (!auth.ok) return auth.response;
 
   const { user, db } = auth;

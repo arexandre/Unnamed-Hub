@@ -47,7 +47,7 @@ interface PresetRow {
 }
 
 export async function GET(request: Request) {
-  const auth = await requirePersonalAuth(request);
+  const auth = await requirePersonalAuth(request, { moduleKey: 'companero' });
   if (!auth.ok) return auth.response;
 
   const { user, db } = auth;

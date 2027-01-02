@@ -36,6 +36,13 @@ export async function GET(request: Request) {
     avencaProducts,
     avencaRoutineSteps,
     avencaLogs,
+    availabilitySchedules,
+    timeOff,
+    calendarCategories,
+    calendarRecurringItems,
+    calendarOccurrenceLogs,
+    calendarExternalEvents,
+    icsFeedMeta,
   ] = await Promise.all([
     resolveUserSettings(db, user.id),
     db.prepare('SELECT * FROM time_windows WHERE user_id = ? ORDER BY sort_order ASC').bind(user.id).all(),
@@ -68,11 +75,18 @@ export async function GET(request: Request) {
     db.prepare('SELECT * FROM avenca_products WHERE user_id = ? ORDER BY name ASC').bind(user.id).all(),
     db.prepare('SELECT * FROM avenca_routine_steps WHERE user_id = ? ORDER BY shift ASC, step_order ASC').bind(user.id).all(),
     db.prepare('SELECT * FROM avenca_logs WHERE user_id = ? ORDER BY business_date DESC').bind(user.id).all(),
+    db.prepare('SELECT * FROM user_availability_schedules WHERE user_id = ? ORDER BY block_type ASC, start_time ASC').bind(user.id).all().catch(() => ({ results: [] })),
+    db.prepare('SELECT * FROM user_time_off WHERE user_id = ? ORDER BY start_date DESC').bind(user.id).all().catch(() => ({ results: [] })),
+    db.prepare('SELECT * FROM calendar_categories WHERE user_id = ? ORDER BY name ASC').bind(user.id).all().catch(() => ({ results: [] })),
+    db.prepare('SELECT * FROM calendar_recurring_items WHERE user_id = ? ORDER BY start_date DESC').bind(user.id).all().catch(() => ({ results: [] })),
+    db.prepare('SELECT * FROM calendar_occurrence_logs WHERE user_id = ? ORDER BY occurrence_date DESC').bind(user.id).all().catch(() => ({ results: [] })),
+    db.prepare('SELECT * FROM calendar_external_events WHERE user_id = ? ORDER BY event_date DESC').bind(user.id).all().catch(() => ({ results: [] })),
+    db.prepare('SELECT export_enabled, last_synced_at, updated_at FROM calendar_ics_feeds WHERE user_id = ?').bind(user.id).first().catch(() => null),
   ]);
 
   const payload = {
     exportedAt: new Date().toISOString(),
-    schemaVersion: 'sprint-5',
+    schemaVersion: 'sprint-6',
     user,
     userAppearance: userAppearance ?? null,
     userStreakRules: userStreakRules ?? null,
@@ -99,6 +113,13 @@ export async function GET(request: Request) {
     avencaProducts: avencaProducts.results ?? [],
     avencaRoutineSteps: avencaRoutineSteps.results ?? [],
     avencaLogs: avencaLogs.results ?? [],
+    userAvailabilitySchedules: availabilitySchedules.results ?? [],
+    userTimeOff: timeOff.results ?? [],
+    calendarCategories: calendarCategories.results ?? [],
+    calendarRecurringItems: calendarRecurringItems.results ?? [],
+    calendarOccurrenceLogs: calendarOccurrenceLogs.results ?? [],
+    calendarExternalEvents: calendarExternalEvents.results ?? [],
+    calendarIcsFeedMeta: icsFeedMeta ?? null,
   };
 
   return new NextResponse(JSON.stringify(payload, null, 2), {

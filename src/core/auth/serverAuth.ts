@@ -6,6 +6,13 @@ import {
   ADMIN_ACCOUNT_RESTRICTED_MESSAGE,
   requirePersonalUser,
 } from './permissions';
+import {
+  isModuleAllowedForUser,
+  MODULE_DISABLED_BY_ADMIN_CODE,
+  MODULE_DISABLED_BY_ADMIN_MESSAGE,
+  type PermissionModuleKey,
+} from './policies';
+import { loadUserAllowedModules } from '../db/policiesService';
 import { parseCookieHeader, SESSION_COOKIE_NAME, verifySessionToken } from './session';
 import type { AuthRole, AuthUser } from './types';
 
@@ -127,7 +134,10 @@ export async function requireAuth(
   return { ok: true, user: session.user, db: session.db };
 }
 
-export async function requirePersonalAuth(request: Request): Promise<RequireAuthResult> {
+export async function requirePersonalAuth(
+  request: Request,
+  options?: { moduleKey?: PermissionModuleKey }
+): Promise<RequireAuthResult> {
   const session = await getAuthenticatedSession(request);
   const check = requirePersonalUser(session);
   if (!check.ok || !session) {
@@ -139,5 +149,23 @@ export async function requirePersonalAuth(request: Request): Promise<RequireAuth
       response: NextResponse.json({ ok: false, error, code }, { status }),
     };
   }
+
+  if (options?.moduleKey) {
+    const allowedModules = await loadUserAllowedModules(session.db, session.user.id);
+    if (!isModuleAllowedForUser(allowedModules, options.moduleKey)) {
+      return {
+        ok: false,
+        response: NextResponse.json(
+          {
+            ok: false,
+            error: MODULE_DISABLED_BY_ADMIN_MESSAGE,
+            code: MODULE_DISABLED_BY_ADMIN_CODE,
+          },
+          { status: 403 }
+        ),
+      };
+    }
+  }
+
   return { ok: true, user: session.user, db: session.db };
 }

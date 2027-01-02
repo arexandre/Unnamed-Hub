@@ -4,6 +4,8 @@ import {
   ADMIN_ACCOUNT_RESTRICTED_CODE,
   ADMIN_ACCOUNT_RESTRICTED_MESSAGE,
   isAdminAllowedPath,
+  isFullUserForbiddenPath,
+  isPublicIcsExportPath,
   isResidentAllowedPath,
 } from '@/core/auth/permissions';
 import {
@@ -29,6 +31,9 @@ function isPublicPath(pathname: string): boolean {
     pathname === '/favicon.ico' ||
     pathname === '/icon.svg'
   ) {
+    return true;
+  }
+  if (isPublicIcsExportPath(pathname)) {
     return true;
   }
   return pathname.startsWith('/_next/') || pathname.startsWith('/icons/');
@@ -106,6 +111,21 @@ export async function middleware(request: NextRequest) {
     adminUrl.pathname = '/ajustes/admin';
     adminUrl.search = '';
     return withRobotsHeader(NextResponse.redirect(adminUrl));
+  }
+
+  if (claims.role === 'full_user' && isFullUserForbiddenPath(pathname)) {
+    if (pathname.startsWith('/api/')) {
+      return withRobotsHeader(
+        NextResponse.json(
+          { ok: false, error: 'Acesso restrito ao administrador.' },
+          { status: 403 }
+        )
+      );
+    }
+    const settingsUrl = request.nextUrl.clone();
+    settingsUrl.pathname = '/ajustes';
+    settingsUrl.search = '';
+    return withRobotsHeader(NextResponse.redirect(settingsUrl));
   }
 
   return withRobotsHeader(NextResponse.next());

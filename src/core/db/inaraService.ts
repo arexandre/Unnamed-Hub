@@ -16,6 +16,8 @@ import type {
   InaraTaskDto,
 } from '../sprint3/types';
 import { getLogicalDate } from '../time';
+import { formatSaoPauloHhmm } from '../timeWindows';
+import { loadHouseholdAvailability } from './calendarService';
 import type { D1Database } from './d1';
 import { insertHabitEvent } from './habitEventHelper';
 
@@ -192,6 +194,9 @@ export async function getInaraOverview(
       .all<NoteRow>(),
   ]);
 
+  const nowHhmm = formatSaoPauloHhmm(new Date());
+  const householdAvailability = await loadHouseholdAvailability(db, logicalToday, nowHhmm);
+
   const members: HouseholdMemberDto[] = (membersRes.results ?? []).map((m) => ({
     id: m.id,
     username: m.username,
@@ -204,6 +209,7 @@ export async function getInaraOverview(
     logicalToday,
     currentUserId: user.id,
     members,
+    householdAvailability,
     tasks: (tasksRes.results ?? []).map(mapTask),
     shoppingItems: (shoppingRes.results ?? []).map(mapShopping),
     notes: (notesRes.results ?? []).map(mapNote),

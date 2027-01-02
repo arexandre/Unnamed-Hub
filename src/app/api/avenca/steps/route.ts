@@ -6,7 +6,7 @@ import { parseDaysOfWeek, type AvencaShift } from '@/core/sprint4/avenca';
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: Request) {
-  const auth = await requirePersonalAuth(request);
+  const auth = await requirePersonalAuth(request, { moduleKey: 'avenca' });
   if (!auth.ok) return auth.response;
 
   let body: {

@@ -20,7 +20,7 @@ const VALID_TONES = new Set<string>(AVENCA_BOTTLE_TONES.map((t) => t.key));
 const VALID_STATUS = new Set<string>(['active', 'low', 'archived']);
 
 export async function POST(request: Request) {
-  const auth = await requirePersonalAuth(request);
+  const auth = await requirePersonalAuth(request, { moduleKey: 'avenca' });
   if (!auth.ok) return auth.response;
 
   let body: {

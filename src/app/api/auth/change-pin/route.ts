@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { requireAuth } from '@/core/auth/serverAuth';
 import { hashPin, validatePinForRole, verifyPin } from '@/core/auth/pinHash';
 import type { D1AuthRole } from '@/core/auth/d1AuthRules';
+import { loadSystemPolicies } from '@/core/db/policiesService';
 
 export const dynamic = 'force-dynamic';
 
@@ -53,7 +54,12 @@ export async function POST(request: Request) {
     );
   }
 
-  const pinRule = validatePinForRole(newPin, account.role);
+  const policies = await loadSystemPolicies(auth.db);
+  const pinRule = validatePinForRole(
+    newPin,
+    account.role,
+    account.role === 'admin' ? policies.minPinAdmin : policies.minPinUser
+  );
   if (!pinRule.valid) {
     return NextResponse.json(
       { ok: false, error: pinRule.reason ?? 'Novo PIN inválido.' },
