@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { Droplets, Plus, Settings2, Star, Trash2 } from 'lucide-react';
 import { useSession } from '@/core/SessionProvider';
 import {
@@ -276,10 +277,15 @@ export function CompaneroView() {
         subtitle="Calorias em camadas, proteína e hidratação"
         backHref="/"
         right={
-          <Button size="sm" onClick={openTargetsSheet}>
-            <Settings2 size={15} strokeWidth={1.75} aria-hidden="true" />
-            <span>Metas</span>
-          </Button>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Link href="/ajustes/regras?tab=companero">
+              <Button size="sm" variant="ghost">Regras</Button>
+            </Link>
+            <Button size="sm" onClick={openTargetsSheet}>
+              <Settings2 size={15} strokeWidth={1.75} aria-hidden="true" />
+              <span>Metas</span>
+            </Button>
+          </div>
         }
       />
 

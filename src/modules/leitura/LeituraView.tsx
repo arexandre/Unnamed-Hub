@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { BookOpen, Check, Plus, Trash2 } from 'lucide-react';
 import { useSession } from '@/core/SessionProvider';
 import { computeReadingSessionDelta, type ReadingInputMode } from '@/core/sprint2/leitura';
@@ -270,10 +271,15 @@ export function LeituraView() {
         }
         backHref="/"
         right={
-          <Button size="sm" variant="primary" onClick={() => openNewBook('reading')}>
-            <Plus size={15} strokeWidth={2} aria-hidden="true" />
-            <span>Novo livro</span>
-          </Button>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Link href="/ajustes/regras?tab=leitura">
+              <Button size="sm" variant="ghost">Regras</Button>
+            </Link>
+            <Button size="sm" variant="primary" onClick={() => openNewBook('reading')}>
+              <Plus size={15} strokeWidth={2} aria-hidden="true" />
+              <span>Novo livro</span>
+            </Button>
+          </div>
         }
       />
 

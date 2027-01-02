@@ -4,11 +4,22 @@ import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ChevronRight, Search } from 'lucide-react';
 import { useSession } from '@/core/SessionProvider';
-import { fuzzySearchSettings, SETTINGS_FOLDERS } from '@/core/settings/catalog';
+import {
+  fuzzySearchSettings,
+  SETTINGS_FOLDERS,
+  type SettingsFolderGroup,
+} from '@/core/settings/catalog';
 import { PageHeader } from '@/components/shell/PageHeader';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import styles from './Settings.module.scss';
+
+const GROUP_SECTIONS: { key: SettingsFolderGroup; title: string }[] = [
+  { key: 'perfil', title: 'Meu Perfil & Visual' },
+  { key: 'ofensiva', title: 'Ofensiva & Regras' },
+  { key: 'sistema', title: 'Sistema & Dados' },
+  { key: 'admin', title: 'Administração' },
+];
 
 export function SettingsHomeView() {
   const { authUser } = useSession();
@@ -16,7 +27,11 @@ export function SettingsHomeView() {
   const isAdmin = authUser?.role === 'admin';
 
   const visibleFolders = useMemo(
-    () => SETTINGS_FOLDERS.filter((f) => (!f.adminOnly ? true : isAdmin)),
+    () =>
+      SETTINGS_FOLDERS.filter((f) => {
+        if (isAdmin) return Boolean(f.adminVisible);
+        return !f.adminOnly;
+      }),
     [isAdmin]
   );
 
@@ -27,7 +42,12 @@ export function SettingsHomeView() {
 
   return (
     <>
-      <PageHeader title="Ajustes" subtitle="Configurações e preferências" />
+      <PageHeader
+        title="Ajustes"
+        subtitle={
+          isAdmin ? 'Administração, aparência e backups' : 'Perfil, ofensiva, regras e dados'
+        }
+      />
 
       <div className={styles.page}>
         <div className={styles.searchWrap}>
@@ -35,7 +55,7 @@ export function SettingsHomeView() {
           <input
             type="search"
             className={styles.searchInput}
-            placeholder="Buscar ajuste (ex.: alerta, notificasao, pin, morador)"
+            placeholder="Buscar ajuste (ex.: regras, piso, recompensa, fonte, pin)"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             aria-label="Buscar configurações"
@@ -51,7 +71,7 @@ export function SettingsHomeView() {
             {searchResults.length === 0 ? (
               <EmptyState
                 title="Nenhum ajuste encontrado"
-                description="Tente termos como janela, ofensiva, notificações, exportar ou admin."
+                description="Tente termos como regras, ofensiva, recompensa, janela, notificações ou exportar."
               />
             ) : (
               <div className={styles.list}>
@@ -70,20 +90,26 @@ export function SettingsHomeView() {
             )}
           </>
         ) : (
-          <>
-            <SectionHeader title="Pastas" />
-            <div className={styles.folderGrid}>
-              {visibleFolders.map((folder) => (
-                <Link key={folder.id} href={folder.route} className={styles.rowLink}>
-                  <span className={styles.rowCopy}>
-                    <span className={styles.rowTitle}>{folder.title}</span>
-                    <span className={styles.rowDesc}>{folder.description}</span>
-                  </span>
-                  <ChevronRight size={18} strokeWidth={1.75} className={styles.chevron} />
-                </Link>
-              ))}
-            </div>
-          </>
+          GROUP_SECTIONS.map((group) => {
+            const items = visibleFolders.filter((f) => f.group === group.key);
+            if (items.length === 0) return null;
+            return (
+              <div key={group.key} className={styles.sectionCard}>
+                <SectionHeader title={group.title} />
+                <div className={styles.folderGrid}>
+                  {items.map((folder) => (
+                    <Link key={folder.id} href={folder.route} className={styles.rowLink}>
+                      <span className={styles.rowCopy}>
+                        <span className={styles.rowTitle}>{folder.title}</span>
+                        <span className={styles.rowDesc}>{folder.description}</span>
+                      </span>
+                      <ChevronRight size={18} strokeWidth={1.75} className={styles.chevron} />
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            );
+          })
         )}
       </div>
     </>

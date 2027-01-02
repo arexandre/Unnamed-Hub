@@ -5,17 +5,22 @@ export type SettingsFolderId =
   | 'aparencia'
   | 'janelas'
   | 'ofensiva'
+  | 'regras'
   | 'modulos'
   | 'notificacoes'
   | 'dados'
   | 'admin';
 
+export type SettingsFolderGroup = 'perfil' | 'ofensiva' | 'sistema' | 'admin';
+
 export interface SettingsFolderMeta {
   id: SettingsFolderId;
+  group: SettingsFolderGroup;
   title: string;
   description: string;
   route: string;
   adminOnly?: boolean;
+  adminVisible?: boolean;
   synonyms: string[];
 }
 
@@ -43,41 +48,57 @@ export const DEFAULT_MODULE_ORDER: ModuleId[] = [
 export const SETTINGS_FOLDERS: SettingsFolderMeta[] = [
   {
     id: 'geral',
-    title: 'Geral',
-    description: 'Perfil, PIN, fuso America/Sao_Paulo, status da IA e sessão.',
+    group: 'perfil',
+    title: 'Conta & PIN',
+    description: 'Perfil, alteração de PIN, fuso America/Sao_Paulo e sessão.',
     route: '/ajustes/geral',
+    adminVisible: true,
     synonyms: ['conta', 'perfil', 'pin', 'senha', 'fuso', 'horario', 'sair', 'logout', 'ia', 'gemini'],
   },
   {
     id: 'aparencia',
-    title: 'Aparência',
+    group: 'perfil',
+    title: 'Aparência & Fontes',
     description: 'Saudação dinâmica, ícone do Hub, paletas de cores e fontes online.',
     route: '/ajustes/aparencia',
+    adminVisible: true,
     synonyms: ['tema', 'cor', 'cores', 'paleta', 'fonte', 'fontes', 'google fonts', 'icone', 'logo', 'saudacao', 'visual', 'personalizar'],
   },
   {
+    id: 'ofensiva',
+    group: 'ofensiva',
+    title: 'Ofensiva, Piso & Bônus',
+    description: 'Piso mínimo, Média Ideal (Dia Estrela), escudos automáticos e recompensa pessoal.',
+    route: '/ajustes/ofensiva',
+    synonyms: ['streak', 'piso', 'ideal', 'estrela', 'escudo', 'bonus', 'recompensa', 'xp', 'nivel', 'conquista', 'missao', 'placar'],
+  },
+  {
+    id: 'regras',
+    group: 'ofensiva',
+    title: 'Regras dos Módulos',
+    description: 'Grade semanal da Academia, turnos Avenca, metas Compañero, Leitura e Inara.',
+    route: '/ajustes/regras',
+    synonyms: ['regra', 'regras', 'grade', 'treino duplo', 'obrigatorio', 'opcional', 'academia', 'avenca', 'companero', 'leitura', 'inara'],
+  },
+  {
     id: 'janelas',
+    group: 'ofensiva',
     title: 'Janelas de Horário',
     description: 'Criar, editar ou excluir faixas (Manhã, Tarde, Noite).',
     route: '/ajustes/janelas',
     synonyms: ['turno', 'manha', 'tarde', 'noite', 'rotina', 'periodo', 'faixa', 'hora'],
   },
   {
-    id: 'ofensiva',
-    title: 'Ofensiva e Gamificação',
-    description: 'Piso diário, XP/Níveis, conquistas, missões IA e placar da casa.',
-    route: '/ajustes/ofensiva',
-    synonyms: ['streak', 'escudo', 'xp', 'nivel', 'conquista', 'missao', 'placar', 'bateria', 'pontos'],
-  },
-  {
     id: 'modulos',
-    title: 'Módulos',
+    group: 'ofensiva',
+    title: 'Módulos Ativos',
     description: 'Ativar, ocultar e ordenar módulos sem apagar dados.',
     route: '/ajustes/modulos',
     synonyms: ['apps', 'feature flag', 'ocultar', 'ordem', 'academia', 'avenca', 'leitura', 'inara', 'layers', 'companero', 'financas'],
   },
   {
     id: 'notificacoes',
+    group: 'sistema',
     title: 'Notificações',
     description: 'Telegram (1 bot), e-mail Apps Script e stub WhatsApp/Muse.',
     route: '/ajustes/notificacoes',
@@ -85,17 +106,21 @@ export const SETTINGS_FOLDERS: SettingsFolderMeta[] = [
   },
   {
     id: 'dados',
-    title: 'Dados e Simulação',
+    group: 'sistema',
+    title: 'Dados & Exportação',
     description: 'Exportar JSON e memória .md, simulador de dia e reset seed.',
     route: '/ajustes/dados',
+    adminVisible: true,
     synonyms: ['exportar', 'backup', 'download', 'json', 'markdown', 'md', 'seed', 'simulador', 'reset'],
   },
   {
     id: 'admin',
-    title: 'Admin',
-    description: 'Cargos, morador, travas globais, IA por usuário e Cron manual.',
+    group: 'admin',
+    title: 'Administração',
+    description: 'Usuários no D1, cargos, morador, travas globais e Cron manual.',
     route: '/ajustes/admin',
     adminOnly: true,
+    adminVisible: true,
     synonyms: ['pin', 'usuario', 'morador', 'casa', 'permissao', 'cargo', 'trava', 'override', 'cron', 'heartbeat', 'lockout', 'seguranca'],
   },
 ];
@@ -253,6 +278,24 @@ export const SETTINGS_CATALOG: SettingCatalogItem[] = [
     route: '/ajustes/aparencia',
     defaultValue: null,
     synonyms: ['saudacao', 'nome', 'apelido', 'bom dia', 'boa tarde', 'boa noite', 'home'],
+  },
+  {
+    key: 'rules.modules',
+    folder: 'regras',
+    title: 'Regras dos Módulos (grade semanal)',
+    description: 'Múltiplos treinos/dia na Academia, metas Compañero, Avenca, Leitura e Inara.',
+    route: '/ajustes/regras',
+    defaultValue: null,
+    synonyms: ['regras', 'grade', 'treino duplo', 'obrigatorio', 'opcional', 'academia', 'avenca', 'companero', 'leitura', 'inara'],
+  },
+  {
+    key: 'streak.custom_reward',
+    folder: 'ofensiva',
+    title: 'Recompensa pessoal e Dias Estrela',
+    description: 'Configurar bônus por atingir a Média Ideal.',
+    route: '/ajustes/ofensiva',
+    defaultValue: null,
+    synonyms: ['recompensa', 'bonus', 'dia estrela', 'ideal', 'premio', 'escudo'],
   },
   {
     key: 'admin.cron_heartbeat',

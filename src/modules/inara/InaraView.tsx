@@ -18,12 +18,17 @@ export function InaraView() {
         subtitle="Tarefas, calendário da casa, compras e mural"
         backHref="/"
         right={
-          <Link href="/inara/morador">
-            <Button size="sm" variant="ghost">
-              <UserRound size={15} strokeWidth={1.75} aria-hidden="true" />
-              <span>Morador</span>
-            </Button>
-          </Link>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Link href="/ajustes/regras?tab=inara">
+              <Button size="sm" variant="ghost">Regras</Button>
+            </Link>
+            <Link href="/inara/morador">
+              <Button size="sm" variant="ghost">
+                <UserRound size={15} strokeWidth={1.75} aria-hidden="true" />
+                <span>Morador</span>
+              </Button>
+            </Link>
+          </div>
         }
       />
 

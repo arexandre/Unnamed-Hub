@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { Check, Dumbbell, Pill, Trash2 } from 'lucide-react';
 import { useSession } from '@/core/SessionProvider';
 import {
@@ -274,6 +275,11 @@ export function AcademiaView() {
             : 'Treinos, creatina e bioimpedância'
         }
         backHref="/"
+        right={
+          <Link href="/ajustes/regras?tab=academia">
+            <Button size="sm" variant="ghost">Regras</Button>
+          </Link>
+        }
       />
 
       <div className={styles.page}>
