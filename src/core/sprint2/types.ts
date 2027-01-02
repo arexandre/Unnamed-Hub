@@ -117,6 +117,13 @@ export interface ProgressApiResponse {
     today: AgendaPreviewItem[];
     tomorrow: AgendaPreviewItem[];
   };
+  upcomingFinanceBills?: {
+    billId: string;
+    title: string;
+    dueDate: string;
+    amountCents: number;
+    daysUntilDue: number;
+  }[];
 }
 
 export interface D1GymWorkout {

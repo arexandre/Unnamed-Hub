@@ -873,6 +873,21 @@ export function TodayView() {
                 </Link>
               </div>
 
+              {progressData?.upcomingFinanceBills &&
+              progressData.upcomingFinanceBills.length > 0 ? (
+                <Link href="/financas" className={styles.agendaItem}>
+                  <span className={styles.agendaCopy}>
+                    <span className={`${styles.agendaDot} ${styles.dotOchre}`} />
+                    <span className={styles.agendaTitle}>
+                      {progressData.upcomingFinanceBills.length === 1
+                        ? `Conta vencendo: ${progressData.upcomingFinanceBills[0].title}`
+                        : `${progressData.upcomingFinanceBills.length} contas fixas vencendo em até 3 dias`}
+                    </span>
+                  </span>
+                  <span className={styles.agendaMeta}>Ver Finanças</span>
+                </Link>
+              ) : null}
+
               <div className={styles.agendaGroup}>
                 <span className={styles.agendaGroupTitle}>Hoje</span>
                 {agendaToday.length === 0 ? (
