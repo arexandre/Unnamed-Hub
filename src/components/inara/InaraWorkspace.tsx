@@ -16,16 +16,23 @@ import {
   Trash2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { HubLoadingScreen } from '@/components/ui/HubLoadingScreen';
 import { formatCentsToBrl } from '@/core/inara/settlement';
 import type { BoardStatus } from '@/core/inara/roundRobin';
+import { InaraPantryPanel } from './InaraPantryPanel';
+import { InaraRecipesPanel } from './InaraRecipesPanel';
+import { InaraChatPanel } from './InaraChatPanel';
 import styles from './InaraWorkspace.module.scss';
 
 export type InaraTabKey =
   | 'overview'
   | 'tasks'
   | 'shopping'
+  | 'pantry'
+  | 'recipes'
   | 'settlement'
   | 'mural'
+  | 'chat'
   | 'config';
 
 interface TaskItem {
@@ -199,6 +206,8 @@ export function InaraWorkspace({
   const [shortcutCmd, setShortcutCmd] = useState('');
   const [shortcutTitle, setShortcutTitle] = useState('');
   const [shortcutResp, setShortcutResp] = useState('');
+  const [customRoutineName, setCustomRoutineName] = useState('');
+  const [customRoutineHhmm, setCustomRoutineHhmm] = useState('14:00');
 
   const [settingsForm, setSettingsForm] = useState<HouseSettings>({
     personaMode: 'sindica',
@@ -501,6 +510,7 @@ export function InaraWorkspace({
               ['overview', 'Visão Geral'],
               ['tasks', 'Tarefas'],
               ['shopping', 'Compras'],
+              ['pantry', 'Despensa'],
               ['mural', 'Mural'],
               ['config', 'Telegram'],
             ] as Array<[InaraTabKey, string]>
@@ -524,7 +534,7 @@ export function InaraWorkspace({
       )}
 
       {loading && !data ? (
-        <div className={styles.sectionCard}>Carregando dados da casa...</div>
+        <HubLoadingScreen variant="fullscreen" onRetry={() => void loadAll()} />
       ) : null}
 
       {data && tab === 'overview' && (
@@ -1253,6 +1263,50 @@ export function InaraWorkspace({
 
                 <section className={styles.sectionCard}>
                   <h2 className={styles.sectionTitle}>Rotinas Automáticas (Cron)</h2>
+                  <form
+                    className={styles.formRow}
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (!customRoutineName.trim()) return;
+                      const res = await fetch('/api/inara/routines', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                          name: customRoutineName.trim(),
+                          scheduleHhmm: customRoutineHhmm,
+                          daysOfWeek: [0, 1, 2, 3, 4, 5, 6],
+                        }),
+                      });
+                      if (res.ok) {
+                        setCustomRoutineName('');
+                        notify('Rotina customizada criada!');
+                        void loadAll();
+                      }
+                    }}
+                  >
+                    <div className={styles.field}>
+                      <label className={styles.fieldLabel}>Nova rotina customizada</label>
+                      <input
+                        className={styles.input}
+                        value={customRoutineName}
+                        onChange={(e) => setCustomRoutineName(e.target.value)}
+                        placeholder="Ex.: Colocar lixo na rua"
+                      />
+                    </div>
+                    <div className={styles.field} style={{ maxWidth: 110 }}>
+                      <label className={styles.fieldLabel}>Horário BRT</label>
+                      <input
+                        className={styles.input}
+                        type="time"
+                        value={customRoutineHhmm}
+                        onChange={(e) => setCustomRoutineHhmm(e.target.value)}
+                      />
+                    </div>
+                    <Button type="submit" size="sm">
+                      Criar rotina
+                    </Button>
+                  </form>
+
                   {data.routines.map((rt) => (
                     <div key={rt.id} className={styles.listItem}>
                       <div>
@@ -1277,6 +1331,20 @@ export function InaraWorkspace({
                         >
                           <Play size={11} aria-hidden="true" /> Executar agora
                         </button>
+                        {rt.routineKey.startsWith('custom_') && (
+                          <button
+                            type="button"
+                            className={styles.miniBtn}
+                            onClick={() =>
+                              void fetch(
+                                `/api/inara/routines?key=${encodeURIComponent(rt.routineKey)}`,
+                                { method: 'DELETE' }
+                              ).then(() => loadAll())
+                            }
+                          >
+                            <Trash2 size={11} aria-hidden="true" />
+                          </button>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -1285,6 +1353,18 @@ export function InaraWorkspace({
             </>
           )}
         </>
+      )}
+
+      {data && tab === 'pantry' && (
+        <InaraPantryPanel isResident={isResident} onNotify={notify} />
+      )}
+
+      {data && tab === 'recipes' && !isResident && (
+        <InaraRecipesPanel onNotify={notify} />
+      )}
+
+      {data && tab === 'chat' && !isResident && (
+        <InaraChatPanel onNotify={notify} onDataChanged={() => void loadAll()} />
       )}
     </div>
   );
