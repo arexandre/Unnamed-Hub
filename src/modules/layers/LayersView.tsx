@@ -1,101 +1,101 @@
 'use client';
 
-import React, { useState } from 'react';
-import { useHub } from '@/core/HubProvider';
-import { formatShortDate, formatTimePtBr } from '@/core/time';
+import React from 'react';
+import Link from 'next/link';
+import { HardDrive, ListChecks, PlayCircle, Sparkles } from 'lucide-react';
 import { ModuleGuard } from '@/components/shell/ModuleGuard';
 import { PageHeader } from '@/components/shell/PageHeader';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
-import { EmptyState } from '@/components/ui/EmptyState';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import styles from './Layers.module.scss';
 
+const PENDING_ITEMS = [
+  {
+    key: 'r2',
+    icon: HardDrive,
+    title: 'Bucket Cloudflare R2',
+    description: 'Vincular armazenamento de mídia, apostilas e anexos das aulas.',
+  },
+  {
+    key: 'trilhas',
+    icon: ListChecks,
+    title: 'Migração D1 das trilhas e aulas',
+    description: 'Importar módulos, lições, progresso e notas do projeto Layers.',
+  },
+  {
+    key: 'player',
+    icon: PlayCircle,
+    title: 'Player de estudo integrado',
+    description: 'Portar o player e os atalhos de retomada dentro de src/modules/layers/.',
+  },
+  {
+    key: 'adapter',
+    icon: Sparkles,
+    title: 'Adaptador para o motor de ofensiva',
+    description: 'Conectar aulas concluídas ao registro de eventos do Hub (sem dados fictícios).',
+  },
+];
+
 export function LayersView() {
-  const { state, logicalToday, streak, simulateLayersLesson } = useHub();
-  const [feedback, setFeedback] = useState('');
-
-  const weight = state.settings.moduleWeights.layers;
-  const ptsToday = streak.todayByModule.layers;
-
-  function handleSimulate() {
-    simulateLayersLesson('Aula concluída (simulada)', 30);
-    setFeedback(
-      `Evento HabitEvent emitido para o motor do Hub (+${weight} pts, limitado ao teto diário).`
-    );
-    window.setTimeout(() => setFeedback(''), 3500);
-  }
-
   return (
     <ModuleGuard moduleId="layers">
       <PageHeader
         title="Layers"
-        subtitle="Ponte externa simulada"
-        backHref="/"
+        subtitle="Aguardando migração completa"
+        backHref="/apps"
       />
 
       <div className={styles.page}>
         <Card>
           <div className={styles.sectionCard}>
             <div className={styles.statusLine}>
-              <span className={styles.badge}>Integração externa prevista</span>
-              <span className={styles.rowMeta}>Cloudflare</span>
+              <span className={styles.badge}>Aguardando port</span>
+              <span className={styles.rowMeta}>src/modules/layers</span>
             </div>
+
+            <h2 className={styles.heroTitle}>
+              Pronto para receber a migração completa do Layers (R2 + trilhas + player)
+            </h2>
 
             <p className={styles.bodyText}>
-              Esta página representa o app de estudos Layers já hospedado na Cloudflare. Nenhuma
-              chamada de rede é feita neste protótipo; o botão abaixo apenas valida o contrato de
-              evento entre um módulo externo e o motor do Hub.
+              O módulo já está registrado na arquitetura central do Hub com controle de permissão e
+              rota isolada. Nenhum dado fictício é simulado aqui para manter o ambiente limpo até o
+              port do código completo.
             </p>
 
-            <div className={styles.statusLine}>
-              <span className={styles.rowMeta}>Pontos sincronizados hoje</span>
-              <span className={styles.kpiValue}>
-                {ptsToday}/{weight} pts
-              </span>
+            <div className={styles.actionsRow}>
+              <Link href="/apps">
+                <Button variant="secondary" size="sm">
+                  Voltar aos Apps
+                </Button>
+              </Link>
+              <Link href="/leitura">
+                <Button variant="ghost" size="sm">
+                  Abrir Leitura
+                </Button>
+              </Link>
             </div>
-
-            {feedback ? <p className={styles.feedback}>{feedback}</p> : null}
-
-            <Button variant="primary" fullWidth onClick={handleSimulate}>
-              Simular aula concluída
-            </Button>
           </div>
         </Card>
 
-        <Card subtle compact>
-          <div className={styles.sectionCard}>
-            <SectionHeader title="Contrato de evento previsto" />
-            <pre className={styles.contractBox}>
-{`{
-  "moduleId": "layers",
-  "logicalDate": "${logicalToday}",
-  "points": ${weight},
-  "label": "Aula concluída (simulada)"
-}`}
-            </pre>
-          </div>
-        </Card>
-
-        <SectionHeader title="Eventos simulados recentes" />
-        {state.layersLogs.length === 0 ? (
-          <EmptyState
-            title="Nenhum evento ainda"
-            description="Toque no botão acima para emitir um evento de estudo no Hub."
-          />
-        ) : (
-          <div className={styles.list}>
-            {state.layersLogs.map((log) => (
-              <div key={log.id} className={styles.row}>
-                <span className={styles.rowTitle}>{log.title}</span>
-                <span className={styles.rowMeta}>
-                  {log.logicalDate === logicalToday ? 'Hoje' : formatShortDate(log.logicalDate)} ·{' '}
-                  {log.durationMinutes} min · {formatTimePtBr(log.createdAt)}
+        <SectionHeader title="Configuração pendente para ativação" />
+        <div className={styles.list}>
+          {PENDING_ITEMS.map((item) => {
+            const Icon = item.icon;
+            return (
+              <div key={item.key} className={styles.pendingRow}>
+                <span className={styles.iconBox}>
+                  <Icon size={18} strokeWidth={1.75} aria-hidden="true" />
                 </span>
+                <div className={styles.pendingCopy}>
+                  <span className={styles.rowTitle}>{item.title}</span>
+                  <span className={styles.rowMeta}>{item.description}</span>
+                </div>
               </div>
-            ))}
-          </div>
-        )}
+            );
+          })}
+        </div>
       </div>
     </ModuleGuard>
   );

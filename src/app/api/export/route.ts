@@ -43,6 +43,11 @@ export async function GET(request: Request) {
     calendarOccurrenceLogs,
     calendarExternalEvents,
     icsFeedMeta,
+    financeAccounts,
+    financeTransactions,
+    financeRecurringBills,
+    financeBudgets,
+    aiUsageSummary,
   ] = await Promise.all([
     resolveUserSettings(db, user.id),
     db.prepare('SELECT * FROM time_windows WHERE user_id = ? ORDER BY sort_order ASC').bind(user.id).all(),
@@ -82,11 +87,22 @@ export async function GET(request: Request) {
     db.prepare('SELECT * FROM calendar_occurrence_logs WHERE user_id = ? ORDER BY occurrence_date DESC').bind(user.id).all().catch(() => ({ results: [] })),
     db.prepare('SELECT * FROM calendar_external_events WHERE user_id = ? ORDER BY event_date DESC').bind(user.id).all().catch(() => ({ results: [] })),
     db.prepare('SELECT export_enabled, last_synced_at, updated_at FROM calendar_ics_feeds WHERE user_id = ?').bind(user.id).first().catch(() => null),
+    db.prepare('SELECT * FROM finance_accounts WHERE user_id = ? ORDER BY created_at ASC').bind(user.id).all().catch(() => ({ results: [] })),
+    db.prepare('SELECT * FROM finance_transactions WHERE user_id = ? ORDER BY tx_date DESC, created_at DESC').bind(user.id).all().catch(() => ({ results: [] })),
+    db.prepare('SELECT * FROM finance_recurring_bills WHERE user_id = ? ORDER BY due_day ASC').bind(user.id).all().catch(() => ({ results: [] })),
+    db.prepare('SELECT * FROM finance_budgets WHERE user_id = ? ORDER BY category ASC').bind(user.id).all().catch(() => ({ results: [] })),
+    db.prepare(
+      `SELECT COUNT(*) AS totalCalls,
+              COALESCE(SUM(prompt_tokens), 0) AS promptTokens,
+              COALESCE(SUM(output_tokens), 0) AS outputTokens
+         FROM ai_usage_logs
+        WHERE user_id = ?`
+    ).bind(user.id).first().catch(() => ({ totalCalls: 0, promptTokens: 0, outputTokens: 0 })),
   ]);
 
   const payload = {
     exportedAt: new Date().toISOString(),
-    schemaVersion: 'sprint-6',
+    schemaVersion: 'sprint-7',
     user,
     userAppearance: userAppearance ?? null,
     userStreakRules: userStreakRules ?? null,
@@ -98,6 +114,7 @@ export async function GET(request: Request) {
     aiMemoryDocs: memoryDocs.results ?? [],
     aiScheduledJobs: jobs.results ?? [],
     aiSuggestions: suggestions.results ?? [],
+    aiUsageSummary: aiUsageSummary ?? { totalCalls: 0, promptTokens: 0, outputTokens: 0 },
     goals: goals.results ?? [],
     gymWorkouts: gymWorkouts.results ?? [],
     gymBodyMetrics: gymBodyMetrics.results ?? [],
@@ -120,6 +137,10 @@ export async function GET(request: Request) {
     calendarOccurrenceLogs: calendarOccurrenceLogs.results ?? [],
     calendarExternalEvents: calendarExternalEvents.results ?? [],
     calendarIcsFeedMeta: icsFeedMeta ?? null,
+    financeAccounts: financeAccounts.results ?? [],
+    financeTransactions: financeTransactions.results ?? [],
+    financeRecurringBills: financeRecurringBills.results ?? [],
+    financeBudgets: financeBudgets.results ?? [],
   };
 
   return new NextResponse(JSON.stringify(payload, null, 2), {

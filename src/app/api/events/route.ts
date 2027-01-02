@@ -1,5 +1,12 @@
 import { NextResponse } from 'next/server';
+import {
+  isModuleAllowedForUser,
+  MODULE_DISABLED_BY_ADMIN_CODE,
+  MODULE_DISABLED_BY_ADMIN_MESSAGE,
+  type PermissionModuleKey,
+} from '@/core/auth/policies';
 import { requireAuth } from '@/core/auth/serverAuth';
+import { loadUserAllowedModules } from '@/core/db/policiesService';
 import { createId } from '@/core/id';
 import { getLogicalDate } from '@/core/time';
 import type { ModuleId } from '@/core/types';
@@ -106,6 +113,26 @@ export async function POST(request: Request) {
       { ok: false, error: 'Morador restrito só pode registrar tarefas da casa.' },
       { status: 403 }
     );
+  }
+
+  if (user.role === 'full_user') {
+    const allowedModules = await loadUserAllowedModules(db, user.id);
+    if (!isModuleAllowedForUser(allowedModules, moduleId as PermissionModuleKey)) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: MODULE_DISABLED_BY_ADMIN_MESSAGE,
+          code: MODULE_DISABLED_BY_ADMIN_CODE,
+        },
+        { status: 403 }
+      );
+    }
+    if (moduleId === 'inara' && !user.inHousehold) {
+      return NextResponse.json(
+        { ok: false, error: 'Vínculo com a casa necessário para registrar tarefas na Inara.' },
+        { status: 403 }
+      );
+    }
   }
 
   const clientEventId =

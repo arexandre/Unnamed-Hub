@@ -24,7 +24,15 @@ import {
 } from 'lucide-react';
 import { getProfileInitials, getRoleLabel } from '@/core/auth/localProfiles';
 import { useAppearance } from '@/core/AppearanceProvider';
+import {
+  FINANCE_CATEGORIES,
+  formatCentsToMaskedInput,
+  getFinanceCategoryLabel,
+  parseMaskedInputToCents,
+  type FinanceTxType,
+} from '@/core/finances/money';
 import { useHub } from '@/core/HubProvider';
+import { HUB_MODULE_MAP } from '@/core/modules/registry';
 import { useSession } from '@/core/SessionProvider';
 import { WORKOUT_SLOTS, WORKOUT_SPLITS, type WorkoutSlotKey } from '@/core/sprint2/academia';
 import { MEAL_SLOTS, type MealSlotKey } from '@/core/sprint2/companero';
@@ -37,11 +45,20 @@ import { Button } from '@/components/ui/Button';
 import { ModuleIcon } from './moduleIcons';
 import styles from './AppShell.module.scss';
 
-type QuickPanel = 'menu' | 'treino' | 'refeicao' | 'leitura' | 'avenca' | 'inara_task' | 'shopping' | 'calendar';
+type QuickPanel =
+  | 'menu'
+  | 'treino'
+  | 'refeicao'
+  | 'leitura'
+  | 'avenca'
+  | 'inara_task'
+  | 'shopping'
+  | 'calendar'
+  | 'financas';
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { logicalToday, completeAvencaTurn, simulateLayersLesson } = useHub();
+  const { logicalToday, completeAvencaTurn } = useHub();
   const {
     authUser,
     isModuleAllowed,
@@ -99,10 +116,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [calTime, setCalTime] = useState('');
   const [calCat, setCalCat] = useState<CalendarCategoryKey>('pessoal');
 
+  // Quick finance entry mini-form
+  const [finType, setFinType] = useState<FinanceTxType>('expense');
+  const [finTitle, setFinTitle] = useState('');
+  const [finMasked, setFinMasked] = useState('0,00');
+  const [finCategory, setFinCategory] = useState('alimentacao');
+  const [finHousehold, setFinHousehold] = useState(false);
+
   const isHome = pathname === '/';
-  const isCalendario = pathname === '/calendario';
+  const isCalendario = pathname === HUB_MODULE_MAP.calendario.route;
   const isApps = pathname === '/apps';
-  const isProgresso = pathname === '/progresso' || pathname === '/metas';
+  const isProgresso = pathname === '/progresso' || pathname === HUB_MODULE_MAP.metas.route;
   const isIa = pathname === '/ia';
   const isAjustes = pathname.startsWith('/ajustes') || pathname === '/sistema';
 
@@ -118,21 +142,43 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     setQuickError('');
   }
 
-  async function handleQuickFallbackAction(
-    action: () => void,
-    moduleId: 'avenca' | 'layers',
-    label: string,
-    points: number
-  ) {
-    action();
-    closeQuickSheet();
-    await sendCheckin({
-      moduleId,
-      label,
-      points,
-      logicalDate: logicalToday,
-      actionType: 'quick_sheet',
-    });
+  async function handleQuickFinanceSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const amountCents = parseMaskedInputToCents(finMasked);
+    if (quickBusy || !finTitle.trim() || amountCents <= 0) return;
+    setQuickBusy(true);
+    setQuickError('');
+    try {
+      const res = await fetch('/api/financas/transactions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          txType: finType,
+          title: finTitle.trim(),
+          amountCents,
+          category: finCategory,
+          txDate: logicalToday,
+          status: 'paid',
+          isHousehold: finHousehold,
+          splitCount: finHousehold ? 2 : 1,
+        }),
+      });
+      const json = (await res.json()) as { ok: boolean; error?: string };
+      if (!res.ok || !json.ok) {
+        setQuickError(json.error ?? 'Erro ao salvar lançamento financeiro.');
+        return;
+      }
+      setFinTitle('');
+      setFinMasked('0,00');
+      setFinHousehold(false);
+      closeQuickSheet();
+      notifyDataChanged();
+      void refreshProgress();
+    } catch {
+      setQuickError('Sem conexão para salvar lançamento.');
+    } finally {
+      setQuickBusy(false);
+    }
   }
 
   async function handleQuickCreatine() {
@@ -1064,29 +1110,92 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </button>
               ) : null}
 
-              {isModuleAllowed('layers') ? (
+              {HUB_MODULE_MAP.financas.supportsQuickAdd && isModuleAllowed('financas') ? (
                 <button
                   type="button"
                   className={styles.quickRow}
-                  onClick={() =>
-                    void handleQuickFallbackAction(
-                      () => simulateLayersLesson('Aula concluída (simulada)', 30),
-                      'layers',
-                      'Layers (+aula)',
-                      2
-                    )
-                  }
+                  onClick={() => {
+                    setQuickError('');
+                    setQuickPanel('financas');
+                  }}
                 >
                   <span className={styles.quickLeft}>
                     <span className={styles.quickIconBox}>
-                      <ModuleIcon id="layers" />
+                      <ModuleIcon id="financas" />
                     </span>
-                    <span className={styles.quickLabel}>Simular aula Layers</span>
+                    <span className={styles.quickLabel}>Lançamento financeiro</span>
                   </span>
-                  <span className={styles.quickMeta}>+2 pts</span>
+                  <span className={styles.quickMeta}>Finanças</span>
                 </button>
               ) : null}
             </div>
+          ) : quickPanel === 'financas' ? (
+            <form onSubmit={(e) => void handleQuickFinanceSubmit(e)} className={styles.quickForm}>
+              <div className={styles.quickChipRow}>
+                <button
+                  type="button"
+                  className={`${styles.quickChip} ${finType === 'expense' ? styles.quickChipActive : ''}`}
+                  onClick={() => setFinType('expense')}
+                >
+                  Saída
+                </button>
+                <button
+                  type="button"
+                  className={`${styles.quickChip} ${finType === 'income' ? styles.quickChipActive : ''}`}
+                  onClick={() => setFinType('income')}
+                >
+                  Entrada
+                </button>
+              </div>
+              <input
+                type="text"
+                className={styles.quickInput}
+                placeholder="Descrição (ex.: Café, Mercado)"
+                value={finTitle}
+                onChange={(e) => setFinTitle(e.target.value)}
+                required
+              />
+              <div className={styles.quickRow2}>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  className={styles.quickInput}
+                  placeholder="0,00"
+                  value={finMasked}
+                  onChange={(e) =>
+                    setFinMasked(formatCentsToMaskedInput(parseMaskedInputToCents(e.target.value)))
+                  }
+                  required
+                />
+                <select
+                  className={styles.quickInput}
+                  value={finCategory}
+                  onChange={(e) => setFinCategory(e.target.value)}
+                >
+                  {FINANCE_CATEGORIES.map((c) => (
+                    <option key={c} value={c}>
+                      {getFinanceCategoryLabel(c)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--text-sm)' }}>
+                <input
+                  type="checkbox"
+                  checked={finHousehold}
+                  onChange={(e) => setFinHousehold(e.target.checked)}
+                />
+                <span>Despesa compartilhada da casa</span>
+              </label>
+              <div className={styles.quickFormActions}>
+                <Button variant="ghost" onClick={() => setQuickPanel('menu')}>
+                  Voltar
+                </Button>
+                <Button type="submit" variant="primary" disabled={quickBusy}>
+                  {quickBusy ? 'Salvando...' : 'Salvar lançamento'}
+                </Button>
+              </div>
+            </form>
           ) : quickPanel === 'avenca' ? (
             <div className={styles.quickForm}>
               <div className={styles.quickChipRow}>

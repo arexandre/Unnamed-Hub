@@ -1,23 +1,34 @@
 import { NextResponse } from 'next/server';
-import { getAiPublicStatus } from '@/core/ai/geminiClient';
-import { requireAuth } from '@/core/auth/serverAuth';
+import { countUserAiCallsToday, readServerAiConfig } from '@/core/ai/geminiClient';
+import { requirePersonalAuth } from '@/core/auth/serverAuth';
+import { loadSystemPolicies } from '@/core/db/policiesService';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
-  const auth = await requireAuth(request);
+  const auth = await requirePersonalAuth(request);
   if (!auth.ok) return auth.response;
 
-  const res = await auth.db
-    .prepare(
-      `SELECT id, user_id, suggestion_type, title, description, payload_json, status, created_at, resolved_at
-         FROM ai_suggestions
-        WHERE user_id = ?
-        ORDER BY CASE WHEN status = 'pending' THEN 0 ELSE 1 END, created_at DESC
-        LIMIT 50`
-    )
-    .bind(auth.user.id)
-    .all();
+  const [res, usedToday, policies, config] = await Promise.all([
+    auth.db
+      .prepare(
+        `SELECT id, user_id, suggestion_type, title, description, payload_json, status, created_at, resolved_at
+           FROM ai_suggestions
+          WHERE user_id = ?
+          ORDER BY CASE WHEN status = 'pending' THEN 0 ELSE 1 END, created_at DESC
+          LIMIT 50`
+      )
+      .bind(auth.user.id)
+      .all(),
+    countUserAiCallsToday(auth.db, auth.user.id),
+    loadSystemPolicies(auth.db),
+    readServerAiConfig(),
+  ]);
+
+  const effectiveLimit =
+    auth.user.aiDailyLimit > 0
+      ? Math.min(auth.user.aiDailyLimit, policies.ai_daily_limit_per_user)
+      : policies.ai_daily_limit_per_user;
 
   const suggestions = (res.results ?? []).map((row: Record<string, unknown>) => ({
     id: row.id,
@@ -30,34 +41,24 @@ export async function GET(request: Request) {
     resolvedAt: row.resolved_at,
   }));
 
-  return NextResponse.json({ ok: true, suggestions });
+  return NextResponse.json({
+    ok: true,
+    suggestions,
+    quota: {
+      usedToday,
+      effectiveLimit,
+      remaining: Math.max(0, effectiveLimit - usedToday),
+    },
+    aiReady: config.aiEnabled && config.aiConfigured && policies.ai_master_enabled,
+  });
 }
 
 export async function POST(request: Request) {
-  const auth = await requireAuth(request);
+  const auth = await requirePersonalAuth(request);
   if (!auth.ok) return auth.response;
 
-  if (!auth.user.aiEnabled) {
-    return NextResponse.json(
-      { ok: false, error: 'A Central da IA não está habilitada para este usuário.' },
-      { status: 403 }
-    );
-  }
-
-  const aiStatus = await getAiPublicStatus();
-  if (!aiStatus.aiEnabled) {
-    return NextResponse.json(
-      {
-        ok: false,
-        code: 'AI_DISABLED',
-        error: 'IA dormente neste sprint (AI_FEATURES_ENABLED=false). Nenhuma chamada ao Gemini foi feita.',
-      },
-      { status: 409 }
-    );
-  }
-
   return NextResponse.json(
-    { ok: false, error: 'Geração automática será ativada em sprint futuro.' },
-    { status: 501 }
+    { ok: false, error: 'Use POST /api/ai/generate para gerar novas sugestões.' },
+    { status: 400 }
   );
 }

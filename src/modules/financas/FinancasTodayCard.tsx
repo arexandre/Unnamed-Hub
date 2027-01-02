@@ -1,28 +1,11 @@
 'use client';
 
-import React, { useMemo } from 'react';
+import React from 'react';
 import Link from 'next/link';
 import { Wallet } from 'lucide-react';
-import { useHub } from '@/core/HubProvider';
 import styles from '@/components/today/TodayCard.module.scss';
 
-function formatBrl(value: number): string {
-  return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-}
-
 export function FinancasTodayCard() {
-  const { state } = useHub();
-
-  const { expenses, savings } = useMemo(() => {
-    let exp = 0;
-    let sav = 0;
-    for (const item of state.financeEntries) {
-      if (item.type === 'expense') exp += item.amount;
-      else sav += item.amount;
-    }
-    return { expenses: exp, savings: sav };
-  }, [state.financeEntries]);
-
   return (
     <div className={styles.card}>
       <div className={styles.top}>
@@ -33,14 +16,14 @@ export function FinancasTodayCard() {
           <span className={styles.copy}>
             <span className={styles.titleRow}>
               <span className={styles.title}>Finanças</span>
-              <span className={styles.tag}>Preview</span>
+              <span className={styles.tag}>Core</span>
             </span>
             <span className={styles.summary}>
-              Economia {formatBrl(savings)} · Gastos {formatBrl(expenses)}
+              Contas, lançamentos, contas fixas e tetos mensais
             </span>
           </span>
         </Link>
-        <span className={styles.points}>Fase 3</span>
+        <span className={styles.points}>Abrir</span>
       </div>
     </div>
   );

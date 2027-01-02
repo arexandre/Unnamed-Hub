@@ -5,6 +5,21 @@
   padding: var(--space-4);
 }
 
+.iconBtn {
+  width: var(--touch-min);
+  height: var(--touch-min);
+  border-radius: var(--radius-md);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+
+  &:hover {
+    background-color: var(--bg-subtle);
+    color: var(--text-primary);
+  }
+}
+
 .tabs {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -43,6 +58,104 @@
   border-radius: var(--radius-md);
   padding: var(--space-2) var(--space-3);
   line-height: var(--leading-snug);
+}
+
+.errorBanner {
+  font-size: var(--text-xs);
+  color: var(--status-alert-text);
+  background-color: var(--status-alert-bg);
+  border: var(--border-width) solid var(--status-alert-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-3);
+  line-height: var(--leading-snug);
+}
+
+.quotaNote {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.briefingText {
+  font-size: var(--text-sm);
+  color: var(--text-primary);
+  line-height: var(--leading-normal);
+}
+
+.kpiGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.kpiBox {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-3);
+  background-color: var(--bg-surface);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.kpiLabel {
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.kpiValue {
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+.quotaEditRow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.tableWrap {
+  width: 100%;
+  overflow-x: auto;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-lg);
+  background-color: var(--bg-surface);
+}
+
+.logTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-xs);
+  min-width: 640px;
+
+  th,
+  td {
+    padding: var(--space-2) var(--space-3);
+    text-align: left;
+    border-bottom: var(--border-width) solid var(--border);
+  }
+
+  th {
+    background-color: var(--bg-subtle);
+    color: var(--text-secondary);
+    font-weight: var(--weight-semibold);
+  }
+
+  tbody tr:last-child td {
+    border-bottom: none;
+  }
+}
+
+.monoCell {
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+
+.errCell {
+  color: var(--text-muted);
+  max-width: 220px;
+  word-break: break-word;
 }
 
 .cardStack {
@@ -85,6 +198,23 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-2);
+}
+
+.titleLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.moduleTag {
+  font-size: 11px;
+  font-weight: var(--weight-medium);
+  padding: 1px var(--space-2);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-subtle);
+  border: var(--border-width) solid var(--border);
+  color: var(--text-secondary);
 }
 
 .itemTitle {
@@ -233,6 +363,15 @@
 
   .tabs {
     max-width: 440px;
+  }
+
+  .kpiGrid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .quotaEditRow {
+    flex-direction: row;
+    align-items: flex-end;
   }
 
   .cardsGrid {

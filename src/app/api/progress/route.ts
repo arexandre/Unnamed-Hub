@@ -31,10 +31,19 @@ import {
   evaluateUserAvailability,
   isDateProtectedByTimeOff,
 } from '@/core/calendar/availabilityEngine';
+import { isModuleAllowedForUser } from '@/core/auth/policies';
 import {
   buildProtectedDateList,
   loadUserAvailabilityBundle,
 } from '@/core/db/calendarService';
+import {
+  mapFinanceRecurringBill,
+  mapFinanceTransaction,
+  type FinanceRecurringBillRow,
+  type FinanceTransactionRow,
+} from '@/core/db/financesService';
+import { loadUserAllowedModules } from '@/core/db/policiesService';
+import { formatBRL, getUpcomingDueBills } from '@/core/finances/money';
 import { addLogicalDays, getLogicalDate } from '@/core/time';
 import { formatSaoPauloHhmm } from '@/core/timeWindows';
 import type { HabitEvent, ModuleId } from '@/core/types';
@@ -526,6 +535,69 @@ export async function GET(request: Request) {
     });
   }
 
+  const allowedModules = await loadUserAllowedModules(db, user.id);
+  let upcomingFinanceBills: {
+    billId: string;
+    title: string;
+    dueDate: string;
+    amountCents: number;
+    daysUntilDue: number;
+  }[] = [];
+
+  if (isModuleAllowedForUser(allowedModules, 'financas')) {
+    const [billsRes, paidTxRes] = await Promise.all([
+      db
+        .prepare(
+          `SELECT * FROM finance_recurring_bills
+            WHERE user_id = ? AND is_active = 1 AND tx_type = 'expense'`
+        )
+        .bind(user.id)
+        .all<FinanceRecurringBillRow>()
+        .catch(() => ({ results: [] as FinanceRecurringBillRow[] })),
+      db
+        .prepare(
+          `SELECT * FROM finance_transactions
+            WHERE user_id = ? AND deleted_at IS NULL
+              AND recurring_bill_id IS NOT NULL
+              AND status = 'paid'
+              AND tx_date >= ?`
+        )
+        .bind(user.id, `${logicalToday.slice(0, 7)}-01`)
+        .all<FinanceTransactionRow>()
+        .catch(() => ({ results: [] as FinanceTransactionRow[] })),
+    ]);
+
+    const dueSoon = getUpcomingDueBills(
+      (billsRes.results ?? []).map(mapFinanceRecurringBill),
+      (paidTxRes.results ?? []).map(mapFinanceTransaction),
+      logicalToday,
+      3
+    );
+
+    upcomingFinanceBills = dueSoon.map((b) => ({
+      billId: b.billId,
+      title: b.title,
+      dueDate: b.dueDate,
+      amountCents: b.amountCents,
+      daysUntilDue: b.daysUntilDue,
+    }));
+
+    for (const b of dueSoon.slice(0, 2)) {
+      const meta = `${formatBRL(b.amountCents)} · ${
+        b.daysUntilDue === 0 ? 'Vence hoje' : `Vence em ${b.daysUntilDue}d`
+      }`;
+      const previewItem: AgendaPreviewItem = {
+        id: `fin_${b.billId}`,
+        title: `Conta: ${b.title}`,
+        meta,
+        href: '/financas',
+        tone: b.daysUntilDue === 0 ? 'red' : 'ochre',
+      };
+      if (b.daysUntilDue === 0) agendaToday.push(previewItem);
+      else if (b.daysUntilDue === 1) agendaTomorrow.push(previewItem);
+    }
+  }
+
   return NextResponse.json({
     ok: true,
     logicalToday,
@@ -592,5 +664,6 @@ export async function GET(request: Request) {
       today: agendaToday.slice(0, 6),
       tomorrow: agendaTomorrow.slice(0, 6),
     },
+    upcomingFinanceBills,
   });
 }

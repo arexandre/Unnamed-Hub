@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { isModuleAllowedForUser } from '@/core/auth/policies';
 import { requirePersonalAuth } from '@/core/auth/serverAuth';
 import { isValidIsoDate, expandRecurringItems } from '@/core/calendar/recurrence';
 import {
@@ -13,7 +14,18 @@ import {
   type ScheduleRow,
   type TimeOffRow,
 } from '@/core/db/calendarService';
+import {
+  mapFinanceRecurringBill,
+  mapFinanceTransaction,
+  type FinanceRecurringBillRow,
+  type FinanceTransactionRow,
+} from '@/core/db/financesService';
+import { loadUserAllowedModules } from '@/core/db/policiesService';
 import { loadUserRules } from '@/core/db/rulesService';
+import {
+  formatBRL,
+  projectRecurringBillsForRange,
+} from '@/core/finances/money';
 import {
   aggregateCalendarItems,
   getMonthRange,
@@ -90,6 +102,8 @@ export async function GET(request: Request) {
   const start = fromParam && isValidIsoDate(fromParam) ? fromParam : monthRange.start;
   const end = toParam && isValidIsoDate(toParam) && toParam >= start ? toParam : monthRange.end;
   const canSeeHousehold = user.inHousehold;
+  const allowedModules = await loadUserAllowedModules(db, user.id);
+  const canSeeFinancas = isModuleAllowedForUser(allowedModules, 'financas');
 
   const [
     calEventsRes,
@@ -106,6 +120,8 @@ export async function GET(request: Request) {
     timeOffRes,
     categories,
     extEventsRes,
+    finBillsRes,
+    finTxRes,
   ] = await Promise.all([
     canSeeHousehold
       ? db
@@ -263,12 +279,77 @@ export async function GET(request: Request) {
       .bind(user.id, start, end)
       .all<ExternalEventRow>()
       .catch(() => ({ results: [] as ExternalEventRow[] })),
+    canSeeFinancas
+      ? db
+          .prepare(
+            `SELECT * FROM finance_recurring_bills
+              WHERE user_id = ? AND is_active = 1`
+          )
+          .bind(user.id)
+          .all<FinanceRecurringBillRow>()
+          .catch(() => ({ results: [] as FinanceRecurringBillRow[] }))
+      : Promise.resolve({ results: [] as FinanceRecurringBillRow[] }),
+    canSeeFinancas
+      ? db
+          .prepare(
+            `SELECT * FROM finance_transactions
+              WHERE user_id = ? AND deleted_at IS NULL
+                AND tx_date >= ? AND tx_date <= ?`
+          )
+          .bind(user.id, start, end)
+          .all<FinanceTransactionRow>()
+          .catch(() => ({ results: [] as FinanceTransactionRow[] }))
+      : Promise.resolve({ results: [] as FinanceTransactionRow[] }),
   ]);
+
+  const financeTxMapped = (finTxRes.results ?? []).map(mapFinanceTransaction);
+  const financeBillsMapped = (finBillsRes.results ?? []).map(mapFinanceRecurringBill);
+  const projectedBills = canSeeFinancas
+    ? projectRecurringBillsForRange(
+        financeBillsMapped,
+        start,
+        end,
+        financeTxMapped,
+        logicalToday
+      )
+    : [];
+
+  const financeItems = [
+    ...projectedBills.map((bill) => ({
+      id: `fbill_${bill.billId}_${bill.dueDate}`,
+      source: 'finance_bill' as const,
+      date: bill.dueDate,
+      title: `${bill.txType === 'income' ? 'Receita' : 'Conta'}: ${bill.title}`,
+      subtitle: `${formatBRL(bill.amountCents)} · ${
+        bill.isPaid ? 'Paga' : bill.isOverdue ? 'Atrasada' : 'Pendente'
+      }`,
+      completed: bill.isPaid,
+      tone: bill.isPaid
+        ? ('green' as const)
+        : bill.isOverdue
+        ? ('red' as const)
+        : bill.txType === 'income'
+        ? ('primary' as const)
+        : ('ochre' as const),
+    })),
+    ...financeTxMapped
+      .filter((tx) => tx.status === 'pending' && !tx.recurringBillId)
+      .map((tx) => ({
+        id: `ftx_${tx.id}`,
+        source: 'finance_transaction' as const,
+        date: tx.txDate,
+        title: tx.title,
+        subtitle: `${formatBRL(tx.amountCents)} · Pendente`,
+        completed: false,
+        tone: tx.txType === 'income' ? ('primary' as const) : ('ochre' as const),
+      })),
+  ];
 
   const items = aggregateCalendarItems({
     monthYm,
     fromDate: start,
     toDate: end,
+    financeItems,
     calendarEvents: (calEventsRes.results ?? []).map((r) => ({
       id: r.id,
       title: r.title,

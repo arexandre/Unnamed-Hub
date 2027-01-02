@@ -1,13 +1,14 @@
 import type { ModuleDefinition } from '@/core/types';
+import { HUB_MODULE_MAP } from '@/core/modules/registry';
 
 export const financasDefinition: ModuleDefinition = {
   id: 'financas',
-  name: 'Finanças Lite',
-  shortName: 'Finanças',
-  description: 'Preview enxuto de Fase 3 para gastos e economias.',
-  route: '/financas',
-  tier: 'preview',
+  name: HUB_MODULE_MAP.financas.label,
+  shortName: HUB_MODULE_MAP.financas.label,
+  description: HUB_MODULE_MAP.financas.shortDescription,
+  route: HUB_MODULE_MAP.financas.route,
+  tier: 'mvp',
   defaultWeight: 0,
-  defaultEnabled: true,
-  countsForStreak: false,
+  defaultEnabled: HUB_MODULE_MAP.financas.defaultEnabled,
+  countsForStreak: HUB_MODULE_MAP.financas.supportsStreak,
 };

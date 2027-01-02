@@ -1,14 +1,24 @@
 import type { LogicalDate } from '../types';
 
 export type CalendarCategoryKey = 'pessoal' | 'casa' | 'saude' | 'estudo' | 'trabalho';
-export type CalendarSourceFilter = 'all' | 'pessoal' | 'casa' | 'academia' | 'leitura' | 'avenca' | 'metas';
+export type CalendarSourceFilter =
+  | 'all'
+  | 'pessoal'
+  | 'casa'
+  | 'academia'
+  | 'leitura'
+  | 'avenca'
+  | 'metas'
+  | 'financas';
 export type CalendarItemSource =
   | 'calendar_event'
   | 'inara_task'
   | 'gym_workout'
   | 'reading_session'
   | 'avenca_log'
-  | 'goal_deadline';
+  | 'goal_deadline'
+  | 'finance_bill'
+  | 'finance_transaction';
 
 export const CALENDAR_CATEGORIES: { key: CalendarCategoryKey; label: string }[] = [
   { key: 'pessoal', label: 'Pessoal' },
@@ -26,6 +36,7 @@ export const CALENDAR_FILTERS: { key: CalendarSourceFilter; label: string }[] = 
   { key: 'leitura', label: 'Leitura' },
   { key: 'avenca', label: 'Avenca' },
   { key: 'metas', label: 'Metas' },
+  { key: 'financas', label: 'Finanças' },
 ];
 
 const MONTH_NAMES_PT = [
@@ -186,6 +197,15 @@ export function aggregateCalendarItems(input: {
     targetValue: number;
     unit: string;
   }[];
+  financeItems?: {
+    id: string;
+    source: 'finance_bill' | 'finance_transaction';
+    date: string;
+    title: string;
+    subtitle: string;
+    completed: boolean;
+    tone: 'green' | 'ochre' | 'red' | 'primary';
+  }[];
 }): UnifiedCalendarItemInput[] {
   const monthRange = getMonthRange(input.monthYm);
   const start = input.fromDate ?? monthRange.start;
@@ -292,6 +312,22 @@ export function aggregateCalendarItems(input: {
       filterBucket: 'metas',
       tone: goal.status === 'completed' ? 'green' : 'red',
       completed: goal.status === 'completed',
+    });
+  }
+
+  for (const fi of input.financeItems ?? []) {
+    if (!inMonth(fi.date)) continue;
+    items.push({
+      id: fi.id,
+      source: fi.source,
+      date: fi.date,
+      time: null,
+      title: fi.title,
+      subtitle: fi.subtitle,
+      href: '/financas',
+      filterBucket: 'financas',
+      tone: fi.tone,
+      completed: fi.completed,
     });
   }
 

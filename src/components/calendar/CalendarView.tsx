@@ -56,6 +56,7 @@ type LayerKey =
   | 'routines'
   | 'google'
   | 'casa'
+  | 'financas'
   | 'academia'
   | 'avenca'
   | 'leitura'
@@ -70,6 +71,7 @@ const LAYER_META: { key: LayerKey; label: string }[] = [
   { key: 'routines', label: 'Rotinas & Compromissos' },
   { key: 'google', label: 'Google Agenda' },
   { key: 'casa', label: 'Casa (Inara)' },
+  { key: 'financas', label: 'Finanças' },
   { key: 'academia', label: 'Academia' },
   { key: 'avenca', label: 'Avenca' },
   { key: 'leitura', label: 'Leitura' },
@@ -161,6 +163,7 @@ export function CalendarView() {
     routines: true,
     google: true,
     casa: true,
+    financas: true,
     academia: true,
     avenca: true,
     leitura: true,

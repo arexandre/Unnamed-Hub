@@ -1,5 +1,16 @@
 import { createId } from '../id';
+import {
+  filterSuggestionsByAvailability,
+  parseGeminiStructuredJson,
+} from '../ai/config';
+import { buildLiveAiContext } from '../ai/contextBuilder';
+import {
+  executeTrackedGeminiCall,
+  GeminiClientError,
+} from '../ai/geminiClient';
+import type { AuthUser } from '../auth/types';
 import type { D1Database, WorkerEnv } from '../db/d1';
+import { loadSystemPolicies } from '../db/policiesService';
 import { computeNextRunAt, type ScheduledJobRow } from './schedule';
 
 export interface HeartbeatSummary {
@@ -36,14 +47,14 @@ export async function runHeartbeatCron(
 ): Promise<HeartbeatSummary> {
   const now = options.now ?? new Date();
   const ranAt = now.toISOString();
-  const aiEnabled = String(env.AI_FEATURES_ENABLED ?? 'false').trim() === 'true';
+  const envAiEnabled = String(env.AI_FEATURES_ENABLED ?? 'false').trim() === 'true';
   const db: D1Database | undefined = env.DB;
 
   if (!db) {
     return {
       ok: true,
       triggerSource: options.triggerSource,
-      aiEnabled,
+      aiEnabled: envAiEnabled,
       checkedJobs: 0,
       executedJobs: 0,
       ranAt,
@@ -58,6 +69,10 @@ export async function runHeartbeatCron(
       ],
     };
   }
+
+  const policies = await loadSystemPolicies(db);
+  const aiActive =
+    envAiEnabled && policies.ai_master_enabled && policies.ai_heartbeat_enabled;
 
   const allEnabled = await db
     .prepare(
@@ -80,12 +95,7 @@ export async function runHeartbeatCron(
     const days = parseDaysJson(job.days_of_week_json);
     const nextRunAt = computeNextRunAt(job.schedule_hhmm, days, now);
 
-    // Strictly respect AI_FEATURES_ENABLED=false in Sprint 1 (never call Gemini).
-    const status = aiEnabled ? 'queued_ready' : 'dormant_skipped';
-    const summary = aiEnabled
-      ? `Job "${job.name}" avaliado e marcado para execução.`
-      : `IA dormente (AI_FEATURES_ENABLED=false). Job "${job.name}" avançou para ${nextRunAt} sem chamar Gemini.`;
-
+    // Advance next_run_at idempotently before invoking Gemini to avoid double runs.
     await db
       .prepare(
         `UPDATE ai_scheduled_jobs
@@ -94,6 +104,114 @@ export async function runHeartbeatCron(
       )
       .bind(ranAt, nextRunAt, ranAt, job.id)
       .run();
+
+    let status = 'dormant_skipped';
+    let summary = `IA pausada ou heartbeat desativado. Job "${job.name}" avançou para ${nextRunAt}.`;
+
+    if (aiActive) {
+      const userRow = await db
+        .prepare(
+          `SELECT id, username, display_name, role, in_household, ai_enabled, ai_daily_limit
+             FROM users
+            WHERE id = ?`
+        )
+        .bind(job.user_id)
+        .first<{
+          id: string;
+          username: string;
+          display_name: string;
+          role: AuthUser['role'];
+          in_household: number;
+          ai_enabled: number;
+          ai_daily_limit: number;
+        }>();
+
+      if (!userRow || userRow.role === 'admin' || userRow.role === 'restricted_resident') {
+        status = 'skipped_role';
+        summary = `Job "${job.name}" ignorado: conta não elegível para geração pessoal.`;
+      } else if (userRow.ai_enabled !== 1) {
+        status = 'skipped_user_disabled';
+        summary = `Job "${job.name}" ignorado: IA desabilitada para o usuário.`;
+      } else {
+        const userObj: AuthUser = {
+          id: userRow.id,
+          username: userRow.username,
+          displayName: userRow.display_name,
+          role: userRow.role,
+          inHousehold: userRow.in_household === 1,
+          aiEnabled: true,
+          aiDailyLimit: Number(userRow.ai_daily_limit ?? 0),
+        };
+
+        const ctx = await buildLiveAiContext(db, userObj, 'heartbeat', now);
+        const blocked =
+          ctx.availability.status === 'sleeping' ||
+          ctx.availability.status === 'working' ||
+          ctx.availability.status === 'away';
+
+        if (blocked) {
+          status = 'skipped_availability';
+          summary = `Job "${job.name}" adiado: disponibilidade atual (${ctx.availability.label}).`;
+        } else {
+          try {
+            const gen = await executeTrackedGeminiCall({
+              db,
+              user: userObj,
+              featureKey: 'heartbeat',
+              prompt: ctx.prompt,
+              systemInstruction: ctx.systemInstruction,
+              tier: 'lite',
+              temperature: 0.35,
+              structuredJson: true,
+              overrideEnv: env as unknown as Record<string, unknown>,
+              now,
+            });
+            const parsed = parseGeminiStructuredJson(gen.text);
+            const { kept } = filterSuggestionsByAvailability(
+              parsed.suggestions.slice(0, 2),
+              ctx.availability.status
+            );
+
+            for (const s of kept) {
+              await db
+                .prepare(
+                  `INSERT INTO ai_suggestions
+                     (id, user_id, suggestion_type, title, description, payload_json, status, created_at, resolved_at)
+                   VALUES (?, ?, 'mission', ?, ?, ?, 'pending', ?, NULL)`
+                )
+                .bind(
+                  createId('sug'),
+                  userObj.id,
+                  s.title,
+                  s.rationale,
+                  JSON.stringify({
+                    moduleKey: s.moduleKey,
+                    rationale: s.rationale,
+                    actionKind: s.actionKind,
+                    actionPayload: s.actionPayload,
+                    featureKey: 'heartbeat',
+                    generatedByModel: gen.model,
+                  }),
+                  ranAt
+                )
+                .run();
+            }
+            status = 'ok';
+            summary = `Job "${job.name}" executado (${gen.model}, ${kept.length} sugestão(ões), ${gen.latencyMs}ms).`;
+          } catch (err) {
+            if (err instanceof GeminiClientError && err.code === 'QUOTA_EXCEEDED') {
+              status = 'quota_blocked';
+              summary = `Job "${job.name}" pausado: cota diária atingida.`;
+            } else {
+              status = 'error';
+              summary = `Job "${job.name}" falhou: ${
+                err instanceof Error ? err.message.slice(0, 140) : 'erro desconhecido'
+              }`;
+            }
+          }
+        }
+      }
+    }
 
     await db
       .prepare(
@@ -121,8 +239,7 @@ export async function runHeartbeatCron(
     });
   }
 
-  // Always write a lightweight heartbeat tick log when invoked.
-  const tickSummary = `Heartbeat (${options.cron ?? options.triggerSource}): ${jobs.length} job(s) ativo(s), ${executedCount} vencido(s). AI_FEATURES_ENABLED=${aiEnabled}.`;
+  const tickSummary = `Heartbeat (${options.cron ?? options.triggerSource}): ${jobs.length} job(s) ativo(s), ${executedCount} vencido(s). AI_ACTIVE=${aiActive}.`;
   await db
     .prepare(
       `INSERT INTO job_run_logs (id, job_id, user_id, action_type, trigger_source, status, summary, ran_at)
@@ -131,7 +248,7 @@ export async function runHeartbeatCron(
     .bind(
       createId('jlog'),
       options.triggerSource,
-      aiEnabled ? 'ok' : 'dormant_ok',
+      aiActive ? 'ok' : 'dormant_ok',
       tickSummary,
       ranAt
     )
@@ -140,7 +257,7 @@ export async function runHeartbeatCron(
   return {
     ok: true,
     triggerSource: options.triggerSource,
-    aiEnabled,
+    aiEnabled: aiActive,
     checkedJobs: jobs.length,
     executedJobs: executedCount,
     ranAt,

@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Trash2 } from 'lucide-react';
+import { RefreshCw, Sparkles, Trash2 } from 'lucide-react';
 import { useSession } from '@/core/SessionProvider';
 import { PageHeader } from '@/components/shell/PageHeader';
 import { Button } from '@/components/ui/Button';
@@ -21,6 +21,7 @@ interface AiSuggestion {
   suggestionType: string;
   title: string;
   description: string;
+  payloadJson?: string;
   status: 'pending' | 'accepted' | 'adjusted' | 'rejected';
   createdAt: string;
 }
@@ -46,6 +47,58 @@ interface AiMemoryDoc {
   updatedAt: string;
 }
 
+interface BriefingState {
+  featureKey: string;
+  headline: string;
+  summary: string;
+  model: string;
+  latencyMs: number;
+  blockedByAvailability: number;
+  availabilityLabel: string;
+}
+
+interface AdminAiPayload {
+  ok: true;
+  policies: {
+    ai_master_enabled: boolean;
+    ai_daily_limit_per_user: number;
+    ai_heartbeat_enabled: boolean;
+  };
+  envStatus: {
+    aiFeaturesEnabled: boolean;
+    geminiKeyConfigured: boolean;
+    defaultModel: string;
+    liteModel: string;
+  };
+  metricsToday: {
+    totalCalls: number;
+    okCalls: number;
+    errorCalls: number;
+    quotaBlocked: number;
+    promptTokens: number;
+    outputTokens: number;
+    avgLatencyMs: number;
+  };
+  perUserToday: Array<{
+    userId: string;
+    username: string;
+    callsToday: number;
+    tokensToday: number;
+  }>;
+  recentLogs: Array<{
+    id: string;
+    username: string;
+    featureKey: string;
+    modelName: string;
+    status: 'ok' | 'error' | 'quota_blocked';
+    promptTokens: number;
+    outputTokens: number;
+    latencyMs: number;
+    errorMessage: string;
+    createdAt: string;
+  }>;
+}
+
 const WEEKDAYS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 
 const ACTION_LABELS: Record<AiJob['actionType'], string> = {
@@ -55,15 +108,297 @@ const ACTION_LABELS: Record<AiJob['actionType'], string> = {
   email_digest: 'Resumo por e-mail',
 };
 
+function parsePayloadMeta(raw?: string): {
+  moduleKey?: string;
+  actionKind?: string;
+} {
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') {
+      return parsed as { moduleKey?: string; actionKind?: string };
+    }
+  } catch {
+    return {};
+  }
+  return {};
+}
+
+function AdminAiMonitorPanel() {
+  const [data, setData] = useState<AdminAiPayload | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [runningCron, setRunningCron] = useState(false);
+  const [limitInput, setLimitInput] = useState('12');
+  const [notice, setNotice] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+
+  const loadAdminAi = useCallback(async () => {
+    setLoading(true);
+    setErrorMsg('');
+    try {
+      const res = await fetch('/api/admin/ai', { cache: 'no-store' });
+      const json = (await res.json()) as AdminAiPayload & { error?: string };
+      if (!res.ok || !json.ok) {
+        setErrorMsg(json.error ?? 'Não foi possível carregar o monitoramento de IA.');
+        return;
+      }
+      setData(json);
+      setLimitInput(String(json.policies.ai_daily_limit_per_user));
+    } catch {
+      setErrorMsg('Sem conexão ao carregar monitoramento de IA.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadAdminAi();
+  }, [loadAdminAi]);
+
+  async function patchPolicy(partial: Partial<AdminAiPayload['policies']>) {
+    if (!data || saving) return;
+    setSaving(true);
+    setErrorMsg('');
+    try {
+      const res = await fetch('/api/admin/policies', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...data.policies, ...partial }),
+      });
+      const json = (await res.json()) as { ok: boolean; error?: string };
+      if (!res.ok || !json.ok) {
+        setErrorMsg(json.error ?? 'Erro ao salvar política de IA.');
+        return;
+      }
+      setNotice('Configuração global de IA atualizada.');
+      window.setTimeout(() => setNotice(''), 3000);
+      await loadAdminAi();
+    } catch {
+      setErrorMsg('Sem conexão ao atualizar política de IA.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function triggerHeartbeat() {
+    setRunningCron(true);
+    setErrorMsg('');
+    try {
+      const res = await fetch('/api/cron/heartbeat', { method: 'POST' });
+      const json = (await res.json()) as {
+        ok: boolean;
+        checkedJobs?: number;
+        executedJobs?: number;
+      };
+      if (res.ok && json.ok) {
+        setNotice(
+          `Heartbeat executado: ${json.executedJobs ?? 0}/${json.checkedJobs ?? 0} job(s) processado(s).`
+        );
+        window.setTimeout(() => setNotice(''), 4000);
+        await loadAdminAi();
+      } else {
+        setErrorMsg('Falha ao disparar o Heartbeat.');
+      }
+    } catch {
+      setErrorMsg('Sem conexão ao disparar o Heartbeat.');
+    } finally {
+      setRunningCron(false);
+    }
+  }
+
+  return (
+    <>
+      <PageHeader
+        title="Sistema & Monitoramento IA"
+        subtitle="Kill-switch global, cotas e auditoria"
+        backHref="/ajustes/admin"
+        hideAiShortcut
+        right={
+          <button
+            type="button"
+            className={styles.iconBtn}
+            onClick={() => void loadAdminAi()}
+            aria-label="Atualizar dados"
+          >
+            <RefreshCw size={17} strokeWidth={1.75} />
+          </button>
+        }
+      />
+
+      <div className={styles.page}>
+        {notice ? <p className={styles.feedback}>{notice}</p> : null}
+        {errorMsg ? <p className={styles.errorBanner}>{errorMsg}</p> : null}
+
+        {loading && !data ? (
+          <EmptyState title="Carregando métricas..." description="Lendo status e logs de uso da IA." />
+        ) : data ? (
+          <>
+            <div className={styles.kpiGrid}>
+              <div className={styles.kpiBox}>
+                <span className={styles.kpiLabel}>GEMINI_API_KEY</span>
+                <span className={styles.kpiValue}>
+                  {data.envStatus.geminiKeyConfigured ? 'Configurada' : 'Ausente'}
+                </span>
+              </div>
+              <div className={styles.kpiBox}>
+                <span className={styles.kpiLabel}>Chamadas hoje</span>
+                <span className={styles.kpiValue}>
+                  {data.metricsToday.okCalls}
+                  {data.metricsToday.quotaBlocked > 0
+                    ? ` (${data.metricsToday.quotaBlocked} bloq.)`
+                    : ''}
+                </span>
+              </div>
+              <div className={styles.kpiBox}>
+                <span className={styles.kpiLabel}>Tokens hoje</span>
+                <span className={styles.kpiValue}>
+                  {data.metricsToday.promptTokens + data.metricsToday.outputTokens}
+                </span>
+              </div>
+              <div className={styles.kpiBox}>
+                <span className={styles.kpiLabel}>Latência média</span>
+                <span className={styles.kpiValue}>
+                  {data.metricsToday.avgLatencyMs > 0
+                    ? `${data.metricsToday.avgLatencyMs} ms`
+                    : '—'}
+                </span>
+              </div>
+            </div>
+
+            <Card>
+              <div className={styles.cardStack}>
+                <SectionHeader title="Controle global" />
+                <div className={styles.btnRow2}>
+                  <Button
+                    variant={data.policies.ai_master_enabled ? 'danger' : 'primary'}
+                    disabled={saving}
+                    onClick={() =>
+                      void patchPolicy({
+                        ai_master_enabled: !data.policies.ai_master_enabled,
+                      })
+                    }
+                  >
+                    {data.policies.ai_master_enabled ? 'Pausar IA globalmente' : 'Ligar IA globalmente'}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    disabled={runningCron}
+                    onClick={() => void triggerHeartbeat()}
+                  >
+                    {runningCron ? 'Executando...' : 'Executar Heartbeat'}
+                  </Button>
+                </div>
+
+                <Toggle
+                  checked={data.policies.ai_heartbeat_enabled}
+                  disabled={saving}
+                  onChange={(checked) => void patchPolicy({ ai_heartbeat_enabled: checked })}
+                  label="Heartbeat automático ativo"
+                  description={`Modelos: ${data.envStatus.defaultModel} / ${data.envStatus.liteModel}`}
+                />
+
+                <div className={styles.quotaEditRow}>
+                  <Input
+                    id="admin-ai-limit"
+                    type="number"
+                    min={1}
+                    max={200}
+                    label="Cota diária padrão por usuário"
+                    value={limitInput}
+                    onChange={(e) => setLimitInput(e.target.value)}
+                  />
+                  <Button
+                    variant="secondary"
+                    disabled={saving}
+                    onClick={() =>
+                      void patchPolicy({
+                        ai_daily_limit_per_user: Math.max(1, Math.min(200, Number(limitInput) || 12)),
+                      })
+                    }
+                  >
+                    Salvar cota
+                  </Button>
+                </div>
+              </div>
+            </Card>
+
+            <SectionHeader title="Uso recente (ai_usage_logs)" />
+            {data.recentLogs.length === 0 ? (
+              <EmptyState
+                title="Sem chamadas registradas"
+                description="As próximas gerações dos usuários aparecerão aqui com tokens e latência."
+              />
+            ) : (
+              <div className={styles.tableWrap}>
+                <table className={styles.logTable}>
+                  <thead>
+                    <tr>
+                      <th>Usuário</th>
+                      <th>Ação</th>
+                      <th>Modelo</th>
+                      <th>Status</th>
+                      <th>Tokens</th>
+                      <th>Latência</th>
+                      <th>Erro</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.recentLogs.map((row) => (
+                      <tr key={row.id}>
+                        <td>{row.username}</td>
+                        <td>{row.featureKey}</td>
+                        <td className={styles.monoCell}>{row.modelName}</td>
+                        <td>
+                          <span
+                            className={`${styles.badge} ${
+                              row.status === 'ok'
+                                ? styles.badgeOk
+                                : row.status === 'error'
+                                ? styles.badgeAlert
+                                : ''
+                            }`}
+                          >
+                            {row.status}
+                          </span>
+                        </td>
+                        <td className={styles.monoCell}>
+                          {row.promptTokens + row.outputTokens}
+                        </td>
+                        <td className={styles.monoCell}>{row.latencyMs}ms</td>
+                        <td className={styles.errCell}>{row.errorMessage || '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </>
+        ) : null}
+      </div>
+    </>
+  );
+}
+
 export function AiCenterView() {
-  const { authUser, authLoaded, setPendingAiCount } = useSession();
+  const { authUser, authLoaded, setPendingAiCount, notifyDataChanged } = useSession();
+
   const [tab, setTab] = useState<AiTab>('suggestions');
   const [aiServerEnabled, setAiServerEnabled] = useState(false);
+  const [quota, setQuota] = useState<{ usedToday: number; effectiveLimit: number; remaining: number }>({
+    usedToday: 0,
+    effectiveLimit: 12,
+    remaining: 12,
+  });
 
   const [suggestions, setSuggestions] = useState<AiSuggestion[]>([]);
   const [jobs, setJobs] = useState<AiJob[]>([]);
   const [docs, setDocs] = useState<AiMemoryDoc[]>([]);
+  const [briefing, setBriefing] = useState<BriefingState | null>(null);
+  const [generating, setGenerating] = useState<'daily_briefing' | 'weekly_review' | null>(null);
   const [feedback, setFeedback] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+  const [busyId, setBusyId] = useState<string | null>(null);
 
   // Adjust suggestion sheet
   const [adjusting, setAdjusting] = useState<AiSuggestion | null>(null);
@@ -86,7 +421,8 @@ export function AiCenterView() {
 
   const showNotice = useCallback((msg: string) => {
     setFeedback(msg);
-    window.setTimeout(() => setFeedback(''), 3000);
+    setErrorMsg('');
+    window.setTimeout(() => setFeedback(''), 3500);
   }, []);
 
   const loadData = useCallback(async () => {
@@ -102,9 +438,15 @@ export function AiCenterView() {
         setAiServerEnabled(s.aiEnabled === true);
       }
       if (sugRes.ok) {
-        const d = (await sugRes.json()) as { suggestions?: AiSuggestion[] };
+        const d = (await sugRes.json()) as {
+          suggestions?: AiSuggestion[];
+          quota?: { usedToday: number; effectiveLimit: number; remaining: number };
+          aiReady?: boolean;
+        };
         const list = d.suggestions ?? [];
         setSuggestions(list);
+        if (d.quota) setQuota(d.quota);
+        if (typeof d.aiReady === 'boolean') setAiServerEnabled(d.aiReady);
         setPendingAiCount(list.filter((item) => item.status === 'pending').length);
       }
       if (jobRes.ok) {
@@ -123,15 +465,19 @@ export function AiCenterView() {
         }
       }
     } catch {
-      // Keep UI usable if offline.
+      setErrorMsg('Sem conexão ao carregar a Central da IA.');
     }
   }, [selectedSector, setPendingAiCount]);
 
   useEffect(() => {
-    if (authUser?.aiEnabled) {
+    if (authLoaded && authUser?.role === 'full_user' && authUser.aiEnabled) {
       void loadData();
     }
-  }, [authUser?.aiEnabled, loadData]);
+  }, [authLoaded, authUser?.role, authUser?.aiEnabled, loadData]);
+
+  if (authLoaded && authUser?.role === 'admin') {
+    return <AdminAiMonitorPanel />;
+  }
 
   function selectDoc(doc: AiMemoryDoc) {
     setSelectedSector(doc.sectorKey);
@@ -139,17 +485,67 @@ export function AiCenterView() {
     setEditMd(doc.contentMd);
   }
 
+  async function handleGenerate(featureKey: 'daily_briefing' | 'weekly_review') {
+    if (generating) return;
+    setGenerating(featureKey);
+    setErrorMsg('');
+    try {
+      const res = await fetch('/api/ai/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ featureKey }),
+      });
+      const json = (await res.json()) as {
+        ok: boolean;
+        error?: string;
+        briefing?: BriefingState;
+        suggestions?: AiSuggestion[];
+        quota?: { usedToday: number; effectiveLimit: number; remaining: number };
+      };
+      if (!res.ok || !json.ok) {
+        setErrorMsg(json.error ?? 'Não foi possível gerar agora. Tente novamente.');
+        return;
+      }
+      if (json.briefing) setBriefing(json.briefing);
+      if (json.quota) setQuota(json.quota);
+      if (json.suggestions && json.suggestions.length > 0) {
+        setSuggestions((prev) => {
+          const next = [...json.suggestions!, ...prev];
+          setPendingAiCount(next.filter((item) => item.status === 'pending').length);
+          return next;
+        });
+      }
+      showNotice(
+        featureKey === 'daily_briefing'
+          ? 'Briefing do dia gerado.'
+          : 'Análise semanal gerada.'
+      );
+    } catch {
+      setErrorMsg('Sem conexão ao consultar o assistente.');
+    } finally {
+      setGenerating(null);
+    }
+  }
+
   async function resolveSuggestion(
     id: string,
     status: 'accepted' | 'adjusted' | 'rejected',
-    extra?: { title?: string; description?: string }
+    extra?: { title?: string; description?: string; applyAction?: boolean }
   ) {
-    const res = await fetch(`/api/ai/suggestions/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status, ...extra }),
-    });
-    if (res.ok) {
+    if (busyId) return;
+    setBusyId(id);
+    setErrorMsg('');
+    try {
+      const res = await fetch(`/api/ai/suggestions/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status, ...extra }),
+      });
+      const json = (await res.json()) as { ok: boolean; appliedAction?: string | null; error?: string };
+      if (!res.ok || !json.ok) {
+        setErrorMsg(json.error ?? 'Não foi possível atualizar a sugestão.');
+        return;
+      }
       setSuggestions((prev) => {
         const next = prev.map((s) =>
           s.id === id
@@ -164,13 +560,22 @@ export function AiCenterView() {
         setPendingAiCount(next.filter((item) => item.status === 'pending').length);
         return next;
       });
-      showNotice(
-        status === 'accepted'
-          ? 'Sugestão aceita.'
-          : status === 'adjusted'
-          ? 'Sugestão ajustada e salva.'
-          : 'Sugestão recusada.'
-      );
+      if (json.appliedAction) {
+        notifyDataChanged();
+        showNotice(json.appliedAction);
+      } else {
+        showNotice(
+          status === 'accepted'
+            ? 'Sugestão aplicada.'
+            : status === 'adjusted'
+            ? 'Sugestão ajustada e salva.'
+            : 'Sugestão dispensada.'
+        );
+      }
+    } catch {
+      setErrorMsg('Sem conexão ao atualizar a sugestão.');
+    } finally {
+      setBusyId(null);
     }
   }
 
@@ -213,7 +618,7 @@ export function AiCenterView() {
     if (res.ok) {
       setJobSheetOpen(false);
       await loadData();
-      showNotice('Agendamento salvo no D1.');
+      showNotice('Agendamento salvo.');
     }
   }
 
@@ -252,7 +657,7 @@ export function AiCenterView() {
     });
     if (res.ok) {
       await loadData();
-      showNotice('Memória (.md) salva no D1.');
+      showNotice('Memória (.md) salva.');
     }
   }
 
@@ -279,7 +684,11 @@ export function AiCenterView() {
     <>
       <PageHeader
         title="Central da IA"
-        subtitle={aiServerEnabled ? 'Ativa' : 'Assistente em pausa'}
+        subtitle={
+          aiServerEnabled
+            ? `Ativa · ${quota.usedToday}/${quota.effectiveLimit} hoje`
+            : 'Assistente em pausa'
+        }
         backHref="/"
         hideAiShortcut
       />
@@ -287,10 +696,12 @@ export function AiCenterView() {
       <div className={styles.page}>
         {!aiServerEnabled ? (
           <p className={styles.dormantBanner}>
-            Assistente em pausa — você já pode editar sua memória e deixar rotinas agendadas; as
-            sugestões automáticas passam a rodar quando a IA for ativada.
+            O assistente está em pausa no momento. Você continua podendo editar sua memória pessoal
+            e organizar seus horários normalmente.
           </p>
         ) : null}
+
+        {errorMsg ? <p className={styles.errorBanner}>{errorMsg}</p> : null}
 
         <div className={styles.tabs} role="tablist" aria-label="Abas da Central da IA">
           <button
@@ -326,79 +737,129 @@ export function AiCenterView() {
 
         {tab === 'suggestions' ? (
           <div className={styles.cardStack}>
-            <Button
-              variant="secondary"
-              fullWidth
-              disabled={!aiServerEnabled}
-            >
-              {aiServerEnabled
-                ? 'Gerar novas sugestões'
-                : 'Gerar novas sugestões (disponível quando a IA for ativada)'}
-            </Button>
+            <div className={styles.btnRow2}>
+              <Button
+                variant="primary"
+                disabled={!aiServerEnabled || generating !== null || quota.remaining === 0}
+                onClick={() => void handleGenerate('daily_briefing')}
+              >
+                <Sparkles size={15} strokeWidth={1.75} aria-hidden="true" />
+                <span>
+                  {generating === 'daily_briefing'
+                    ? 'Gerando...'
+                    : 'Gerar briefing do dia'}
+                </span>
+              </Button>
+              <Button
+                variant="secondary"
+                disabled={!aiServerEnabled || generating !== null || quota.remaining === 0}
+                onClick={() => void handleGenerate('weekly_review')}
+              >
+                {generating === 'weekly_review'
+                  ? 'Analisando...'
+                  : 'Analisar minha semana'}
+              </Button>
+            </div>
+            <p className={styles.quotaNote}>
+              Uso hoje: {quota.usedToday} de {quota.effectiveLimit} gerações disponíveis.
+            </p>
+
+            {briefing ? (
+              <Card>
+                <div className={styles.cardStack}>
+                  <div className={styles.itemTop}>
+                    <h2 className={styles.itemTitle}>{briefing.headline}</h2>
+                    <span className={`${styles.badge} ${styles.badgeOk}`}>
+                      {briefing.availabilityLabel}
+                    </span>
+                  </div>
+                  <p className={styles.briefingText}>{briefing.summary}</p>
+                  {briefing.blockedByAvailability > 0 ? (
+                    <p className={styles.itemMeta}>
+                      {briefing.blockedByAvailability} sugestão(ões) filtrada(s) para respeitar
+                      seu horário atual de sono, trabalho ou viagem.
+                    </p>
+                  ) : null}
+                </div>
+              </Card>
+            ) : null}
 
             {suggestions.length === 0 ? (
               <EmptyState
                 title="Sem sugestões no momento"
-                description="Quando a geração automática for ativada em sprint futuro, elas aparecerão aqui."
+                description="Gere um briefing do dia ou uma análise da semana para receber ações contextualizadas."
               />
             ) : (
               <div className={styles.cardsGrid}>
-                {suggestions.map((s) => (
-                  <Card key={s.id} className={styles.itemCard}>
-                    <div className={styles.itemTop}>
-                      <div>
-                        <h2 className={styles.itemTitle}>{s.title}</h2>
-                        <p className={styles.itemMeta}>{s.description}</p>
+                {suggestions.map((s) => {
+                  const meta = parsePayloadMeta(s.payloadJson);
+                  return (
+                    <Card key={s.id} className={styles.itemCard}>
+                      <div className={styles.itemTop}>
+                        <div>
+                          <div className={styles.titleLine}>
+                            <h2 className={styles.itemTitle}>{s.title}</h2>
+                            {meta.moduleKey && meta.moduleKey !== 'geral' ? (
+                              <span className={styles.moduleTag}>{meta.moduleKey}</span>
+                            ) : null}
+                          </div>
+                          <p className={styles.itemMeta}>{s.description}</p>
+                        </div>
+                        <span
+                          className={`${styles.badge} ${
+                            s.status === 'accepted' || s.status === 'adjusted'
+                              ? styles.badgeOk
+                              : s.status === 'rejected'
+                              ? styles.badgeAlert
+                              : ''
+                          }`}
+                        >
+                          {s.status === 'pending'
+                            ? 'Pendente'
+                            : s.status === 'accepted'
+                            ? 'Aplicada'
+                            : s.status === 'adjusted'
+                            ? 'Ajustada'
+                            : 'Dispensada'}
+                        </span>
                       </div>
-                      <span
-                        className={`${styles.badge} ${
-                          s.status === 'accepted' || s.status === 'adjusted'
-                            ? styles.badgeOk
-                            : s.status === 'rejected'
-                            ? styles.badgeAlert
-                            : ''
-                        }`}
-                      >
-                        {s.status === 'pending'
-                          ? 'Pendente'
-                          : s.status === 'accepted'
-                          ? 'Aceita'
-                          : s.status === 'adjusted'
-                          ? 'Ajustada'
-                          : 'Recusada'}
-                      </span>
-                    </div>
 
-                    {s.status === 'pending' ? (
-                      <div className={styles.btnRow3}>
-                        <Button
-                          size="sm"
-                          variant="primary"
-                          onClick={() => void resolveSuggestion(s.id, 'accepted')}
-                        >
-                          Aceitar
-                        </Button>
-                        <Button
-                          size="sm"
-                          onClick={() => {
-                            setAdjusting(s);
-                            setAdjustTitle(s.title);
-                            setAdjustDesc(s.description);
-                          }}
-                        >
-                          Ajustar
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="danger"
-                          onClick={() => void resolveSuggestion(s.id, 'rejected')}
-                        >
-                          Recusar
-                        </Button>
-                      </div>
-                    ) : null}
-                  </Card>
-                ))}
+                      {s.status === 'pending' ? (
+                        <div className={styles.btnRow3}>
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            disabled={busyId === s.id}
+                            onClick={() =>
+                              void resolveSuggestion(s.id, 'accepted', { applyAction: true })
+                            }
+                          >
+                            Aplicar
+                          </Button>
+                          <Button
+                            size="sm"
+                            disabled={busyId === s.id}
+                            onClick={() => {
+                              setAdjusting(s);
+                              setAdjustTitle(s.title);
+                              setAdjustDesc(s.description);
+                            }}
+                          >
+                            Ajustar
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            disabled={busyId === s.id}
+                            onClick={() => void resolveSuggestion(s.id, 'rejected')}
+                          >
+                            Dispensar
+                          </Button>
+                        </div>
+                      ) : null}
+                    </Card>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -413,7 +874,7 @@ export function AiCenterView() {
             {jobs.length === 0 ? (
               <EmptyState
                 title="Nenhum agendamento"
-                description="Configure horários para os disparos do Heartbeat Cron."
+                description="Configure horários para os disparos automáticos respeitando sua disponibilidade."
               />
             ) : (
               <div className={styles.cardsGrid}>
@@ -594,7 +1055,7 @@ export function AiCenterView() {
             checked={jobTriggerAll}
             onChange={setJobTriggerAll}
             label="Gerar novas conquistas ao concluir atuais"
-            description="Avaliado pelo Heartbeat Cron quando IA estiver ativa."
+            description="Respeita automaticamente janelas de sono, trabalho e viagem."
           />
           <Button type="submit" variant="primary" fullWidth>
             Salvar agendamento
