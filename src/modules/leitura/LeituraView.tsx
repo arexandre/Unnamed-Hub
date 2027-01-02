@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { BookOpen, Check, Plus, Trash2 } from 'lucide-react';
+import { BookOpen, Check, Plus, Search, Trash2 } from 'lucide-react';
 import { useSession } from '@/core/SessionProvider';
 import { computeReadingSessionDelta, type ReadingInputMode } from '@/core/sprint2/leitura';
 import type { BookStatus, D1Book, LeituraApiResponse } from '@/core/sprint2/types';
@@ -45,6 +45,17 @@ export function LeituraView() {
   const [bookCurrentPage, setBookCurrentPage] = useState('0');
   const [bookStatus, setBookStatus] = useState<BookStatus>('reading');
   const [bookBusy, setBookBusy] = useState(false);
+  const [olQuery, setOlQuery] = useState('');
+  const [olSearching, setOlSearching] = useState(false);
+  const [olResults, setOlResults] = useState<
+    Array<{
+      key: string;
+      title: string;
+      author: string;
+      totalPages: number | null;
+      firstPublishYear: number | null;
+    }>
+  >([]);
 
   const loadData = useCallback(async () => {
     try {
@@ -595,6 +606,63 @@ export function LeituraView() {
         title={editingBookId ? 'Editar livro' : 'Novo livro'}
       >
         <form onSubmit={(e) => void handleSaveBook(e)} className={styles.form}>
+          {!editingBookId ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: 10, borderRadius: 10, background: 'var(--bg-subtle)', border: '1px solid var(--border-subtle)' }}>
+              <span style={{ fontSize: '0.78rem', fontWeight: 600 }}>
+                Buscar livro (Open Library — opcional)
+              </span>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <input
+                  type="text"
+                  placeholder="Título ou ISBN (ex.: Hábitos Atômicos)"
+                  value={olQuery}
+                  onChange={(e) => setOlQuery(e.target.value)}
+                  style={{ flex: 1, padding: '6px 10px', borderRadius: 8, border: '1px solid var(--border-subtle)', background: 'var(--surface)', color: 'var(--text)', fontSize: '0.84rem' }}
+                />
+                <Button
+                  size="sm"
+                  type="button"
+                  variant="secondary"
+                  disabled={olSearching || !olQuery.trim()}
+                  onClick={() => {
+                    if (!olQuery.trim()) return;
+                    setOlSearching(true);
+                    void fetch(`/api/catalogs/books?q=${encodeURIComponent(olQuery.trim())}`)
+                      .then((r) => r.json())
+                      .then((j: { ok?: boolean; items?: typeof olResults }) => {
+                        if (j.ok && Array.isArray(j.items)) {
+                          setOlResults(j.items);
+                        }
+                      })
+                      .finally(() => setOlSearching(false));
+                  }}
+                >
+                  <Search size={13} aria-hidden="true" />
+                  {olSearching ? 'Buscando...' : 'Buscar'}
+                </Button>
+              </div>
+              {olResults.length > 0 ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 150, overflowY: 'auto' }}>
+                  {olResults.map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => {
+                        setBookTitle(item.title);
+                        setBookAuthor(item.author);
+                        if (item.totalPages) setBookTotalPages(String(item.totalPages));
+                        setOlResults([]);
+                      }}
+                      style={{ textAlign: 'left', padding: '6px 8px', borderRadius: 6, border: '1px solid var(--border-subtle)', background: 'var(--surface)', color: 'var(--text)', cursor: 'pointer', fontSize: '0.82rem' }}
+                    >
+                      <strong>{item.title}</strong> — {item.author}
+                      {item.totalPages ? ` (${item.totalPages} págs)` : ''}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
           <Input
             id="book-title"
             label="Título"

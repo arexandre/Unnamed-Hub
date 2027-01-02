@@ -64,6 +64,16 @@ export function SettingsSegurancaView() {
   const [feedback, setFeedback] = useState('');
   const [tone, setTone] = useState<'ok' | 'err'>('ok');
 
+  const [integDiag, setIntegDiag] = useState<{
+    secrets: Record<string, boolean>;
+    counts: { foods: number; shoppingStaples: number; skincareProducts: number; exercises: number };
+  } | null>(null);
+  const [pingResults, setPingResults] = useState<
+    Record<string, { ok: boolean; latencyMs: number; status: number | null }>
+  >({});
+  const [pingBusy, setPingBusy] = useState(false);
+  const [seedBusy, setSeedBusy] = useState(false);
+
   const show = useCallback((msg: string, t: 'ok' | 'err' = 'ok') => {
     setFeedback(msg);
     setTone(t);
@@ -85,10 +95,11 @@ export function SettingsSegurancaView() {
 
   const loadAll = useCallback(async () => {
     try {
-      const [pRes, lRes, sRes] = await Promise.all([
+      const [pRes, lRes, sRes, iRes] = await Promise.all([
         fetch('/api/admin/policies', { cache: 'no-store' }),
         fetch('/api/admin/lockouts', { cache: 'no-store' }),
         fetch('/api/system/status', { cache: 'no-store' }),
+        fetch('/api/admin/integrations/ping', { cache: 'no-store' }),
       ]);
       if (pRes.ok) {
         const d = (await pRes.json()) as { policies?: SystemPolicies };
@@ -101,6 +112,16 @@ export function SettingsSegurancaView() {
       if (sRes.ok) {
         const d = (await sRes.json()) as SystemStatusPayload;
         setSysStatus(d);
+      }
+      if (iRes.ok) {
+        const d = (await iRes.json()) as {
+          ok?: boolean;
+          secrets?: Record<string, boolean>;
+          counts?: { foods: number; shoppingStaples: number; skincareProducts: number; exercises: number };
+        };
+        if (d.ok && d.secrets && d.counts) {
+          setIntegDiag({ secrets: d.secrets, counts: d.counts });
+        }
       }
       await loadTgStatus(tgLevelFilter, tgCategoryFilter);
     } catch {
@@ -491,6 +512,131 @@ export function SettingsSegurancaView() {
                 ))}
               </div>
             )}
+          </div>
+        </Card>
+
+        <SectionHeader title="Integrações & Chaves" />
+        <Card>
+          <div className={styles.sectionBody}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span className={styles.muted}>Segredos configurados no Worker</span>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={pingBusy}
+                  onClick={() => {
+                    setPingBusy(true);
+                    void fetch('/api/admin/integrations/ping', { method: 'POST' })
+                      .then((r) => r.json())
+                      .then((j: { ok?: boolean; pings?: typeof pingResults }) => {
+                        if (j.ok && j.pings) {
+                          setPingResults(j.pings);
+                          show('Conectividade das APIs externas verificada.');
+                        }
+                      })
+                      .catch(() => show('Erro ao testar conectividade.', 'err'))
+                      .finally(() => setPingBusy(false));
+                  }}
+                >
+                  {pingBusy ? 'Testando...' : 'Testar conectividade'}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  disabled={seedBusy}
+                  onClick={() => {
+                    setSeedBusy(true);
+                    void fetch('/api/admin/catalogs/seed', { method: 'POST' })
+                      .then((r) => r.json())
+                      .then((j: { ok?: boolean; counts?: { foods: number; shoppingStaples: number; skincareProducts: number; exercises: number } }) => {
+                        if (j.ok && j.counts) {
+                          setIntegDiag((prev) =>
+                            prev ? { ...prev, counts: j.counts! } : { secrets: {}, counts: j.counts! }
+                          );
+                          show('Catálogos base sincronizados no D1.');
+                        }
+                      })
+                      .catch(() => show('Erro ao popular catálogos.', 'err'))
+                      .finally(() => setSeedBusy(false));
+                  }}
+                >
+                  {seedBusy ? 'Sincronizando...' : 'Popular / Atualizar catálogos base'}
+                </Button>
+              </div>
+            </div>
+
+            <div className={styles.diagGrid}>
+              {(
+                [
+                  'GEMINI_API_KEY',
+                  'TELEGRAM_BOT_TOKEN',
+                  'TELEGRAM_WEBHOOK_SECRET',
+                  'AUTH_SESSION_SECRET',
+                ] as const
+              ).map((keyName) => (
+                <div key={keyName} className={styles.diagBox}>
+                  <span className={styles.diagLabel}>{keyName}</span>
+                  <span className={styles.diagValue}>
+                    {integDiag?.secrets?.[keyName] ? 'Configurada' : 'Ausente'}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            <span className={styles.muted} style={{ marginTop: 8 }}>
+              APIs gratuitas (Zero Chave)
+            </span>
+            <div className={styles.diagGrid}>
+              {(
+                [
+                  ['open_meteo', 'Open-Meteo (Clima)'],
+                  ['open_food_facts', 'Open Food Facts (Nutrição)'],
+                  ['open_beauty_facts', 'Open Beauty Facts (Cosméticos)'],
+                  ['open_library', 'Open Library (Livros)'],
+                ] as const
+              ).map(([key, label]) => {
+                const ping = pingResults[key];
+                return (
+                  <div key={key} className={styles.diagBox}>
+                    <span className={styles.diagLabel}>{label}</span>
+                    <span className={styles.diagValue}>
+                      {ping
+                        ? ping.ok
+                          ? `Online (${ping.latencyMs}ms)`
+                          : `Falha (${ping.status ?? 'timeout'})`
+                        : 'Sem chave · Pronto'}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+
+            <span className={styles.muted} style={{ marginTop: 8 }}>
+              Catálogos no D1
+            </span>
+            <div className={styles.diagGrid}>
+              <div className={styles.diagBox}>
+                <span className={styles.diagLabel}>catalog_foods (TACO + OFF)</span>
+                <span className={styles.diagValue}>{integDiag?.counts.foods ?? 0} itens</span>
+              </div>
+              <div className={styles.diagBox}>
+                <span className={styles.diagLabel}>catalog_shopping_staples</span>
+                <span className={styles.diagValue}>
+                  {integDiag?.counts.shoppingStaples ?? 0} itens
+                </span>
+              </div>
+              <div className={styles.diagBox}>
+                <span className={styles.diagLabel}>catalog_skincare_products</span>
+                <span className={styles.diagValue}>
+                  {integDiag?.counts.skincareProducts ?? 0} itens
+                </span>
+              </div>
+              <div className={styles.diagBox}>
+                <span className={styles.diagLabel}>catalog_exercises</span>
+                <span className={styles.diagValue}>{integDiag?.counts.exercises ?? 0} itens</span>
+              </div>
+            </div>
           </div>
         </Card>
       </div>

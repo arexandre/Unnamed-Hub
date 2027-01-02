@@ -96,6 +96,20 @@ export function AddProductSheet({
   const [catalogQuery, setCatalogQuery] = useState('');
   const [catalogFocused, setCatalogFocused] = useState(false);
   const [selectedCatalogName, setSelectedCatalogName] = useState<string | null>(null);
+  const [dbCatalogItems, setDbCatalogItems] = useState<CatalogProductEntry[]>([]);
+  const [externalSkincare, setExternalSkincare] = useState<
+    Array<{
+      id: string;
+      source: 'open_beauty_facts';
+      barcode: string | null;
+      name: string;
+      brand: string;
+      volume: string;
+      inciRaw: string;
+      suggestedActives: ActiveIngredientId[];
+    }>
+  >([]);
+  const [obfSearching, setObfSearching] = useState(false);
 
   // Actives search
   const [activeQuery, setActiveQuery] = useState('');
@@ -329,13 +343,89 @@ export function AddProductSheet({
               </p>
             ) : (
               <>
-                <Input
-                  id="avp-catalog-search"
-                  placeholder="Buscar ex.: Principia, Creamy, CeraVe, niacinamida..."
-                  value={catalogQuery}
-                  onFocus={() => setCatalogFocused(true)}
-                  onChange={(e) => setCatalogQuery(e.target.value)}
-                />
+                <div style={{ display: 'flex', gap: 6, alignItems: 'flex-end' }}>
+                  <div style={{ flex: 1 }}>
+                    <Input
+                      id="avp-catalog-search"
+                      placeholder="Buscar ex.: Principia, Creamy, CeraVe, ou cód. barras..."
+                      value={catalogQuery}
+                      onFocus={() => setCatalogFocused(true)}
+                      onChange={(e) => setCatalogQuery(e.target.value)}
+                    />
+                  </div>
+                  <Button
+                    size="sm"
+                    type="button"
+                    variant="secondary"
+                    disabled={obfSearching || !catalogQuery.trim()}
+                    onClick={() => {
+                      if (!catalogQuery.trim()) return;
+                      setObfSearching(true);
+                      void fetch(
+                        `/api/catalogs/skincare?q=${encodeURIComponent(catalogQuery.trim())}&includeExternal=1`
+                      )
+                        .then((r) => r.json())
+                        .then((j: { ok?: boolean; items?: CatalogProductEntry[]; external?: typeof externalSkincare }) => {
+                          if (j.ok) {
+                            if (Array.isArray(j.items)) setDbCatalogItems(j.items);
+                            if (Array.isArray(j.external)) setExternalSkincare(j.external);
+                          }
+                        })
+                        .finally(() => setObfSearching(false));
+                    }}
+                  >
+                    <Search size={13} aria-hidden="true" />
+                    {obfSearching ? 'Buscando...' : 'Buscar fora / cód. barras'}
+                  </Button>
+                </div>
+                {externalSkincare.length > 0 ? (
+                  <div className={styles.dropdownList} role="listbox" aria-label="Open Beauty Facts">
+                    {externalSkincare.map((ext) => (
+                      <button
+                        key={ext.id}
+                        type="button"
+                        role="option"
+                        aria-selected={false}
+                        className={styles.dropdownItem}
+                        onClick={() => {
+                          setName(ext.name);
+                          setBrand(ext.brand);
+                          setVolume(ext.volume || '30ml');
+                          setKeyActives(ext.suggestedActives.slice(0, 6));
+                          setSelectedCatalogName(`${ext.brand || 'OBF'} · ${ext.name}`);
+                          setExternalSkincare([]);
+                          setCatalogQuery('');
+                          void fetch('/api/catalogs/skincare', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                              id: ext.id,
+                              source: 'open_beauty_facts',
+                              barcode: ext.barcode,
+                              name: ext.name,
+                              brand: ext.brand,
+                              volume: ext.volume,
+                              keyActives: ext.suggestedActives,
+                              inciRaw: ext.inciRaw,
+                            }),
+                          }).catch(() => {});
+                        }}
+                      >
+                        <span className={styles.dropdownTitle}>
+                          [OBF] {ext.brand ? `${ext.brand} · ` : ''}{ext.name}
+                        </span>
+                        <span className={styles.dropdownMeta}>
+                          {ext.volume} ·{' '}
+                          {ext.suggestedActives.length > 0
+                            ? ext.suggestedActives
+                                .map((id) => ACTIVES_COMPENDIUM[id]?.name ?? id)
+                                .join(', ')
+                            : 'Sem ativos mapeados (edite abaixo)'}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
                 {catalogSuggestions.length > 0 ? (
                   <div className={styles.dropdownList} role="listbox" aria-label="Produtos prontos">
                     {catalogSuggestions.map((entry) => (

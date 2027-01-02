@@ -2,8 +2,12 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Droplets, Plus, Settings2, Star, Trash2 } from 'lucide-react';
+import { Droplets, Plus, Search, Settings2, Star, Trash2 } from 'lucide-react';
 import { useSession } from '@/core/SessionProvider';
+import {
+  computeNutritionForGrams,
+  computeNutritionForServings,
+} from '@/core/catalogs/nutritionCalc';
 import {
   getMealSlotLabel,
   MEAL_SLOTS,
@@ -48,6 +52,45 @@ export function CompaneroView() {
   const [tProtein, setTProtein] = useState('140');
   const [tWater, setTWater] = useState('2500');
   const [targetsBusy, setTargetsBusy] = useState(false);
+
+  // Food catalog search state
+  const [foodQuery, setFoodQuery] = useState('');
+  const [foodResults, setFoodResults] = useState<
+    Array<{
+      id: string;
+      source: 'taco_br' | 'open_food_facts' | 'custom';
+      barcode: string | null;
+      name: string;
+      brand: string;
+      category: string;
+      kcalPer100g: number;
+      proteinGPer100g: number;
+      carbsGPer100g: number;
+      fatGPer100g: number;
+      fiberGPer100g: number;
+      sodiumMgPer100g: number;
+      servingLabel: string;
+      servingGrams: number;
+    }>
+  >([]);
+  const [foodSearching, setFoodSearching] = useState(false);
+  const [selectedFood, setSelectedFood] = useState<{
+    id: string;
+    source: 'taco_br' | 'open_food_facts' | 'custom';
+    barcode: string | null;
+    name: string;
+    brand: string;
+    kcalPer100g: number;
+    proteinGPer100g: number;
+    carbsGPer100g: number;
+    fatGPer100g: number;
+    fiberGPer100g: number;
+    sodiumMgPer100g: number;
+    servingLabel: string;
+    servingGrams: number;
+  } | null>(null);
+  const [portionMode, setPortionMode] = useState<'grams' | 'servings'>('servings');
+  const [portionAmount, setPortionAmount] = useState('1');
 
   const loadData = useCallback(async () => {
     try {
@@ -453,6 +496,165 @@ export function CompaneroView() {
                         {slot.label}
                       </button>
                     ))}
+                  </div>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: 10, borderRadius: 10, background: 'var(--bg-subtle)', border: '1px solid var(--border-subtle)' }}>
+                    <span className={styles.fieldLabelNoMargin}>
+                      Tabela Nutricional (TACO / Embalados)
+                    </span>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      <input
+                        type="text"
+                        placeholder="Buscar alimento ou cód. barras (ex.: frango, arroz, 789...)"
+                        value={foodQuery}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setFoodQuery(val);
+                          if (!val.trim()) {
+                            setFoodResults([]);
+                            return;
+                          }
+                          void fetch(`/api/catalogs/foods?q=${encodeURIComponent(val.trim())}`)
+                            .then((r) => r.json())
+                            .then((j: { ok?: boolean; items?: typeof foodResults }) => {
+                              if (j.ok && Array.isArray(j.items)) {
+                                setFoodResults(j.items);
+                              }
+                            })
+                            .catch(() => {});
+                        }}
+                        style={{ flex: '1 1 180px', padding: '7px 10px', borderRadius: 8, border: '1px solid var(--border-subtle)', background: 'var(--surface)', color: 'var(--text)', fontSize: '0.85rem' }}
+                      />
+                      <Button
+                        size="sm"
+                        type="button"
+                        variant="secondary"
+                        disabled={foodSearching || !foodQuery.trim()}
+                        onClick={() => {
+                          if (!foodQuery.trim()) return;
+                          setFoodSearching(true);
+                          void fetch(
+                            `/api/catalogs/foods?q=${encodeURIComponent(foodQuery.trim())}&includeExternal=1`
+                          )
+                            .then((r) => r.json())
+                            .then((j: { ok?: boolean; items?: typeof foodResults; external?: typeof foodResults }) => {
+                              if (j.ok) {
+                                setFoodResults([...(j.items ?? []), ...(j.external ?? [])]);
+                              }
+                            })
+                            .finally(() => setFoodSearching(false));
+                        }}
+                      >
+                        <Search size={13} aria-hidden="true" />
+                        {foodSearching ? 'Buscando...' : 'Embalado / EAN'}
+                      </Button>
+                    </div>
+
+                    {foodResults.length > 0 ? (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 170, overflowY: 'auto' }}>
+                        {foodResults.slice(0, 8).map((food) => (
+                          <button
+                            key={food.id}
+                            type="button"
+                            onClick={() => {
+                              setSelectedFood(food);
+                              setPortionMode('servings');
+                              setPortionAmount('1');
+                              const calc = computeNutritionForServings(food, 1);
+                              setTitle(food.brand ? `${food.name} (${food.brand})` : food.name);
+                              setKcal(String(calc.kcal));
+                              setProteinG(String(calc.proteinG));
+                              setFoodResults([]);
+                              if (food.source === 'open_food_facts') {
+                                void fetch('/api/catalogs/foods', {
+                                  method: 'POST',
+                                  headers: { 'Content-Type': 'application/json' },
+                                  body: JSON.stringify(food),
+                                }).catch(() => {});
+                              }
+                            }}
+                            style={{ textAlign: 'left', padding: '6px 8px', borderRadius: 6, border: '1px solid var(--border-subtle)', background: 'var(--surface)', color: 'var(--text)', cursor: 'pointer', fontSize: '0.82rem' }}
+                          >
+                            <strong>{food.name}</strong>
+                            {food.brand ? ` · ${food.brand}` : ''}{' '}
+                            <span className={styles.meta}>
+                              ({food.source === 'open_food_facts' ? 'OFF' : food.source === 'custom' ? 'Meu' : 'TACO'} · {food.kcalPer100g} kcal/100g · {food.proteinGPer100g}g prot)
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
+
+                    {selectedFood ? (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 4, borderTop: '1px solid var(--border-subtle)' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                          <span style={{ fontSize: '0.8rem', fontWeight: 600 }}>
+                            {selectedFood.name} ({selectedFood.servingLabel})
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedFood(null)}
+                            style={{ fontSize: '0.75rem', color: 'var(--text-muted)', background: 'none', border: 'none', cursor: 'pointer' }}
+                          >
+                            Limpar
+                          </button>
+                        </div>
+                        <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                          <select
+                            value={portionMode}
+                            onChange={(e) => {
+                              const nextMode = e.target.value as 'grams' | 'servings';
+                              setPortionMode(nextMode);
+                              const amt = nextMode === 'grams' ? selectedFood.servingGrams : 1;
+                              setPortionAmount(String(amt));
+                              const calc =
+                                nextMode === 'grams'
+                                  ? computeNutritionForGrams(selectedFood, amt)
+                                  : computeNutritionForServings(selectedFood, amt);
+                              setKcal(String(calc.kcal));
+                              setProteinG(String(calc.proteinG));
+                            }}
+                            style={{ padding: '5px 8px', borderRadius: 6, border: '1px solid var(--border-subtle)', background: 'var(--surface)', color: 'var(--text)', fontSize: '0.8rem' }}
+                          >
+                            <option value="servings">Porções ({selectedFood.servingGrams}g)</option>
+                            <option value="grams">Gramas (g)</option>
+                          </select>
+                          <input
+                            type="number"
+                            step="0.5"
+                            min={0.1}
+                            value={portionAmount}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setPortionAmount(val);
+                              const num = Number(val);
+                              if (Number.isFinite(num) && num > 0) {
+                                const calc =
+                                  portionMode === 'grams'
+                                    ? computeNutritionForGrams(selectedFood, num)
+                                    : computeNutritionForServings(selectedFood, num);
+                                setKcal(String(calc.kcal));
+                                setProteinG(String(calc.proteinG));
+                              }
+                            }}
+                            style={{ width: 80, padding: '5px 8px', borderRadius: 6, border: '1px solid var(--border-subtle)', background: 'var(--surface)', color: 'var(--text)', fontSize: '0.8rem' }}
+                          />
+                          {(() => {
+                            const num = Number(portionAmount);
+                            if (!Number.isFinite(num) || num <= 0) return null;
+                            const calc =
+                              portionMode === 'grams'
+                                ? computeNutritionForGrams(selectedFood, num)
+                                : computeNutritionForServings(selectedFood, num);
+                            return (
+                              <span className={styles.meta}>
+                                Carbo {calc.carbsG}g · Gord {calc.fatG}g · Fibra {calc.fiberG}g
+                              </span>
+                            );
+                          })()}
+                        </div>
+                      </div>
+                    ) : null}
                   </div>
 
                   <Input
