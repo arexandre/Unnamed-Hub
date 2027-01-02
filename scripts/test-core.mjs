@@ -11,7 +11,7 @@ const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-core-test-'));
 async function main() {
   try {
     execSync(
-      `npx tsc src/core/types.ts src/core/time.ts src/core/streak.ts src/core/ai/config.ts src/core/auth/types.ts src/core/auth/permissions.ts src/core/auth/secrets.ts src/core/auth/session.ts src/core/auth/pinHash.ts src/core/auth/d1AuthRules.ts src/core/appearance/googleFonts.ts src/core/appearance/presets.ts src/core/timeWindows.ts src/core/cron/schedule.ts src/core/settings/catalog.ts src/core/settings/cascade.ts src/core/sprint2/progress.ts src/core/sprint2/academia.ts src/core/sprint2/leitura.ts src/core/sprint2/companero.ts src/core/sprint3/inara.ts src/core/sprint3/calendar.ts src/core/sprint4/avenca.ts --outDir "${outDir}" --module commonjs --target ES2022 --moduleResolution node --esModuleInterop --strict --skipLibCheck`,
+      `npx tsc src/core/types.ts src/core/time.ts src/core/streak.ts src/core/ai/config.ts src/core/auth/types.ts src/core/auth/permissions.ts src/core/auth/secrets.ts src/core/auth/session.ts src/core/auth/pinHash.ts src/core/auth/d1AuthRules.ts src/core/appearance/googleFonts.ts src/core/appearance/presets.ts src/core/timeWindows.ts src/core/cron/schedule.ts src/core/settings/catalog.ts src/core/settings/cascade.ts src/core/sprint2/progress.ts src/core/sprint2/academia.ts src/core/sprint2/leitura.ts src/core/sprint2/companero.ts src/core/sprint3/inara.ts src/core/sprint3/calendar.ts src/core/sprint4/avenca.ts src/core/rules/moduleRules.ts --outDir "${outDir}" --module commonjs --target ES2022 --moduleResolution node --esModuleInterop --strict --skipLibCheck`,
       { stdio: 'inherit' }
     );
 
@@ -501,11 +501,11 @@ async function main() {
     assert.equal(isResidentAllowedPath('/api/academia'), false);
     assert.equal(canAccessInaraResidentApi({ role: 'restricted_resident', inHousehold: true }), true);
     assert.equal(canAccessInaraResidentApi({ role: 'restricted_resident', inHousehold: false }), false);
-    assert.equal(canAccessInaraResidentApi({ role: 'admin', inHousehold: false }), true);
+    assert.equal(canAccessInaraResidentApi({ role: 'admin', inHousehold: false }), false);
     assert.equal(canAccessInaraFullApi({ role: 'restricted_resident', inHousehold: true }), false);
     assert.equal(canAccessInaraFullApi({ role: 'full_user', inHousehold: true }), true);
     assert.equal(canAccessInaraFullApi({ role: 'full_user', inHousehold: false }), false);
-    assert.equal(canAccessInaraFullApi({ role: 'admin', inHousehold: false }), true);
+    assert.equal(canAccessInaraFullApi({ role: 'admin', inHousehold: false }), false);
 
     // 19) Sprint 4 — PBKDF2 hashPin / verifyPin & PIN validation
     const { hashPin, verifyPin, validatePinForRole } = require(path.join(outDir, 'auth', 'pinHash.js'));
@@ -728,7 +728,216 @@ async function main() {
     assert.equal(isResidentAllowedPath('/ajustes/admin'), false);
     assert.equal(isResidentAllowedPath('/api/admin/users'), false);
 
-    console.log('CORE_TESTS_PASSED (23 suites)');
+    // 24) Sprint 5 — 3-layer streak evaluation & bonus shield / reward progress
+    const {
+      DEFAULT_STREAK_RULES,
+      DEFAULT_ALL_MODULE_RULES,
+      evaluateDayStatus,
+      evaluateBonusProgress,
+      resolveCompaneroDayTargets,
+      resolveNowBanner,
+      normalizeAcademiaRule,
+    } = require(path.join(outDir, 'rules', 'moduleRules.js'));
+
+    const baseObs = {
+      creatineDone: false,
+      workouts: [],
+      avencaManhaDone: false,
+      avencaNoiteDone: false,
+      totalWaterMl: 0,
+      totalProteinG: 0,
+      readingPagesToday: 0,
+      readingSessionsToday: 0,
+      readingSessionsThisWeek: 0,
+      readingPagesThisWeek: 0,
+      inaraDuePendingCount: 0,
+      inaraCompletedTodayCount: 0,
+    };
+
+    const mondayRules = {
+      ...DEFAULT_ALL_MODULE_RULES,
+      academia: normalizeAcademiaRule({
+        creatineObligation: 'mandatory',
+        creatineTime: '08:00',
+        creatinePoints: 1,
+        weeklySchedule: [
+          { dayOfWeek: 0, sessions: [] },
+          {
+            dayOfWeek: 1,
+            sessions: [
+              { id: 'm1', label: 'Treino Manhã - Pernas', split: 'Inferiores', time: '06:30', slot: 'manha', obligation: 'mandatory', points: 2 },
+              { id: 'm2', label: 'Treino Noite - Superiores', split: 'Superiores', time: '18:30', slot: 'noite', obligation: 'mandatory', points: 2 },
+            ],
+          },
+          { dayOfWeek: 2, sessions: [] },
+          { dayOfWeek: 3, sessions: [{ id: 'w1', label: 'Treino Quarta', split: 'Full Body', time: '07:00', slot: 'manha', obligation: 'mandatory', points: 2 }] },
+          { dayOfWeek: 4, sessions: [] },
+          { dayOfWeek: 5, sessions: [] },
+          { dayOfWeek: 6, sessions: [] },
+        ],
+      }),
+    };
+
+    // Monday 2027-01-04 (dayOfWeek = 1): points >= floor, but missing mandatory -> below_floor
+    const monPartial = evaluateDayStatus({
+      businessDate: '2027-01-04',
+      streakRules: { ...DEFAULT_STREAK_RULES, floorPoints: 3, idealPoints: 7, requireMandatoryForFloor: true },
+      moduleRules: mondayRules,
+      observations: {
+        ...baseObs,
+        creatineDone: true,
+        workouts: [{ splitLabel: 'Inferiores', sessionSlot: 'manha' }],
+        avencaManhaDone: true,
+      },
+    });
+    assert.equal(monPartial.pointsEarned, 4);
+    assert.equal(monPartial.missingMandatoryForFloor, true);
+    assert.equal(monPartial.status, 'below_floor');
+
+    // Same day with requireMandatoryForFloor=false -> floor_met
+    const monFloorNoReq = evaluateDayStatus({
+      businessDate: '2027-01-04',
+      streakRules: { ...DEFAULT_STREAK_RULES, floorPoints: 3, idealPoints: 7, requireMandatoryForFloor: false },
+      moduleRules: mondayRules,
+      observations: {
+        ...baseObs,
+        creatineDone: true,
+        workouts: [{ splitLabel: 'Inferiores', sessionSlot: 'manha' }],
+        avencaManhaDone: true,
+      },
+    });
+    assert.equal(monFloorNoReq.status, 'floor_met');
+
+    // Complete all mandatory -> ideal_met (Dia Estrela)
+    const monStar = evaluateDayStatus({
+      businessDate: '2027-01-04',
+      streakRules: { ...DEFAULT_STREAK_RULES, floorPoints: 3, idealPoints: 7, requireMandatoryForFloor: true },
+      moduleRules: mondayRules,
+      observations: {
+        ...baseObs,
+        creatineDone: true,
+        workouts: [
+          { splitLabel: 'Inferiores', sessionSlot: 'manha' },
+          { splitLabel: 'Superiores', sessionSlot: 'noite' },
+        ],
+        avencaManhaDone: true,
+        avencaNoiteDone: true,
+        totalWaterMl: 3200,
+      },
+    });
+    assert.equal(monStar.mandatoryDone, monStar.mandatoryTotal);
+    assert.equal(monStar.status, 'ideal_met');
+    assert.equal(monStar.companeroDay.dayType, 'double_training');
+
+    // Bonus shields & custom reward calculation
+    const bonus = evaluateBonusProgress({
+      streakRules: {
+        ...DEFAULT_STREAK_RULES,
+        bonusShieldEnabled: true,
+        bonusIdealDaysForShield: 5,
+        maxShields: 3,
+        customRewardEnabled: true,
+        customRewardTitle: 'Jantar especial',
+        customRewardTargetDays: 7,
+        customRewardRedeemedCount: 1,
+      },
+      idealDaysTotal: 14,
+      shieldsConsumed: 0,
+    });
+    assert.equal(bonus.earnedShields, 2);
+    assert.equal(bonus.availableShields, 2);
+    assert.equal(bonus.idealDaysTowardNextShield, 4);
+    assert.equal(bonus.customRewardAvailableDays, 7);
+    assert.equal(bonus.customRewardCanRedeem, true);
+
+    // 25) Sprint 5 — Multi-session Academia schedule & Now Banner resolver
+    const sundayRest = evaluateDayStatus({
+      businessDate: '2027-01-03', // Sunday
+      streakRules: DEFAULT_STREAK_RULES,
+      moduleRules: mondayRules,
+      observations: baseObs,
+    });
+    assert.equal(sundayRest.isRestDay, true);
+    assert.equal(sundayRest.expectedItems.filter((i) => i.actionKind === 'treino').length, 0);
+
+    const banner = resolveNowBanner({
+      expectedItems: monPartial.expectedItems,
+      currentHhmm: '18:10',
+      dayStatus: monPartial.status,
+    });
+    assert.equal(banner.mode, 'now_mandatory');
+    assert.equal(banner.item?.title, 'Treino Noite - Superiores');
+
+    const bannerAllDone = resolveNowBanner({
+      expectedItems: monStar.expectedItems.map((i) => ({ ...i, done: true })),
+      currentHhmm: '22:00',
+      dayStatus: 'ideal_met',
+    });
+    assert.equal(bannerAllDone.mode, 'all_done');
+
+    // 26) Sprint 5 — Compañero dynamic day-type targets
+    const doubleTarget = resolveCompaneroDayTargets({
+      businessDate: '2027-01-04', // Monday (2 sessions)
+      academiaRule: mondayRules.academia,
+      companeroRule: DEFAULT_ALL_MODULE_RULES.companero,
+    });
+    assert.equal(doubleTarget.dayType, 'double_training');
+    assert.equal(doubleTarget.targets.waterMlTarget, 3200);
+    assert.equal(doubleTarget.bonusReserveAutoActive, false);
+
+    const weekendTarget = resolveCompaneroDayTargets({
+      businessDate: '2027-01-09', // Saturday
+      academiaRule: mondayRules.academia,
+      companeroRule: DEFAULT_ALL_MODULE_RULES.companero,
+    });
+    assert.equal(weekendTarget.dayType, 'weekend_rest');
+    assert.equal(weekendTarget.bonusReserveAutoActive, true);
+
+    const defaultWeekday = resolveCompaneroDayTargets({
+      businessDate: '2027-01-06', // Wednesday (1 session)
+      academiaRule: mondayRules.academia,
+      companeroRule: DEFAULT_ALL_MODULE_RULES.companero,
+    });
+    assert.equal(defaultWeekday.dayType, 'default');
+    assert.equal(defaultWeekday.targets.dailyKcalBase, 2000);
+
+    // 27) Sprint 5 — Strict admin isolation
+    const {
+      isAdminAllowedPath,
+      requirePersonalUser,
+      ADMIN_ACCOUNT_RESTRICTED_CODE,
+    } = require(path.join(outDir, 'auth', 'permissions.js'));
+    assert.equal(requirePersonalUser({ role: 'admin' }).ok, false);
+    assert.equal(requirePersonalUser({ role: 'admin' }).code, ADMIN_ACCOUNT_RESTRICTED_CODE);
+    assert.equal(requirePersonalUser({ role: 'admin' }).status, 403);
+    assert.equal(requirePersonalUser({ role: 'restricted_resident' }).ok, false);
+    assert.equal(requirePersonalUser({ role: 'full_user' }).ok, true);
+    assert.equal(isAdminAllowedPath('/ajustes/admin'), true);
+    assert.equal(isAdminAllowedPath('/ajustes/dados'), true);
+    assert.equal(isAdminAllowedPath('/ajustes/aparencia'), true);
+    assert.equal(isAdminAllowedPath('/ajustes/geral'), true);
+    assert.equal(isAdminAllowedPath('/ia'), true);
+    assert.equal(isAdminAllowedPath('/api/admin/users'), true);
+    assert.equal(isAdminAllowedPath('/api/export'), true);
+    assert.equal(isAdminAllowedPath('/api/appearance'), true);
+    assert.equal(isAdminAllowedPath('/api/system/status'), true);
+    assert.equal(isAdminAllowedPath('/api/ai/memory'), true);
+    assert.equal(isAdminAllowedPath('/api/settings'), true);
+    assert.equal(isAdminAllowedPath('/'), false);
+    assert.equal(isAdminAllowedPath('/academia'), false);
+    assert.equal(isAdminAllowedPath('/avenca'), false);
+    assert.equal(isAdminAllowedPath('/calendario'), false);
+    assert.equal(isAdminAllowedPath('/progresso'), false);
+    assert.equal(isAdminAllowedPath('/ajustes/regras'), false);
+    assert.equal(isAdminAllowedPath('/api/events'), false);
+    assert.equal(isAdminAllowedPath('/api/academia'), false);
+    assert.equal(isAdminAllowedPath('/api/avenca'), false);
+    assert.equal(isAdminAllowedPath('/api/progress'), false);
+    assert.equal(isAdminAllowedPath('/api/rules'), false);
+    assert.equal(isAdminAllowedPath('/api/calendar'), false);
+    assert.equal(isAdminAllowedPath('/api/inara/tasks'), false);
+
+    console.log('CORE_TESTS_PASSED (27 suites)');
   } finally {
     fs.rmSync(outDir, { recursive: true, force: true });
   }
