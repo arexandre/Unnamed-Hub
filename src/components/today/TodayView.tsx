@@ -23,7 +23,12 @@ import { resolveNowBanner, type ExpectedDayItem } from '@/core/rules/moduleRules
 import type { D1NutritionPreset } from '@/core/sprint2/types';
 import { formatLogicalDatePtBr, formatShortDate } from '@/core/time';
 import { formatSaoPauloHhmm } from '@/core/timeWindows';
+import {
+  HUB_MODULE_MAP,
+  type HubModuleRegistryEntry,
+} from '@/core/modules/registry';
 import { ModuleIcon } from '@/components/shell/moduleIcons';
+import { ModuleQuickMenuSheet } from '@/components/shell/ModuleQuickMenuSheet';
 import { PageHeader } from '@/components/shell/PageHeader';
 import { BrandMark } from '@/components/ui/BrandMark';
 import { Button } from '@/components/ui/Button';
@@ -66,6 +71,7 @@ export function TodayView() {
   const [railExpanded, setRailExpanded] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [redeeming, setRedeeming] = useState(false);
+  const [quickModuleSheet, setQuickModuleSheet] = useState<HubModuleRegistryEntry | null>(null);
 
   useEffect(() => {
     const node = sentinelRef.current;
@@ -364,6 +370,8 @@ export function TodayView() {
   const agendaTomorrow = progressData?.agendaPreview?.tomorrow ?? [];
 
   function renderExpectedRow(item: ExpectedDayItem) {
+    const modEntry = HUB_MODULE_MAP[item.moduleKey];
+    const hasQuickMenu = Boolean(modEntry?.quickActions && modEntry.quickActions.length > 0);
     const canQuickComplete =
       !item.done &&
       item.actionKind !== 'proteina' &&
@@ -374,18 +382,38 @@ export function TodayView() {
 
     return (
       <div key={item.id} className={`${styles.row} ${item.done ? styles.rowDone : ''}`}>
-        <Link href={item.href} className={styles.rowLink}>
-          <span className={styles.iconBox}>
-            <ModuleIcon id={item.moduleKey} />
-          </span>
-          <span className={styles.rowCopy}>
-            <span className={styles.rowTitle}>
-              {item.title}
-              <span className={styles.timeTag}>{item.time}</span>
+        {hasQuickMenu ? (
+          <button
+            type="button"
+            className={styles.rowLink}
+            style={{ textAlign: 'left' }}
+            onClick={() => setQuickModuleSheet(modEntry)}
+          >
+            <span className={styles.iconBox}>
+              <ModuleIcon id={item.moduleKey} />
             </span>
-            <span className={styles.rowMeta}>{item.subtitle}</span>
-          </span>
-        </Link>
+            <span className={styles.rowCopy}>
+              <span className={styles.rowTitle}>
+                {item.title}
+                <span className={styles.timeTag}>{item.time}</span>
+              </span>
+              <span className={styles.rowMeta}>{item.subtitle} · Atalhos</span>
+            </span>
+          </button>
+        ) : (
+          <Link href={item.href} className={styles.rowLink}>
+            <span className={styles.iconBox}>
+              <ModuleIcon id={item.moduleKey} />
+            </span>
+            <span className={styles.rowCopy}>
+              <span className={styles.rowTitle}>
+                {item.title}
+                <span className={styles.timeTag}>{item.time}</span>
+              </span>
+              <span className={styles.rowMeta}>{item.subtitle}</span>
+            </span>
+          </Link>
+        )}
 
         {item.done ? (
           <button
@@ -657,6 +685,20 @@ export function TodayView() {
               </button>
             ))}
 
+            {isModuleAllowed('avenca') ? (
+              <button
+                type="button"
+                className={styles.railCard}
+                onClick={() => setQuickModuleSheet(HUB_MODULE_MAP.avenca)}
+              >
+                <span className={styles.railCardTop}>
+                  <ModuleIcon id="avenca" size={16} />
+                </span>
+                <span className={styles.railCardTitle}>Avenca · Lavabo</span>
+                <span className={styles.railCardMeta}>Menu rápido · 1 toque</span>
+              </button>
+            ) : null}
+
             <Link href="/calendario" className={styles.railCard}>
               <span className={styles.railCardTop}>
                 <CalendarDays size={16} strokeWidth={1.75} aria-hidden="true" />
@@ -702,7 +744,7 @@ export function TodayView() {
                 title="Opcionais & Bônus"
                 action={
                   <Link href="/apps" className={styles.inlineLink}>
-                    Todos os apps
+                    Todos os módulos
                   </Link>
                 }
               />
@@ -727,7 +769,7 @@ export function TodayView() {
                 </Link>
               ) : null}
               <Link href="/apps" className={styles.inlineLink}>
-                Apps
+                Módulos
               </Link>
               <Link href="/metas" className={styles.inlineLink}>
                 Metas
@@ -945,6 +987,11 @@ export function TodayView() {
           </aside>
         </div>
       </div>
+
+      <ModuleQuickMenuSheet
+        module={quickModuleSheet}
+        onClose={() => setQuickModuleSheet(null)}
+      />
     </>
   );
 }

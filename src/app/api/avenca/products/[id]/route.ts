@@ -22,7 +22,7 @@ const VALID_STYLES = new Set<string>(AVENCA_BOTTLE_STYLES.map((s) => s.key));
 const VALID_TONES = new Set<string>(AVENCA_BOTTLE_TONES.map((t) => t.key));
 const VALID_STATUS = new Set<string>(['active', 'low', 'archived']);
 const VALID_ZONES = new Set<string>(['face', 'body', 'face_body', 'targeted']);
-const VALID_PERIODS = new Set<string>(['morning', 'night', 'daily', 'weekly']);
+const VALID_PERIODS = new Set<string>(['day', 'night', 'morning', 'daily', 'weekly', 'occasional']);
 
 export async function PATCH(
   request: Request,
@@ -298,7 +298,7 @@ export async function PATCH(
     accentColor: nextAccentColor,
     activeIngredient,
     keyActives,
-    usagePeriod: nextUsagePeriod.length > 0 ? nextUsagePeriod : ['daily'],
+    usagePeriod: nextUsagePeriod,
     intensityLevel,
     intensityPendingAi,
     waitTimeSeconds: nextWait,

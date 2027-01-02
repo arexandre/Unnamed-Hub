@@ -37,7 +37,7 @@ import {
   SPF_MAX_DAILY,
 } from '@/core/avenca/clinicalEngine';
 import { buildLabNotifications } from '@/core/avenca/labNotifications';
-import { AVENCA_NAV_ITEMS, avencaHref } from '@/core/avenca/navigation';
+import { avencaHref } from '@/core/avenca/navigation';
 import type {
   AvencaOverviewFullResponse,
   AvencaSubview,
@@ -157,6 +157,9 @@ export function AvencaWorkspace({
     const params = new URLSearchParams(window.location.search);
     if (params.get('player') === '1' || activeSubview === 'rotina') {
       setPlayerOpen(true);
+    }
+    if (params.get('pulse') === '1') {
+      setPulseSheetOpen(true);
     }
   }, [activeSubview]);
 
@@ -525,25 +528,6 @@ export function AvencaWorkspace({
             {feedback}
           </p>
         ) : null}
-
-        {/* Sub-navegação portátil da Avenca */}
-        <nav className={styles.subNavWrap} aria-label="Navegação do módulo Avenca">
-          {AVENCA_NAV_ITEMS.map((item) => {
-            const isCurrent =
-              activeSubview === item.key ||
-              (activeSubview === 'rotina' && item.key === 'hoje');
-            return (
-              <Link
-                key={item.key}
-                href={avencaHref(basePath, item.key)}
-                className={`${styles.subNavItem} ${isCurrent ? styles.subNavActive : ''}`}
-                aria-current={isCurrent ? 'page' : undefined}
-              >
-                <span>{item.label}</span>
-              </Link>
-            );
-          })}
-        </nav>
 
         {loading && !data ? (
           <p className={styles.statusNote}>Carregando Avenca...</p>

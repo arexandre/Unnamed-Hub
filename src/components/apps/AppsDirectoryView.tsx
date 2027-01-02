@@ -108,7 +108,7 @@ export function AppsDirectoryView() {
 
   return (
     <>
-      <PageHeader title="Apps" subtitle="Diretório central dos módulos" />
+      <PageHeader title="Módulos" subtitle="Diretório central dos módulos" />
 
       <div className={styles.page}>
         <Card compact>
@@ -126,7 +126,7 @@ export function AppsDirectoryView() {
 
         {feedback ? <p className={styles.note}>{feedback}</p> : null}
 
-        <SectionHeader title="Módulos ativos" action={`${orderedEnabled.length} app(s)`} />
+        <SectionHeader title="Módulos ativos" action={`${orderedEnabled.length} módulo(s)`} />
 
         {orderedEnabled.length === 0 ? (
           <EmptyState

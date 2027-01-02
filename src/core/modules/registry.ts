@@ -15,6 +15,25 @@ export type HubModuleMaturity = 'core' | 'mvp_ready_for_port' | 'awaiting_port';
 
 export type HubModuleIconKey = HubModuleKey;
 
+export interface HubModuleSubNavItem {
+  key: string;
+  label: string;
+  href: string;
+  iconKey: string;
+  primary?: boolean;
+}
+
+export interface HubModuleQuickAction {
+  id: string;
+  label: string;
+  description: string;
+  iconKey: string;
+  kind: 'navigate' | 'api_post' | 'open_player' | 'open_modal';
+  target: string;
+  method?: 'POST' | 'PATCH';
+  payload?: Record<string, unknown>;
+}
+
 export interface HubModuleRegistryEntry {
   key: HubModuleKey;
   label: string;
@@ -29,6 +48,9 @@ export interface HubModuleRegistryEntry {
   supportsAiContext: boolean;
   requiresHousehold: boolean;
   defaultEnabled: boolean;
+  themeKey?: string;
+  subNav?: readonly HubModuleSubNavItem[];
+  quickActions?: readonly HubModuleQuickAction[];
 }
 
 export const HUB_MATURITY_LABELS: Record<HubModuleMaturity, string> = {
@@ -93,7 +115,7 @@ export const HUB_MODULES_REGISTRY: readonly HubModuleRegistryEntry[] = [
   {
     key: 'avenca',
     label: 'Avenca',
-    shortDescription: 'Rotinas de manhã e noite, etapas e catálogo de produtos.',
+    shortDescription: 'Rotinas de manhã e noite, bancada, SOS e catálogo de skincare.',
     route: '/avenca',
     iconKey: 'avenca',
     category: 'habits',
@@ -104,6 +126,53 @@ export const HUB_MODULES_REGISTRY: readonly HubModuleRegistryEntry[] = [
     supportsAiContext: true,
     requiresHousehold: false,
     defaultEnabled: true,
+    themeKey: 'avenca',
+    subNav: [
+      { key: 'hoje', label: 'Hoje', href: '/avenca', iconKey: 'sun', primary: true },
+      { key: 'bancada', label: 'Bancada', href: '/avenca/bancada', iconKey: 'flask', primary: true },
+      { key: 'playlists', label: 'Playlists', href: '/avenca/playlists', iconKey: 'list', primary: true },
+      { key: 'sos', label: 'SOS', href: '/avenca/sos', iconKey: 'shield_alert', primary: true },
+      { key: 'perfil', label: 'Perfil', href: '/avenca/perfil', iconKey: 'user' },
+      { key: 'estatisticas', label: 'Estatísticas', href: '/avenca/estatisticas', iconKey: 'bar_chart' },
+      { key: 'amigos', label: 'Amigos', href: '/avenca/amigos', iconKey: 'users' },
+    ],
+    quickActions: [
+      {
+        id: 'avenca_player',
+        label: 'Iniciar rotina guiada (Lavabo)',
+        description: 'Abre o player imersivo com timer e ordem fisiológica',
+        iconKey: 'play',
+        kind: 'open_player',
+        target: '/avenca?player=1',
+      },
+      {
+        id: 'avenca_checkin',
+        label: 'Marcar rotina feita (sem player)',
+        description: 'Check-in desassistido do turno atual em 1 toque',
+        iconKey: 'check',
+        kind: 'api_post',
+        target: '/api/avenca/logs',
+        payload: { mode: 'unassisted', completedStepIds: [] },
+      },
+      {
+        id: 'avenca_spf',
+        label: 'Reforçar FPS (+1)',
+        description: 'Registra reaplicação solar (+15 pts na planta)',
+        iconKey: 'sun',
+        kind: 'api_post',
+        target: '/api/avenca/profile',
+        method: 'PATCH',
+        payload: { action: 'spf_boost' },
+      },
+      {
+        id: 'avenca_pulse',
+        label: 'Pulso rápido do dia',
+        description: 'Abre o registro sensorial e gatilhos das últimas 24h',
+        iconKey: 'activity',
+        kind: 'open_modal',
+        target: '/avenca?pulse=1',
+      },
+    ],
   },
   {
     key: 'inara',
@@ -210,4 +279,16 @@ export function isRegisteredModuleKey(value: string): value is HubModuleKey {
 
 export function getHubModulesByCategory(category: HubModuleCategory): HubModuleRegistryEntry[] {
   return HUB_MODULES_REGISTRY.filter((entry) => entry.category === category);
+}
+
+export function findActiveModuleByPathname(
+  pathname: string | null | undefined
+): HubModuleRegistryEntry | null {
+  if (!pathname) return null;
+  for (const mod of HUB_MODULES_REGISTRY) {
+    if (pathname === mod.route || pathname.startsWith(`${mod.route}/`)) {
+      return mod;
+    }
+  }
+  return null;
 }

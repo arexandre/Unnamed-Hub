@@ -67,7 +67,7 @@ export function LayersView() {
             <div className={styles.actionsRow}>
               <Link href="/apps">
                 <Button variant="secondary" size="sm">
-                  Voltar aos Apps
+                  Voltar aos Módulos
                 </Button>
               </Link>
               <Link href="/leitura">

@@ -43,7 +43,7 @@ export type CyclePhase = 'folicular' | 'ovulatoria' | 'lutea' | 'menstrual';
 export type HotShowerSensitivity = 'baixa' | 'moderada' | 'alta' | 'critica';
 export type TravelScenario = 'mountain_cold' | 'coastal_uv' | 'arid_ac';
 export type BodyZone = 'face' | 'body' | 'face_body' | 'targeted';
-export type UsagePeriod = 'morning' | 'night' | 'daily' | 'weekly';
+export type UsagePeriod = 'day' | 'night' | 'morning' | 'daily' | 'weekly' | 'occasional';
 export type PaoMonths = 3 | 6 | 12;
 
 export type FaceZoneKey =

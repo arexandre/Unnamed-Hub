@@ -11,7 +11,7 @@ const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-core-test-'));
 async function main() {
   try {
     execSync(
-      `npx tsc src/core/types.ts src/core/time.ts src/core/streak.ts src/core/modules/registry.ts src/core/finances/money.ts src/core/ai/config.ts src/core/auth/types.ts src/core/auth/policies.ts src/core/auth/permissions.ts src/core/auth/secrets.ts src/core/auth/session.ts src/core/auth/pinHash.ts src/core/auth/d1AuthRules.ts src/core/appearance/googleFonts.ts src/core/appearance/presets.ts src/core/timeWindows.ts src/core/cron/schedule.ts src/core/settings/catalog.ts src/core/settings/cascade.ts src/core/sprint2/progress.ts src/core/sprint2/academia.ts src/core/sprint2/leitura.ts src/core/sprint2/companero.ts src/core/sprint3/inara.ts src/core/sprint3/calendar.ts src/core/sprint4/avenca.ts src/core/avenca/types.ts src/core/avenca/navigation.ts src/core/avenca/activesCompendium.ts src/core/avenca/interactionMatrix.ts src/core/avenca/clinicalEngine.ts src/core/avenca/clinicalTriage.ts src/core/avenca/assessmentsEngine.ts src/core/avenca/weather.ts src/core/avenca/statsEngine.ts src/core/avenca/labNotifications.ts src/core/avenca/purchaseAdvisor.ts src/core/avenca/contextualTips.ts src/core/rules/moduleRules.ts src/core/calendar/recurrence.ts src/core/calendar/availabilityEngine.ts src/core/calendar/ics.ts --outDir "${outDir}" --module commonjs --target ES2022 --moduleResolution node --esModuleInterop --strict --skipLibCheck`,
+      `npx tsc src/core/types.ts src/core/time.ts src/core/streak.ts src/core/modules/registry.ts src/core/finances/money.ts src/core/ai/config.ts src/core/auth/types.ts src/core/auth/policies.ts src/core/auth/permissions.ts src/core/auth/secrets.ts src/core/auth/session.ts src/core/auth/pinHash.ts src/core/auth/d1AuthRules.ts src/core/appearance/googleFonts.ts src/core/appearance/presets.ts src/core/timeWindows.ts src/core/cron/schedule.ts src/core/settings/catalog.ts src/core/settings/cascade.ts src/core/sprint2/progress.ts src/core/sprint2/academia.ts src/core/sprint2/leitura.ts src/core/sprint2/companero.ts src/core/sprint3/inara.ts src/core/sprint3/calendar.ts src/core/sprint4/avenca.ts src/core/avenca/types.ts src/core/avenca/navigation.ts src/core/avenca/activesCompendium.ts src/core/avenca/interactionMatrix.ts src/core/avenca/clinicalEngine.ts src/core/avenca/clinicalTriage.ts src/core/avenca/assessmentsEngine.ts src/core/avenca/weather.ts src/core/avenca/statsEngine.ts src/core/avenca/labNotifications.ts src/core/avenca/productCatalog.ts src/core/avenca/purchaseAdvisor.ts src/core/avenca/contextualTips.ts src/core/rules/moduleRules.ts src/core/calendar/recurrence.ts src/core/calendar/availabilityEngine.ts src/core/calendar/ics.ts --outDir "${outDir}" --module commonjs --target ES2022 --moduleResolution node --esModuleInterop --strict --skipLibCheck`,
       { stdio: 'inherit' }
     );
 
@@ -1793,7 +1793,103 @@ async function main() {
     assert.ok(notifResult.unreadNotices.some((n) => n.id === 'pao-exp-p_exp'));
     assert.ok(notifResult.unreadNotices.some((n) => n.id === 'event-2027-01-04-shield'));
 
-    console.log('CORE_TESTS_PASSED (44 suites)');
+    // 45) Sprint 8.5 — Product catalog search (accent-insensitive, brand/name/active)
+    const {
+      AVENCA_PRODUCT_CATALOG,
+      searchProductCatalog,
+    } = require(path.join(outDir, 'avenca', 'productCatalog.js'));
+    assert.ok(AVENCA_PRODUCT_CATALOG.length >= 35);
+    const principiaMatches = searchProductCatalog('principia');
+    assert.ok(principiaMatches.length >= 5);
+    const glicolicoMatches = searchProductCatalog('glicolico');
+    assert.ok(glicolicoMatches.length >= 3);
+    const ceramidasMatches = searchProductCatalog('ceramidas');
+    assert.ok(ceramidasMatches.some((p) => p.brand === 'CeraVe'));
+    for (const item of AVENCA_PRODUCT_CATALOG) {
+      assert.ok(item.id && item.name && item.brand && item.volume);
+      assert.ok([1, 2, 3].includes(item.intensityLevel));
+      assert.ok([3, 6, 12].includes(item.paoMonths));
+    }
+
+    // 46) Sprint 8.5 — deriveBottleToneFromHex maps bottle swatches to valid D1 CHECK tones
+    const {
+      deriveBottleToneFromHex,
+      productAppliesToShift,
+    } = require(path.join(outDir, 'avenca', 'clinicalEngine.js'));
+    const VALID_D1_TONES = new Set(['cobalt', 'green', 'red', 'amber', 'cream', 'ink']);
+    for (const hex of [
+      '#F2ECE1',
+      '#1248C8',
+      '#1A3626',
+      '#C48B3B',
+      '#6E2633',
+      '#6D3B7D',
+      '#1F3A5F',
+      '#B85D3B',
+      '#D98CA3',
+      '#1E242B',
+      null,
+    ]) {
+      assert.ok(VALID_D1_TONES.has(deriveBottleToneFromHex(hex)));
+    }
+    assert.equal(deriveBottleToneFromHex('#F2ECE1'), 'cream');
+    assert.equal(deriveBottleToneFromHex('#1E242B'), 'ink');
+    assert.equal(deriveBottleToneFromHex('#1A3626'), 'green');
+    assert.equal(deriveBottleToneFromHex('#1248C8'), 'cobalt');
+
+    // 47) Sprint 8.5 — Simplified turns (day, night, both, occasional []) + legacy compatibility
+    assert.equal(productAppliesToShift([], 'manha'), false);
+    assert.equal(productAppliesToShift([], 'noite'), false);
+    assert.equal(productAppliesToShift(['occasional'], 'manha'), false);
+    assert.equal(productAppliesToShift(['day'], 'manha'), true);
+    assert.equal(productAppliesToShift(['day'], 'noite'), false);
+    assert.equal(productAppliesToShift(['night'], 'noite'), true);
+    assert.equal(productAppliesToShift(['night'], 'manha'), false);
+    assert.equal(productAppliesToShift(['day', 'night'], 'manha'), true);
+    assert.equal(productAppliesToShift(['day', 'night'], 'noite'), true);
+    assert.equal(productAppliesToShift(['daily'], 'manha'), true);
+    assert.equal(productAppliesToShift(['morning'], 'manha'), true);
+
+    const turnsProducts = [
+      makeAvencaProd({ id: 'p_day', name: 'Sérum Dia', usagePeriod: ['day'], inRoutine: true }),
+      makeAvencaProd({ id: 'p_night', name: 'Sérum Noite', usagePeriod: ['night'], inRoutine: true }),
+      makeAvencaProd({ id: 'p_occ', name: 'Máscara Ocasional', usagePeriod: [], inRoutine: true }),
+      makeAvencaProd({ id: 'p_legacy', name: 'Limpeza Diária', category: 'limpeza', usagePeriod: ['daily'], inRoutine: true }),
+    ];
+    const dayRoutine = buildRoutineForSession({
+      shift: 'manha',
+      products: turnsProducts,
+      todayWeekday: 5,
+      today: '2027-01-02',
+    });
+    assert.deepEqual(
+      dayRoutine.items.map((i) => i.product.id),
+      ['p_legacy', 'p_day']
+    );
+    const nightRoutine = buildRoutineForSession({
+      shift: 'noite',
+      products: turnsProducts,
+      todayWeekday: 5,
+      today: '2027-01-02',
+    });
+    assert.deepEqual(
+      nightRoutine.items.map((i) => i.product.id),
+      ['p_legacy', 'p_night']
+    );
+
+    // 48) Sprint 8.5 — Declarative themeKey, subNav, quickActions & pathname matcher in registry
+    const { findActiveModuleByPathname } = require(path.join(outDir, 'modules', 'registry.js'));
+    const avencaReg = HUB_MODULE_MAP.avenca;
+    assert.equal(avencaReg.themeKey, 'avenca');
+    assert.equal(avencaReg.subNav.length, 7);
+    assert.equal(avencaReg.subNav.filter((i) => i.primary).length, 4);
+    assert.equal(avencaReg.quickActions.length, 4);
+    assert.equal(findActiveModuleByPathname('/avenca')?.key, 'avenca');
+    assert.equal(findActiveModuleByPathname('/avenca/bancada')?.key, 'avenca');
+    assert.equal(findActiveModuleByPathname('/apps'), null);
+    assert.equal(findActiveModuleByPathname('/'), null);
+
+    console.log('CORE_TESTS_PASSED (48 suites)');
   } finally {
     fs.rmSync(outDir, { recursive: true, force: true });
   }

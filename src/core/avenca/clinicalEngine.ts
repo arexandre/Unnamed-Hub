@@ -6,6 +6,7 @@ import {
 } from './activesCompendium';
 import type {
   AvencaBottleStyle,
+  AvencaBottleTone,
   AvencaPlaylist,
   AvencaProductCategory,
   AvencaProductFull,
@@ -16,6 +17,7 @@ import type {
   FaceZonesMap,
   PaoMonths,
   PlantStage,
+  UsagePeriod,
 } from './types';
 
 export const VITALITY_POINTS = {
@@ -337,6 +339,44 @@ export interface BuiltRoutineSession {
   postShaveLockActive: boolean;
 }
 
+export function deriveBottleToneFromHex(hex: string | null | undefined): AvencaBottleTone {
+  if (!hex) return 'cobalt';
+  const clean = hex.trim().replace(/^#/, '');
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return 'cobalt';
+
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const diff = max - min;
+
+  if (r >= 215 && g >= 210 && b >= 195) return 'cream';
+  if (diff < 28 && max < 95) return 'ink';
+
+  if (g >= r && g >= b) return 'green';
+  if (r >= g && r >= b) {
+    // Amber / ochre range vs red / berry / terracotta / rose
+    if (g >= 115 && b <= 95 && r - g <= 95) return 'amber';
+    return 'red';
+  }
+  return 'cobalt';
+}
+
+export function productAppliesToShift(
+  usagePeriod: readonly UsagePeriod[] | null | undefined,
+  shift: AvencaShift
+): boolean {
+  const list = usagePeriod ?? [];
+  if (list.length === 0) return false;
+  if (list.includes('occasional') && list.length === 1) return false;
+  if (list.includes('daily')) return true;
+  return shift === 'manha'
+    ? list.includes('day') || list.includes('morning')
+    : list.includes('night');
+}
+
 export function buildRoutineForSession(input: {
   shift: AvencaShift;
   products: AvencaProductFull[];
@@ -408,15 +448,9 @@ export function buildRoutineForSession(input: {
   if (selected.length === 0) {
     source = 'bench_in_routine';
     sourceLabel = input.shift === 'manha' ? 'Rotina Diurna (Bancada)' : 'Rotina Noturna (Bancada)';
-    const targetTurn = input.shift === 'manha' ? 'morning' : 'night';
-    selected = eligible.filter((p) => {
-      if (!p.inRoutine) return false;
-      return (
-        p.usagePeriod.includes('daily') ||
-        p.usagePeriod.includes(targetTurn) ||
-        (input.shift === 'manha' && p.category === 'protetor')
-      );
-    });
+    selected = eligible.filter(
+      (p) => p.inRoutine && productAppliesToShift(p.usagePeriod, input.shift)
+    );
   }
 
   const guard = getClinicalGuard({
