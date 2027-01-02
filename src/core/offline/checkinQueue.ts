@@ -67,12 +67,14 @@ function enqueue(item: QueuedCheckinEvent): void {
   writeQueue([...queue, item]);
 }
 
-export function removeFromQueue(clientEventId: string): void {
+export function removeFromQueue(clientEventId: string): boolean {
   const queue = readQueue();
   const next = queue.filter((q) => q.clientEventId !== clientEventId);
   if (next.length !== queue.length) {
     writeQueue(next);
+    return true;
   }
+  return false;
 }
 
 async function postEvent(item: QueuedCheckinEvent): Promise<{ ok: boolean; status: number }> {

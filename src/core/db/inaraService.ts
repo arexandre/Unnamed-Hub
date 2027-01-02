@@ -454,6 +454,18 @@ export async function updateInaraTaskRecord(
     )
     .run();
 
+  const syncedBoardStatus =
+    nextStatus === 'done' ? 'done' : nextStatus === 'doing' ? 'in_progress' : 'todo';
+  await db
+    .prepare(
+      `UPDATE inara_task_meta
+          SET board_status = ?, updated_at = ?
+        WHERE task_id = ?`
+    )
+    .bind(syncedBoardStatus, nowIso, id)
+    .run()
+    .catch(() => undefined);
+
   const updated = await db
     .prepare(
       `SELECT t.*, u.display_name AS assigned_to_name

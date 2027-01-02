@@ -9,12 +9,16 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
 import { SectionHeader } from '@/components/ui/SectionHeader';
+import { Toggle } from '@/components/ui/Toggle';
+import { HOME_HIDE_CUTOFF_CACHE_KEY, HOME_HIDE_CUTOFF_SETTING_KEY } from '@/core/home/quickShortcuts';
 import styles from './Settings.module.scss';
 
 export function SettingsGeralView() {
   const { realClock } = useHub();
-  const { authUser, logout } = useSession();
+  const { authUser, logout, settingsValues, saveUserSetting } = useSession();
   const [aiStatus, setAiStatus] = useState<PublicAiStatus | null>(null);
+  const isAdmin = authUser?.role === 'admin';
+  const showCutoffNotice = settingsValues[HOME_HIDE_CUTOFF_SETTING_KEY] !== true;
 
   const [currentPin, setCurrentPin] = useState('');
   const [newPin, setNewPin] = useState('');
@@ -31,6 +35,18 @@ export function SettingsGeralView() {
       })
       .catch(() => undefined);
   }, []);
+
+  async function handleToggleCutoffNotice(showNotice: boolean) {
+    const hideValue = !showNotice;
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(HOME_HIDE_CUTOFF_CACHE_KEY, hideValue ? 'true' : 'false');
+      } catch {
+        // ignore storage errors
+      }
+    }
+    await saveUserSetting(HOME_HIDE_CUTOFF_SETTING_KEY, hideValue);
+  }
 
   async function handleChangePin(e: React.FormEvent) {
     e.preventDefault();
@@ -63,9 +79,16 @@ export function SettingsGeralView() {
     }
   }
 
+  const roleLabel =
+    authUser?.role === 'admin'
+      ? 'Administrador'
+      : authUser?.role === 'restricted_resident'
+      ? 'Morador'
+      : 'Conta pessoal';
+
   return (
     <>
-      <PageHeader title="Geral" subtitle="Conta, fuso e sessão" backHref="/ajustes" />
+      <PageHeader title="Geral" subtitle="Conta, fuso e preferências da Home" backHref="/ajustes" />
       <div className={styles.page}>
         <SectionHeader title="Conta atual" />
         <Card compact>
@@ -76,19 +99,21 @@ export function SettingsGeralView() {
                 <span className={styles.kvValue}>{authUser?.displayName ?? '—'}</span>
               </div>
               <div className={styles.kvBox}>
-                <span className={styles.kvLabel}>Cargo</span>
-                <span className={styles.kvValue}>{authUser?.role ?? '—'}</span>
+                <span className={styles.kvLabel}>Perfil</span>
+                <span className={styles.kvValue}>{roleLabel}</span>
               </div>
               <div className={styles.kvBox}>
                 <span className={styles.kvLabel}>Casa</span>
-                <span className={styles.kvValue}>{authUser?.inHousehold ? 'Sim' : 'Não'}</span>
+                <span className={styles.kvValue}>{authUser?.inHousehold ? 'Participa' : 'Não'}</span>
               </div>
-              <div className={styles.kvBox}>
-                <span className={styles.kvLabel}>Origem</span>
-                <span className={styles.kvValue}>
-                  {authUser?.authSource === 'd1' ? 'Banco D1' : 'Bootstrap (env)'}
-                </span>
-              </div>
+              {isAdmin ? (
+                <div className={styles.kvBox}>
+                  <span className={styles.kvLabel}>Origem</span>
+                  <span className={styles.kvValue}>
+                    {authUser?.authSource === 'd1' ? 'Banco D1' : 'Bootstrap (env)'}
+                  </span>
+                </div>
+              ) : null}
               <div className={styles.kvBox}>
                 <span className={styles.kvLabel}>Relógio SP</span>
                 <span className={styles.kvValue}>
@@ -97,13 +122,27 @@ export function SettingsGeralView() {
               </div>
             </div>
             <p className={styles.rowDesc}>
-              Virada lógica do dia fixada em 04:00 (America/Sao_Paulo).
+              O dia no app vira às 04:00 (horário de Brasília).
             </p>
             <Button variant="danger" fullWidth onClick={() => void logout()}>
               Sair da sessão
             </Button>
           </div>
         </Card>
+
+        {!isAdmin ? (
+          <>
+            <SectionHeader title="Preferências da Home" />
+            <Card compact>
+              <Toggle
+                checked={showCutoffNotice}
+                onChange={(v) => void handleToggleCutoffNotice(v)}
+                label="Mostrar aviso de virada às 04:00"
+                description="Exibe uma linha discreta na madrugada informando para qual dia os registros contam."
+              />
+            </Card>
+          </>
+        ) : null}
 
         <SectionHeader title="Alterar meu PIN" />
         <Card compact>
@@ -150,41 +189,45 @@ export function SettingsGeralView() {
             </form>
           ) : (
             <p className={styles.rowDesc}>
-              Esta conta está usando credencial de bootstrap (env). Crie uma conta definitiva em
-              Ajustes &gt; Admin para alterar o PIN diretamente pelo app.
+              A troca direta de PIN pelo app fica disponível após o administrador ativar sua conta
+              pessoal definitiva.
             </p>
           )}
         </Card>
 
-        <SectionHeader title="Camada de IA (dormente)" />
-        <Card compact>
-          <div className={styles.kvGrid}>
-            <div className={styles.kvBox}>
-              <span className={styles.kvLabel}>IA configurada</span>
-              <span className={styles.kvValue}>
-                {aiStatus
-                  ? `${aiStatus.aiConfigured ? 'Sim' : 'Não'} — ${
-                      aiStatus.aiEnabled ? 'Ativa' : 'Dormente'
-                    }`
-                  : 'Verificando...'}
-              </span>
-            </div>
-            <div className={styles.kvBox}>
-              <span className={styles.kvLabel}>Modelo padrão</span>
-              <span className={styles.kvValue}>{aiStatus?.defaultModel ?? '—'}</span>
-            </div>
-            <div className={styles.kvBox}>
-              <span className={styles.kvLabel}>Modelo lite</span>
-              <span className={styles.kvValue}>{aiStatus?.liteModel ?? '—'}</span>
-            </div>
-            <div className={styles.kvBox}>
-              <span className={styles.kvLabel}>Status</span>
-              <span className={styles.kvValue}>
-                {aiStatus ? (aiStatus.aiEnabled ? 'Ativa' : 'Em pausa') : '—'}
-              </span>
-            </div>
-          </div>
-        </Card>
+        {isAdmin ? (
+          <>
+            <SectionHeader title="Status da IA" />
+            <Card compact>
+              <div className={styles.kvGrid}>
+                <div className={styles.kvBox}>
+                  <span className={styles.kvLabel}>IA configurada</span>
+                  <span className={styles.kvValue}>
+                    {aiStatus
+                      ? `${aiStatus.aiConfigured ? 'Sim' : 'Não'} — ${
+                          aiStatus.aiEnabled ? 'Ativa' : 'Em pausa'
+                        }`
+                      : 'Verificando...'}
+                  </span>
+                </div>
+                <div className={styles.kvBox}>
+                  <span className={styles.kvLabel}>Modelo padrão</span>
+                  <span className={styles.kvValue}>{aiStatus?.defaultModel ?? '—'}</span>
+                </div>
+                <div className={styles.kvBox}>
+                  <span className={styles.kvLabel}>Modelo lite</span>
+                  <span className={styles.kvValue}>{aiStatus?.liteModel ?? '—'}</span>
+                </div>
+                <div className={styles.kvBox}>
+                  <span className={styles.kvLabel}>Status</span>
+                  <span className={styles.kvValue}>
+                    {aiStatus ? (aiStatus.aiEnabled ? 'Ativa' : 'Em pausa') : '—'}
+                  </span>
+                </div>
+              </div>
+            </Card>
+          </>
+        ) : null}
       </div>
     </>
   );

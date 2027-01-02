@@ -3,24 +3,28 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
-  BookOpen,
   CalendarDays,
   Check,
   ChevronLeft,
   ChevronRight,
-  Droplets,
-  Pill,
   Shield,
+  SlidersHorizontal,
   Sparkles,
   Star,
-  UtensilsCrossed,
 } from 'lucide-react';
 import { useAppearance } from '@/core/AppearanceProvider';
 import { useHub } from '@/core/HubProvider';
 import { useSession } from '@/core/SessionProvider';
 import { formatDynamicGreeting } from '@/core/appearance/googleFonts';
+import {
+  HOME_HIDE_CUTOFF_CACHE_KEY,
+  HOME_HIDE_CUTOFF_SETTING_KEY,
+  HOME_QUICK_SHORTCUTS_SETTING_KEY,
+  parseAndSanitizeQuickShortcuts,
+  toEventModuleId,
+  type HomeQuickShortcut,
+} from '@/core/home/quickShortcuts';
 import { resolveNowBanner, type ExpectedDayItem } from '@/core/rules/moduleRules';
-import type { D1NutritionPreset } from '@/core/sprint2/types';
 import { formatLogicalDatePtBr, formatShortDate } from '@/core/time';
 import { formatSaoPauloHhmm } from '@/core/timeWindows';
 import {
@@ -33,10 +37,12 @@ import { PageHeader } from '@/components/shell/PageHeader';
 import { BrandMark } from '@/components/ui/BrandMark';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { ProgressBar } from '@/components/ui/ProgressBar';
-import { SectionHeader } from '@/components/ui/SectionHeader';
-import styles from './TodayView.module.scss';
 import { HubLoadingScreen } from '@/components/ui/HubLoadingScreen';
+import { ProgressBar } from '@/components/ui/ProgressBar';
+import { RecentUndoSection } from '@/components/ui/RecentUndoSection';
+import { SectionHeader } from '@/components/ui/SectionHeader';
+import { QuickShortcutsSheet, ShortcutIcon } from './QuickShortcutsSheet';
+import styles from './TodayView.module.scss';
 
 export function TodayView() {
   const { state, hydrated, logicalToday, realClock, streak: localStreak } = useHub();
@@ -44,6 +50,8 @@ export function TodayView() {
     authUser,
     isModuleAllowed,
     progressData,
+    settingsValues,
+    saveUserSetting,
     notifyDataChanged,
     refreshProgress,
     showUndoToast,
@@ -71,6 +79,31 @@ export function TodayView() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [redeeming, setRedeeming] = useState(false);
   const [quickModuleSheet, setQuickModuleSheet] = useState<HubModuleRegistryEntry | null>(null);
+  const [shortcutsSheetOpen, setShortcutsSheetOpen] = useState(false);
+  const [bannerIdx, setBannerIdx] = useState(0);
+  const [bannerPaused, setBannerPaused] = useState(false);
+  const [hideCutoffCached, setHideCutoffCached] = useState(false);
+
+  useEffect(() => {
+    try {
+      setHideCutoffCached(window.localStorage.getItem(HOME_HIDE_CUTOFF_CACHE_KEY) === '1');
+    } catch {
+      // Ignore storage failures.
+    }
+  }, []);
+
+  useEffect(() => {
+    if (settingsValues[HOME_HIDE_CUTOFF_SETTING_KEY] === false) {
+      setHideCutoffCached(false);
+      try {
+        window.localStorage.removeItem(HOME_HIDE_CUTOFF_CACHE_KEY);
+      } catch {
+        // Ignore storage failures.
+      }
+    } else if (settingsValues[HOME_HIDE_CUTOFF_SETTING_KEY] === true) {
+      setHideCutoffCached(true);
+    }
+  }, [settingsValues]);
 
   useEffect(() => {
     const node = sentinelRef.current;
@@ -87,18 +120,77 @@ export function TodayView() {
 
   const currentHhmm = useMemo(() => formatSaoPauloHhmm(new Date()), [progressData?.logicalToday]);
 
+  const allowedExpected = useMemo(() => {
+    if (!dayEval) return [] as ExpectedDayItem[];
+    return dayEval.expectedItems.filter((item) => isModuleAllowed(item.moduleKey));
+  }, [dayEval, isModuleAllowed]);
+
   const nowBanner = useMemo(() => {
     if (!dayEval) return null;
-    const allowedExpected = dayEval.expectedItems.filter((item) =>
-      isModuleAllowed(item.moduleKey)
-    );
     return resolveNowBanner({
       expectedItems: allowedExpected,
       currentHhmm,
       dayStatus: dayEval.status,
       availability: progressData?.currentAvailability ?? null,
     });
-  }, [dayEval, currentHhmm, progressData?.currentAvailability, isModuleAllowed]);
+  }, [dayEval, allowedExpected, currentHhmm, progressData?.currentAvailability]);
+
+  const pendingBannerItems = useMemo(() => {
+    const pending = allowedExpected.filter((item) => !item.done);
+    if (nowBanner?.item && !nowBanner.item.done) {
+      const rest = pending.filter((item) => item.id !== nowBanner.item!.id);
+      return [nowBanner.item, ...rest];
+    }
+    return pending;
+  }, [allowedExpected, nowBanner?.item]);
+
+  useEffect(() => {
+    if (bannerIdx >= pendingBannerItems.length) {
+      setBannerIdx(0);
+    }
+  }, [bannerIdx, pendingBannerItems.length]);
+
+  useEffect(() => {
+    if (
+      pendingBannerItems.length <= 1 ||
+      bannerPaused ||
+      nowBanner?.mode === 'unavailable'
+    ) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setBannerIdx((prev) => (prev + 1) % pendingBannerItems.length);
+    }, 6000);
+    return () => window.clearInterval(timer);
+  }, [bannerPaused, nowBanner?.mode, pendingBannerItems.length]);
+
+  const hideCutoffNotice =
+    hideCutoffCached || settingsValues[HOME_HIDE_CUTOFF_SETTING_KEY] === true;
+
+  async function dismissCutoffNotice() {
+    setHideCutoffCached(true);
+    try {
+      window.localStorage.setItem(HOME_HIDE_CUTOFF_CACHE_KEY, '1');
+    } catch {
+      // Ignore storage failures.
+    }
+    await saveUserSetting(HOME_HIDE_CUTOFF_SETTING_KEY, true);
+  }
+
+  const allQuickShortcuts = useMemo(
+    () => parseAndSanitizeQuickShortcuts(settingsValues[HOME_QUICK_SHORTCUTS_SETTING_KEY]),
+    [settingsValues]
+  );
+
+  const visibleQuickShortcuts = useMemo(
+    () =>
+      allQuickShortcuts.filter((sc) => {
+        if (!isModuleAllowed(sc.moduleKey)) return false;
+        if (sc.actionId === 'inara_open' && !authUser?.inHousehold) return false;
+        return true;
+      }),
+    [allQuickShortcuts, authUser?.inHousehold, isModuleAllowed]
+  );
 
   function scrollRail(direction: 'left' | 'right') {
     const el = railRef.current;
@@ -271,40 +363,68 @@ export function TodayView() {
     }
   }
 
-  async function handleQuickPreset(preset: D1NutritionPreset) {
+  async function handleRunQuickShortcut(sc: HomeQuickShortcut) {
     if (busyId) return;
-    setBusyId(`preset_${preset.id}`);
-    try {
-      const res = await fetch('/api/companero/logs', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          logType: 'meal',
-          presetId: preset.id,
-          mealSlot: preset.mealSlot,
-          title: preset.title,
-          kcal: preset.kcal,
-          proteinG: preset.proteinG,
-          businessDate,
-        }),
-      });
-      const json = (await res.json()) as {
-        ok: boolean;
-        eventId?: string;
-        clientEventId?: string;
-      };
-      if (res.ok && json.ok) {
-        if (json.clientEventId || json.eventId) {
-          showUndoToast({
-            clientEventId: json.clientEventId ?? json.eventId!,
-            label: preset.title,
-            moduleId: 'companero',
-            queued: false,
-          });
-        }
-        notifyDataChanged();
-        void refreshProgress();
+    if (sc.kind === 'module_action') {
+      if (sc.actionId === 'creatine') {
+        if (progressData?.todayModulesSummary.academia.creatineDone) return;
+        await runExpectedItemAction({
+          id: 'rail_creatina',
+          moduleKey: 'academia',
+          actionKind: 'creatina',
+          title: sc.title,
+          subtitle: 'Diária',
+          time: '08:00',
+          obligation: 'mandatory',
+          points: 1,
+          done: false,
+          href: '/academia',
+        });
+        return;
       }
+      if (sc.actionId === 'water_250') {
+        setBusyId(sc.id);
+        try {
+          await handleQuickWater();
+        } finally {
+          setBusyId(null);
+        }
+        return;
+      }
+      if (sc.actionId === 'reading_15') {
+        if (progressData?.todayModulesSummary.leitura.activeBookId) {
+          setBusyId(sc.id);
+          try {
+            await handleQuickReading();
+          } finally {
+            setBusyId(null);
+          }
+        } else {
+          window.location.assign('/leitura');
+        }
+        return;
+      }
+      if (sc.actionId === 'avenca_quick') {
+        setQuickModuleSheet(HUB_MODULE_MAP.avenca);
+        return;
+      }
+      return;
+    }
+
+    setBusyId(sc.id);
+    try {
+      await sendCheckin({
+        moduleId: toEventModuleId(sc.moduleKey),
+        actionType: `custom_shortcut:${sc.id}`,
+        label: sc.title,
+        points: sc.points ?? 1,
+        logicalDate: businessDate,
+        payload: {
+          shortcutId: sc.id,
+          customShortcut: true,
+          subtitle: sc.subtitle ?? null,
+        },
+      });
     } finally {
       setBusyId(null);
     }
@@ -364,7 +484,6 @@ export function TodayView() {
   const floorPct = Math.min(100, (floorPts / barMax) * 100);
   const idealPct = Math.min(100, (idealPts / barMax) * 100);
 
-  const presets = progressData?.quickRailPresets ?? [];
   const agendaToday = progressData?.agendaPreview?.today ?? [];
   const agendaTomorrow = progressData?.agendaPreview?.tomorrow ?? [];
 
@@ -504,71 +623,184 @@ export function TodayView() {
       </div>
 
       <div className={styles.page}>
-        {/* Editorial "Agora" Banner */}
-        <section
-          className={`${styles.nowBanner} ${
-            nowBanner?.mode === 'all_done'
-              ? styles.nowBannerDone
-              : nowBanner?.mode === 'now_mandatory'
-              ? styles.nowBannerMandatory
-              : ''
-          }`}
-          aria-label="Foco de agora"
-        >
-          <div className={styles.nowBannerCopy}>
-            <span className={styles.nowEyebrow}>
-              {nowBanner?.eyebrow ?? `Agora · ${currentHhmm}`}
-            </span>
-            <h2 className={styles.nowTitle}>
-              {nowBanner?.title ?? 'Foco do dia'}
-            </h2>
-            <p className={styles.nowSubtitle}>
-              {nowBanner?.subtitle ??
-                'Confira seus hábitos obrigatórios e opcionais organizados por horário.'}
-            </p>
-            {nowBanner?.nextLabel ? (
-              <span className={styles.nowNext}>Próximo: {nowBanner.nextLabel}</span>
-            ) : null}
-          </div>
+        {/* Rotating Pending Activities Banner */}
+        {(() => {
+          const isUnavailable = nowBanner?.mode === 'unavailable';
+          const activePending = !isUnavailable ? pendingBannerItems[bannerIdx] ?? null : null;
+          const isAllDone = !isUnavailable && pendingBannerItems.length === 0;
+          const activeModAccent = activePending
+            ? HUB_MODULE_MAP[activePending.moduleKey]?.accentToken
+            : undefined;
+          const canCompleteBannerItem =
+            activePending &&
+            activePending.actionKind !== 'proteina' &&
+            (activePending.actionKind !== 'leitura' ||
+              Boolean(progressData?.todayModulesSummary.leitura.activeBookId)) &&
+            (activePending.actionKind !== 'inara' ||
+              Boolean(progressData?.todayModulesSummary.inara?.todayTasks.length));
 
-          <div className={styles.nowActions}>
-            {nowBanner?.item &&
-            nowBanner.mode !== 'unavailable' &&
-            nowBanner.item.actionKind !== 'proteina' ? (
-              <button
-                type="button"
-                className={styles.nowPrimaryBtn}
-                disabled={busyId === nowBanner.item.id}
-                onClick={() => void runExpectedItemAction(nowBanner.item!)}
-              >
-                <Sparkles size={15} strokeWidth={2} aria-hidden="true" />
-                <span>{busyId === nowBanner.item.id ? 'Salvando...' : 'Registrar agora'}</span>
-              </button>
-            ) : null}
-            <Link
-              href={nowBanner?.item?.href ?? '/progresso'}
-              className={styles.nowSecondaryBtn}
+          return (
+            <section
+              className={`${styles.nowBanner} ${
+                isAllDone
+                  ? styles.nowBannerDone
+                  : activePending?.obligation === 'mandatory'
+                  ? styles.nowBannerMandatory
+                  : ''
+              }`}
+              data-module-accent={activeModAccent}
+              aria-label="Atividades pendentes de agora"
+              onMouseEnter={() => setBannerPaused(true)}
+              onMouseLeave={() => setBannerPaused(false)}
+              onTouchStart={() => setBannerPaused(true)}
+              onFocus={() => setBannerPaused(true)}
+              onBlur={() => setBannerPaused(false)}
             >
-              {nowBanner?.item ? 'Abrir módulo' : 'Ver progresso'}
-            </Link>
-          </div>
-        </section>
+              {activePending ? (
+                <div key={activePending.id} className={styles.nowBannerSlide}>
+                  <div className={styles.nowBannerCopy}>
+                    <span className={styles.nowEyebrow}>
+                      {activePending.obligation === 'mandatory' ? 'Pendente · ' : 'Opcional · '}
+                      {activePending.time} · {HUB_MODULE_MAP[activePending.moduleKey]?.shortLabel ?? HUB_MODULE_MAP[activePending.moduleKey]?.label ?? activePending.moduleKey}
+                    </span>
+                    <h2 className={styles.nowTitle}>{activePending.title}</h2>
+                    <p className={styles.nowSubtitle}>{activePending.subtitle}</p>
+                    {pendingBannerItems.length > 1 ? (
+                      <span className={styles.nowNext}>
+                        {bannerIdx + 1} de {pendingBannerItems.length} pendentes hoje
+                      </span>
+                    ) : null}
+                  </div>
+
+                  <div className={styles.nowActions}>
+                    {canCompleteBannerItem ? (
+                      <button
+                        type="button"
+                        className={styles.nowPrimaryBtn}
+                        disabled={busyId === activePending.id}
+                        onClick={() => void runExpectedItemAction(activePending)}
+                      >
+                        <Sparkles size={15} strokeWidth={2} aria-hidden="true" />
+                        <span>
+                          {busyId === activePending.id
+                            ? 'Salvando...'
+                            : `Concluir (+${activePending.points} pt)`}
+                        </span>
+                      </button>
+                    ) : null}
+                    <Link href={activePending.href} className={styles.nowSecondaryBtn}>
+                      Abrir módulo
+                    </Link>
+                  </div>
+                </div>
+              ) : (
+                <div className={styles.nowBannerSlide}>
+                  <div className={styles.nowBannerCopy}>
+                    <span className={styles.nowEyebrow}>
+                      {isUnavailable
+                        ? nowBanner?.eyebrow ?? `Agora · ${currentHhmm}`
+                        : `Em dia · ${currentHhmm}`}
+                    </span>
+                    <h2 className={styles.nowTitle}>
+                      {isUnavailable ? nowBanner?.title ?? 'Momento de descanso' : 'Tudo em dia por agora'}
+                    </h2>
+                    <p className={styles.nowSubtitle}>
+                      {isUnavailable
+                        ? nowBanner?.subtitle ?? 'Sem cobranças neste horário.'
+                        : 'Você concluiu as atividades programadas de hoje. Aproveite seu dia.'}
+                    </p>
+                  </div>
+                  <div className={styles.nowActions}>
+                    <Link href="/progresso" className={styles.nowSecondaryBtn}>
+                      Ver progresso
+                    </Link>
+                  </div>
+                </div>
+              )}
+
+              {!isUnavailable && pendingBannerItems.length > 1 ? (
+                <div className={styles.nowBannerFooter}>
+                  <div className={styles.nowCarouselControls}>
+                    <button
+                      type="button"
+                      className={styles.nowArrowBtn}
+                      onClick={() =>
+                        setBannerIdx(
+                          (prev) =>
+                            (prev - 1 + pendingBannerItems.length) % pendingBannerItems.length
+                        )
+                      }
+                      aria-label="Atividade pendente anterior"
+                    >
+                      <ChevronLeft size={14} strokeWidth={2} />
+                    </button>
+                    <div className={styles.nowDots} role="tablist" aria-label="Pendentes do dia">
+                      {pendingBannerItems.map((item, idx) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={idx === bannerIdx}
+                          aria-label={`Ir para ${item.title}`}
+                          className={`${styles.nowDot} ${
+                            idx === bannerIdx ? styles.nowDotActive : ''
+                          }`}
+                          onClick={() => setBannerIdx(idx)}
+                        />
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      className={styles.nowArrowBtn}
+                      onClick={() =>
+                        setBannerIdx((prev) => (prev + 1) % pendingBannerItems.length)
+                      }
+                      aria-label="Próxima atividade pendente"
+                    >
+                      <ChevronRight size={14} strokeWidth={2} />
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+            </section>
+          );
+        })()}
 
         <div ref={sentinelRef} className={styles.sentinel} aria-hidden="true" />
 
-        {hydrated && realClock.isLateNightWindow && state.settings.simulatedDayOffset === 0 ? (
-          <p className={styles.notice}>
-            {realClock.timeLabel} (SP) — antes das 04:00, check-ins contam para{' '}
-            {formatShortDate(businessDate)}.
-          </p>
+        {hydrated &&
+        realClock.isLateNightWindow &&
+        state.settings.simulatedDayOffset === 0 &&
+        !hideCutoffNotice ? (
+          <div className={styles.notice} role="note">
+            <span className={styles.noticeText}>
+              {realClock.timeLabel} — antes das 04:00, registros contam para{' '}
+              {formatShortDate(businessDate)}.
+            </span>
+            <button
+              type="button"
+              className={styles.noticeDismiss}
+              onClick={() => void dismissCutoffNotice()}
+            >
+              Não avisar novamente
+            </button>
+          </div>
         ) : null}
 
-        {/* Expandable Quick Action Rail */}
+        {/* 100% Customizable Quick Action Rail */}
         <section className={styles.railSection} aria-label="Acesso rápido do dia">
           <div className={styles.railHeader}>
             <span className={styles.railTitle}>Acesso rápido do dia</span>
             <div className={styles.railControls}>
-              {!railExpanded ? (
+              <button
+                type="button"
+                className={styles.railCustomizeBtn}
+                onClick={() => setShortcutsSheetOpen(true)}
+              >
+                <SlidersHorizontal size={13} strokeWidth={2} aria-hidden="true" />
+                <span>Personalizar atalhos</span>
+              </button>
+              {!railExpanded && visibleQuickShortcuts.length > 0 ? (
                 <>
                   <button
                     type="button"
@@ -588,133 +820,113 @@ export function TodayView() {
                   </button>
                 </>
               ) : null}
-              <button
-                type="button"
-                className={styles.railExpandBtn}
-                onClick={() => setRailExpanded((v) => !v)}
-              >
-                {railExpanded ? 'Recolher trilho' : 'Expandir tudo'}
-              </button>
+              {visibleQuickShortcuts.length > 0 ? (
+                <button
+                  type="button"
+                  className={styles.railExpandBtn}
+                  onClick={() => setRailExpanded((v) => !v)}
+                >
+                  {railExpanded ? 'Recolher' : 'Expandir'}
+                </button>
+              ) : null}
             </div>
           </div>
 
-          <div
-            ref={railRef}
-            className={`${styles.railTrack} ${railExpanded ? styles.railExpanded : ''}`}
-          >
-            <button
-              type="button"
-              className={`${styles.railCard} ${
-                progressData?.todayModulesSummary.academia.creatineDone ? styles.railCardDone : ''
-              }`}
-              disabled={progressData?.todayModulesSummary.academia.creatineDone}
-              onClick={() =>
-                void runExpectedItemAction({
-                  id: 'rail_creatina',
-                  moduleKey: 'academia',
-                  actionKind: 'creatina',
-                  title: 'Creatina',
-                  subtitle: 'Diária',
-                  time: '08:00',
-                  obligation: 'mandatory',
-                  points: 1,
-                  done: false,
-                  href: '/academia',
-                })
-              }
+          {visibleQuickShortcuts.length === 0 ? (
+            <div className={styles.railEmptyCard}>
+              <span>Nenhum atalho configurado na sua Home.</span>
+              <button
+                type="button"
+                className={styles.inlineLink}
+                onClick={() => setShortcutsSheetOpen(true)}
+              >
+                Adicionar atalho
+              </button>
+            </div>
+          ) : (
+            <div
+              ref={railRef}
+              className={`${styles.railTrack} ${railExpanded ? styles.railExpanded : ''}`}
             >
-              <span className={styles.railCardTop}>
-                <Pill size={16} strokeWidth={1.75} aria-hidden="true" />
-                {progressData?.todayModulesSummary.academia.creatineDone ? (
-                  <Check size={14} strokeWidth={2.5} aria-hidden="true" />
-                ) : null}
-              </span>
-              <span className={styles.railCardTitle}>Creatina</span>
-              <span className={styles.railCardMeta}>
-                {progressData?.todayModulesSummary.academia.creatineDone
-                  ? 'Concluída hoje'
-                  : '1 toque · +1 pt'}
-              </span>
-            </button>
+              {visibleQuickShortcuts.map((sc) => {
+                const modMeta = HUB_MODULE_MAP[sc.moduleKey];
+                const isCreatineDone =
+                  sc.kind === 'module_action' &&
+                  sc.actionId === 'creatine' &&
+                  Boolean(progressData?.todayModulesSummary.academia.creatineDone);
 
-            <button
-              type="button"
-              className={styles.railCard}
-              onClick={() => void handleQuickWater()}
-            >
-              <span className={styles.railCardTop}>
-                <Droplets size={16} strokeWidth={1.75} aria-hidden="true" />
-              </span>
-              <span className={styles.railCardTitle}>+250 ml água</span>
-              <span className={styles.railCardMeta}>
-                {progressData?.todayModulesSummary.companero.totalWaterMl ?? 0} ml hoje
-              </span>
-            </button>
+                const navHref =
+                  sc.kind === 'module_action'
+                    ? sc.actionId === 'inara_open'
+                      ? '/inara'
+                      : sc.actionId === 'financas_open'
+                      ? '/financas'
+                      : sc.actionId === 'calendar_open'
+                      ? '/calendario'
+                      : sc.actionId === 'reading_15' &&
+                        !progressData?.todayModulesSummary.leitura.activeBookId
+                      ? '/leitura'
+                      : null
+                    : null;
 
-            {progressData?.todayModulesSummary.leitura.activeBookId ? (
-              <button
-                type="button"
-                className={styles.railCard}
-                onClick={() => void handleQuickReading()}
-              >
-                <span className={styles.railCardTop}>
-                  <BookOpen size={16} strokeWidth={1.75} aria-hidden="true" />
-                </span>
-                <span className={styles.railCardTitle}>+15 págs leitura</span>
-                <span className={styles.railCardMeta}>
-                  {progressData.todayModulesSummary.leitura.activeBookTitle}
-                </span>
-              </button>
-            ) : (
-              <Link href="/leitura" className={styles.railCard}>
-                <span className={styles.railCardTop}>
-                  <BookOpen size={16} strokeWidth={1.75} aria-hidden="true" />
-                </span>
-                <span className={styles.railCardTitle}>Estante de Leitura</span>
-                <span className={styles.railCardMeta}>Escolher livro ativo</span>
-              </Link>
-            )}
+                let metaText = sc.subtitle || '';
+                if (sc.kind === 'module_action') {
+                  if (sc.actionId === 'creatine') {
+                    metaText = isCreatineDone ? 'Concluída hoje' : sc.subtitle || '1 toque · +1 pt';
+                  } else if (sc.actionId === 'water_250') {
+                    metaText = `${progressData?.todayModulesSummary.companero.totalWaterMl ?? 0} ml hoje`;
+                  } else if (sc.actionId === 'reading_15') {
+                    metaText =
+                      progressData?.todayModulesSummary.leitura.activeBookTitle ||
+                      'Escolher livro ativo';
+                  } else if (!metaText) {
+                    metaText = modMeta?.shortLabel ?? modMeta?.label ?? 'Abrir módulo';
+                  }
+                } else if (!metaText) {
+                  metaText = `+${sc.points ?? 1} pt · ${modMeta?.shortLabel ?? modMeta?.label ?? sc.moduleKey}`;
+                }
 
-            {presets.map((preset) => (
-              <button
-                key={preset.id}
-                type="button"
-                className={styles.railCard}
-                disabled={busyId === `preset_${preset.id}`}
-                onClick={() => void handleQuickPreset(preset)}
-              >
-                <span className={styles.railCardTop}>
-                  <UtensilsCrossed size={15} strokeWidth={1.75} aria-hidden="true" />
-                </span>
-                <span className={styles.railCardTitle}>{preset.title}</span>
-                <span className={styles.railCardMeta}>
-                  {preset.kcal} kcal · {preset.proteinG}g prot
-                </span>
-              </button>
-            ))}
+                const cardInner = (
+                  <>
+                    <span className={`${styles.railCardTop} ${styles.railCardAccentTop}`}>
+                      <ShortcutIcon iconKey={sc.iconKey} size={16} />
+                      {isCreatineDone ? (
+                        <Check size={14} strokeWidth={2.5} aria-hidden="true" />
+                      ) : null}
+                    </span>
+                    <span className={styles.railCardTitle}>{sc.title}</span>
+                    <span className={styles.railCardMeta}>{metaText}</span>
+                  </>
+                );
 
-            {isModuleAllowed('avenca') ? (
-              <button
-                type="button"
-                className={styles.railCard}
-                onClick={() => setQuickModuleSheet(HUB_MODULE_MAP.avenca)}
-              >
-                <span className={styles.railCardTop}>
-                  <ModuleIcon id="avenca" size={16} />
-                </span>
-                <span className={styles.railCardTitle}>Avenca · Lavabo</span>
-                <span className={styles.railCardMeta}>Menu rápido · 1 toque</span>
-              </button>
-            ) : null}
+                if (navHref) {
+                  return (
+                    <Link
+                      key={sc.id}
+                      href={navHref}
+                      className={styles.railCard}
+                      data-module-accent={modMeta?.accentToken ?? 'calendario'}
+                    >
+                      {cardInner}
+                    </Link>
+                  );
+                }
 
-            <Link href="/calendario" className={styles.railCard}>
-              <span className={styles.railCardTop}>
-                <CalendarDays size={16} strokeWidth={1.75} aria-hidden="true" />
-              </span>
-              <span className={styles.railCardTitle}>Novo compromisso</span>
-              <span className={styles.railCardMeta}>Abrir calendário</span>
-            </Link>
-          </div>
+                return (
+                  <button
+                    key={sc.id}
+                    type="button"
+                    className={`${styles.railCard} ${isCreatineDone ? styles.railCardDone : ''}`}
+                    data-module-accent={modMeta?.accentToken ?? 'calendario'}
+                    disabled={isCreatineDone || busyId === sc.id}
+                    onClick={() => void handleRunQuickShortcut(sc)}
+                  >
+                    {cardInner}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </section>
 
         {/* Balanced 2-column desktop layout (~62% / ~38%) */}
@@ -994,11 +1206,20 @@ export function TodayView() {
             </section>
           </aside>
         </div>
+
+        <RecentUndoSection title="Ações de hoje" />
       </div>
 
       <ModuleQuickMenuSheet
         module={quickModuleSheet}
         onClose={() => setQuickModuleSheet(null)}
+      />
+
+      <QuickShortcutsSheet
+        open={shortcutsSheetOpen}
+        onClose={() => setShortcutsSheetOpen(false)}
+        shortcuts={allQuickShortcuts}
+        onSave={async (next) => saveUserSetting(HOME_QUICK_SHORTCUTS_SETTING_KEY, next)}
       />
     </>
   );

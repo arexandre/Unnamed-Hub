@@ -21,10 +21,13 @@ import { DEFAULT_TIME_WINDOW_TEMPLATES, type TimeWindow } from './timeWindows';
 import type { LogicalDate, ModuleId } from './types';
 
 export interface UndoToastState {
+  id?: string;
   clientEventId: string;
   label: string;
   moduleId: ModuleId;
   queued: boolean;
+  kind?: 'undo' | 'info' | 'error';
+  durationMs?: number;
 }
 
 interface SessionContextValue {
@@ -38,6 +41,7 @@ interface SessionContextValue {
   timeWindows: TimeWindow[];
   pendingOfflineCount: number;
   undoToast: UndoToastState | null;
+  undoBusy: boolean;
   completedModuleTodayMap: Record<string, string>; // moduleId -> latest clientEventId today
   progressData: ProgressApiResponse | null;
   progressLoaded: boolean;
@@ -89,6 +93,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [settingsValues, setSettingsValues] = useState<Record<string, unknown>>({
     'modules.order': DEFAULT_MODULE_ORDER,
     'modules.highlight_current_window': true,
+    'home.hide_cutoff_notice': false,
     'gamification.xp_levels_enabled': true,
     'gamification.achievements_enabled': true,
     'gamification.ai_missions_enabled': false,
@@ -100,6 +105,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [timeWindows, setTimeWindows] = useState<TimeWindow[]>(FALLBACK_WINDOWS);
   const [pendingOfflineCount, setPendingOfflineCount] = useState(0);
   const [undoToast, setUndoToast] = useState<UndoToastState | null>(null);
+  const [undoBusy, setUndoBusy] = useState(false);
   const [completedModuleTodayMap, setCompletedModuleTodayMap] = useState<Record<string, string>>({});
   const [progressData, setProgressData] = useState<ProgressApiResponse | null>(null);
   const [progressLoaded, setProgressLoaded] = useState(false);
@@ -115,8 +121,24 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const showUndoToast = useCallback((toast: UndoToastState) => {
-    setUndoToast(toast);
+    const durationMs = toast.durationMs ?? 4000;
+    const kind = toast.kind ?? 'undo';
+    setUndoToast({
+      ...toast,
+      id: toast.id ?? `${toast.clientEventId || 'msg'}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      kind,
+      durationMs,
+    });
   }, []);
+
+  useEffect(() => {
+    if (!undoToast) return;
+    const durationMs = undoToast.durationMs ?? 4000;
+    const timer = window.setTimeout(() => {
+      setUndoToast((curr) => (curr?.id === undoToast.id ? null : curr));
+    }, durationMs);
+    return () => window.clearTimeout(timer);
+  }, [undoToast?.id, undoToast?.durationMs]);
 
   const refreshProgress = useCallback(async () => {
     if (typeof window !== 'undefined' && window.location.pathname === '/login') {
@@ -305,11 +327,13 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         ...prev,
         [input.moduleId]: result.clientEventId,
       }));
-      setUndoToast({
+      showUndoToast({
         clientEventId: result.clientEventId,
         label: input.label,
         moduleId: input.moduleId,
         queued: result.queued,
+        kind: 'undo',
+        durationMs: 4000,
       });
       if (result.synced) {
         notifyDataChanged();
@@ -317,36 +341,95 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       }
       return result;
     },
-    [notifyDataChanged, refreshProgress]
+    [notifyDataChanged, refreshProgress, showUndoToast]
   );
 
   const undoCheckin = useCallback(
     async (clientEventId?: string) => {
       const targetId = clientEventId ?? undoToast?.clientEventId;
-      if (!targetId) return false;
+      if (!targetId || undoBusy) return false;
       const targetModule = undoToast?.moduleId;
 
-      removeFromQueue(targetId);
+      setUndoBusy(true);
+      const removedLocal = removeFromQueue(targetId);
 
       try {
-        await fetch(`/api/events/${encodeURIComponent(targetId)}`, { method: 'DELETE' });
-      } catch {
-        // Offline undo still clears local state.
-      }
-
-      setUndoToast((prev) => (prev?.clientEventId === targetId ? null : prev));
-      if (targetModule) {
-        setCompletedModuleTodayMap((prev) => {
-          const next = { ...prev };
-          if (next[targetModule] === targetId) delete next[targetModule];
-          return next;
+        const res = await fetch(`/api/events/${encodeURIComponent(targetId)}`, {
+          method: 'DELETE',
         });
+        const json = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+
+        if (!res.ok || json?.ok === false) {
+          if (removedLocal) {
+            setUndoToast(null);
+            notifyDataChanged();
+            void refreshProgress();
+            showUndoToast({
+              clientEventId: '',
+              label: 'Ação desfeita',
+              moduleId: targetModule ?? 'academia',
+              queued: false,
+              kind: 'info',
+              durationMs: 2400,
+            });
+            return true;
+          }
+          showUndoToast({
+            clientEventId: '',
+            label: json?.error ?? 'Não foi possível desfazer agora.',
+            moduleId: targetModule ?? 'academia',
+            queued: false,
+            kind: 'error',
+            durationMs: 3500,
+          });
+          return false;
+        }
+
+        if (targetModule) {
+          setCompletedModuleTodayMap((prev) => {
+            const next = { ...prev };
+            if (next[targetModule] === targetId) delete next[targetModule];
+            return next;
+          });
+        }
+        notifyDataChanged();
+        await refreshProgress();
+        showUndoToast({
+          clientEventId: '',
+          label: 'Ação desfeita',
+          moduleId: targetModule ?? 'academia',
+          queued: false,
+          kind: 'info',
+          durationMs: 2400,
+        });
+        return true;
+      } catch {
+        if (removedLocal) {
+          notifyDataChanged();
+          showUndoToast({
+            clientEventId: '',
+            label: 'Ação removida da fila local',
+            moduleId: targetModule ?? 'academia',
+            queued: false,
+            kind: 'info',
+            durationMs: 2400,
+          });
+          return true;
+        }
+        showUndoToast({
+          clientEventId: '',
+          label: 'Sem conexão ao desfazer ação.',
+          moduleId: targetModule ?? 'academia',
+          queued: false,
+          kind: 'error',
+          durationMs: 3500,
+        });
+        return false;
+      } finally {
+        setUndoBusy(false);
       }
-      notifyDataChanged();
-      void refreshProgress();
-      return true;
     },
-    [notifyDataChanged, refreshProgress, undoToast]
+    [notifyDataChanged, refreshProgress, showUndoToast, undoBusy, undoToast]
   );
 
   const dismissUndoToast = useCallback(() => setUndoToast(null), []);
@@ -376,6 +459,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         timeWindows,
         pendingOfflineCount,
         undoToast,
+        undoBusy,
         completedModuleTodayMap,
         progressData,
         progressLoaded,
