@@ -10,6 +10,7 @@ import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Input } from '@/components/ui/Input';
 import { SectionHeader } from '@/components/ui/SectionHeader';
+import { Toggle } from '@/components/ui/Toggle';
 import styles from './SettingsSprint6.module.scss';
 
 interface LockoutItem {
@@ -28,7 +29,11 @@ interface SystemStatusPayload {
     enabledFlag?: boolean;
     geminiKeyConfigured?: boolean;
   };
-  environment?: string;
+  aiMasterEnabled?: boolean;
+  aiHeartbeatEnabled?: boolean;
+  dailyLimitPerUser?: number;
+  defaultModel?: string;
+  liteModel?: string;
 }
 
 export function SettingsSegurancaView() {
@@ -155,7 +160,7 @@ export function SettingsSegurancaView() {
 
         <Card>
           <div className={styles.cardBody}>
-            <SectionHeader title="Políticas globais de autenticação" />
+            <SectionHeader title="Políticas globais de autenticação e IA" />
             <form onSubmit={(e) => void handleSavePolicies(e)} className={styles.form}>
               <div className={styles.row2}>
                 <Input
@@ -211,20 +216,55 @@ export function SettingsSegurancaView() {
                   }
                 />
               </div>
-              <Input
-                id="pol-session-days"
-                type="number"
-                min={1}
-                max={90}
-                label="Duração da sessão (dias)"
-                value={String(policies.sessionDurationDays)}
-                onChange={(e) =>
-                  setPolicies((p) => ({
-                    ...p,
-                    sessionDurationDays: Number(e.target.value) || 30,
-                  }))
+              <div className={styles.row2}>
+                <Input
+                  id="pol-session-days"
+                  type="number"
+                  min={1}
+                  max={90}
+                  label="Duração da sessão (dias)"
+                  value={String(policies.sessionDurationDays)}
+                  onChange={(e) =>
+                    setPolicies((p) => ({
+                      ...p,
+                      sessionDurationDays: Number(e.target.value) || 30,
+                    }))
+                  }
+                />
+                <Input
+                  id="pol-ai-limit"
+                  type="number"
+                  min={1}
+                  max={200}
+                  label="Cota diária de IA por usuário"
+                  value={String(policies.ai_daily_limit_per_user)}
+                  onChange={(e) =>
+                    setPolicies((p) => ({
+                      ...p,
+                      ai_daily_limit_per_user: Number(e.target.value) || 12,
+                    }))
+                  }
+                />
+              </div>
+
+              <Toggle
+                checked={policies.ai_master_enabled}
+                onChange={(checked) =>
+                  setPolicies((p) => ({ ...p, ai_master_enabled: checked }))
                 }
+                label="Kill-switch Master da IA (ai_master_enabled)"
+                description="Quando desligado, nenhuma chamada ao Gemini é disparada para nenhum usuário."
               />
+
+              <Toggle
+                checked={policies.ai_heartbeat_enabled}
+                onChange={(checked) =>
+                  setPolicies((p) => ({ ...p, ai_heartbeat_enabled: checked }))
+                }
+                label="Execução automática do Cron Heartbeat (ai_heartbeat_enabled)"
+                description="Permite que rotinas agendadas rodem fora de janelas de sono, trabalho ou viagem."
+              />
+
               <Button type="submit" variant="primary" disabled={saving}>
                 {saving ? 'Salvando...' : 'Salvar políticas'}
               </Button>
@@ -294,6 +334,12 @@ export function SettingsSegurancaView() {
                 <span className={styles.diagLabel}>GEMINI_API_KEY</span>
                 <span className={styles.diagValue}>
                   {sysStatus?.ai?.geminiKeyConfigured ? 'Configurada' : 'Ausente'}
+                </span>
+              </div>
+              <div className={styles.diagBox}>
+                <span className={styles.diagLabel}>Modelos ativos</span>
+                <span className={styles.diagValue}>
+                  {sysStatus?.defaultModel ?? '—'} / {sysStatus?.liteModel ?? '—'}
                 </span>
               </div>
               <div className={styles.diagBox}>

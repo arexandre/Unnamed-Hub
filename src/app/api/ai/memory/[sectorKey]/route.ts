@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { requireAuth } from '@/core/auth/serverAuth';
+import { requirePersonalAuth } from '@/core/auth/serverAuth';
 import { createId } from '@/core/id';
 
 export const dynamic = 'force-dynamic';
@@ -8,7 +8,7 @@ export async function PUT(
   request: Request,
   context: { params: Promise<{ sectorKey: string }> }
 ) {
-  const auth = await requireAuth(request);
+  const auth = await requirePersonalAuth(request);
   if (!auth.ok) return auth.response;
 
   const { sectorKey } = await context.params;
