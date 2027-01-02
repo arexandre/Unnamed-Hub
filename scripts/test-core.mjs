@@ -11,7 +11,7 @@ const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-core-test-'));
 async function main() {
   try {
     execSync(
-      `npx tsc src/core/types.ts src/core/time.ts src/core/streak.ts src/core/modules/registry.ts src/core/finances/money.ts src/core/ai/config.ts src/core/auth/types.ts src/core/auth/policies.ts src/core/auth/permissions.ts src/core/auth/secrets.ts src/core/auth/session.ts src/core/auth/pinHash.ts src/core/auth/d1AuthRules.ts src/core/appearance/googleFonts.ts src/core/appearance/presets.ts src/core/appearance/bootScript.ts src/core/ui/loadingTiming.ts src/core/timeWindows.ts src/core/cron/schedule.ts src/core/settings/catalog.ts src/core/settings/cascade.ts src/core/sprint2/progress.ts src/core/sprint2/academia.ts src/core/sprint2/leitura.ts src/core/sprint2/companero.ts src/core/sprint3/inara.ts src/core/sprint3/calendar.ts src/core/sprint4/avenca.ts src/core/avenca/types.ts src/core/avenca/navigation.ts src/core/avenca/activesCompendium.ts src/core/avenca/interactionMatrix.ts src/core/avenca/clinicalEngine.ts src/core/avenca/clinicalTriage.ts src/core/avenca/assessmentsEngine.ts src/core/avenca/weather.ts src/core/avenca/statsEngine.ts src/core/avenca/labNotifications.ts src/core/avenca/productCatalog.ts src/core/avenca/purchaseAdvisor.ts src/core/avenca/contextualTips.ts src/core/rules/moduleRules.ts src/core/calendar/recurrence.ts src/core/calendar/availabilityEngine.ts src/core/calendar/ics.ts src/core/inara/roundRobin.ts src/core/inara/settlement.ts src/core/inara/holidays.ts src/core/inara/personaPrompt.ts src/core/inara/telegramClient.ts src/core/inara/telegramGuards.ts src/core/inara/pantryEngine.ts src/core/inara/recipesEngine.ts src/core/catalogs/normalize.ts src/core/catalogs/nutritionCalc.ts src/core/catalogs/externalApis.ts src/core/catalogs/seedData.ts --outDir "${outDir}" --module commonjs --target ES2022 --moduleResolution node --esModuleInterop --strict --skipLibCheck`,
+      `npx tsc src/core/types.ts src/core/time.ts src/core/streak.ts src/core/modules/registry.ts src/core/home/quickShortcuts.ts src/core/navigation/historyStack.ts src/core/finances/money.ts src/core/ai/config.ts src/core/auth/types.ts src/core/auth/policies.ts src/core/auth/permissions.ts src/core/auth/secrets.ts src/core/auth/session.ts src/core/auth/pinHash.ts src/core/auth/d1AuthRules.ts src/core/appearance/googleFonts.ts src/core/appearance/presets.ts src/core/appearance/bootScript.ts src/core/ui/loadingTiming.ts src/core/timeWindows.ts src/core/cron/schedule.ts src/core/settings/catalog.ts src/core/settings/cascade.ts src/core/sprint2/progress.ts src/core/sprint2/academia.ts src/core/sprint2/leitura.ts src/core/sprint2/companero.ts src/core/sprint3/inara.ts src/core/sprint3/calendar.ts src/core/sprint4/avenca.ts src/core/avenca/types.ts src/core/avenca/navigation.ts src/core/avenca/activesCompendium.ts src/core/avenca/interactionMatrix.ts src/core/avenca/clinicalEngine.ts src/core/avenca/clinicalTriage.ts src/core/avenca/assessmentsEngine.ts src/core/avenca/weather.ts src/core/avenca/statsEngine.ts src/core/avenca/labNotifications.ts src/core/avenca/productCatalog.ts src/core/avenca/purchaseAdvisor.ts src/core/avenca/contextualTips.ts src/core/rules/moduleRules.ts src/core/calendar/recurrence.ts src/core/calendar/availabilityEngine.ts src/core/calendar/ics.ts src/core/inara/roundRobin.ts src/core/inara/settlement.ts src/core/inara/holidays.ts src/core/inara/personaPrompt.ts src/core/inara/telegramClient.ts src/core/inara/telegramGuards.ts src/core/inara/pantryEngine.ts src/core/inara/recipesEngine.ts src/core/catalogs/normalize.ts src/core/catalogs/nutritionCalc.ts src/core/catalogs/externalApis.ts src/core/catalogs/seedData.ts --outDir "${outDir}" --module commonjs --target ES2022 --moduleResolution node --esModuleInterop --strict --skipLibCheck`,
       { stdio: 'inherit' }
     );
 
@@ -27,8 +27,12 @@ async function main() {
       resolveAiConfigFromEnv,
       assertAiCallable,
       toPublicAiStatus,
+      GeminiClientError,
       DEFAULT_GEMINI_MODEL,
       DEFAULT_GEMINI_MODEL_LITE,
+      FALLBACK_GEMINI_MODEL,
+      formatFriendlyGeminiError,
+      runGeminiWithModelFallback,
     } = require(path.join(outDir, 'ai', 'config.js'));
     const {
       validatePinRule,
@@ -2344,7 +2348,267 @@ async function main() {
     const exIds = new Set(EXERCISE_SEED_TUPLES.map((t) => t[0]));
     assert.equal(exIds.size, EXERCISE_SEED_TUPLES.length);
 
-    console.log('CORE_TESTS_PASSED (62 suites)');
+    // 63) Sprint 10A — Gemini 3.5 Flash Lite defaults, 404 automatic fallback, friendly errors & AI gate
+    assert.equal(DEFAULT_GEMINI_MODEL, 'gemini-3.5-flash-lite');
+    assert.equal(DEFAULT_GEMINI_MODEL_LITE, 'gemini-3.5-flash-lite');
+    assert.equal(FALLBACK_GEMINI_MODEL, 'gemini-3.5-flash-lite');
+
+    const wranglerSrc = fs.readFileSync(path.join(process.cwd(), 'wrangler.jsonc'), 'utf8');
+    assert.equal(wranglerSrc.includes('"GEMINI_MODEL": "gemini-3.5-flash-lite"'), true);
+    assert.equal(wranglerSrc.includes('"GEMINI_MODEL_LITE": "gemini-3.5-flash-lite"'), true);
+
+    const devVarsSrc = fs.readFileSync(path.join(process.cwd(), '.dev.vars.example'), 'utf8');
+    assert.equal(devVarsSrc.includes('GEMINI_MODEL=gemini-3.5-flash-lite'), true);
+    assert.equal(devVarsSrc.includes('GEMINI_MODEL_LITE=gemini-3.5-flash-lite'), true);
+
+    const fallbackModelsTried = [];
+    let fallbackLogged = null;
+    const fallbackOut = await runGeminiWithModelFallback({
+      requestedModel: 'gemini-2.5-flash',
+      fallbackModel: 'gemini-3.5-flash-lite',
+      invoke: async (model) => {
+        fallbackModelsTried.push(model);
+        if (model === 'gemini-2.5-flash') {
+          throw new GeminiClientError(
+            'GEMINI_HTTP_ERROR',
+            formatFriendlyGeminiError(404, 'GEMINI_HTTP_ERROR'),
+            404,
+            'HTTP 404 (gemini-2.5-flash): no longer available'
+          );
+        }
+        return { text: 'ok', model };
+      },
+      onFallback: async (info) => {
+        fallbackLogged = info;
+      },
+    });
+    assert.deepEqual(fallbackModelsTried, ['gemini-2.5-flash', 'gemini-3.5-flash-lite']);
+    assert.equal(fallbackOut.fellBack, true);
+    assert.equal(fallbackOut.usedModel, 'gemini-3.5-flash-lite');
+    assert.equal(fallbackLogged?.fromModel, 'gemini-2.5-flash');
+    assert.equal(fallbackLogged?.toModel, 'gemini-3.5-flash-lite');
+
+    const friendly404 = formatFriendlyGeminiError(404, 'GEMINI_HTTP_ERROR');
+    assert.equal(friendly404.includes('{'), false);
+    assert.equal(friendly404.includes('}'), false);
+    assert.equal(friendly404.includes('HTTP'), false);
+
+    const gateAllowed = evaluateAiGate({
+      config: {
+        apiKey: 'fake-key',
+        aiConfigured: true,
+        aiEnabled: true,
+        defaultModel: DEFAULT_GEMINI_MODEL,
+        liteModel: DEFAULT_GEMINI_MODEL_LITE,
+      },
+      policies: { ai_master_enabled: true, ai_daily_limit_per_user: 12 },
+      userAiEnabled: true,
+      userDailyLimit: 0,
+      usedToday: 0,
+    });
+    assert.equal(gateAllowed.allowed, true);
+    assert.equal(gateAllowed.effectiveLimit, 12);
+
+    // 64) Sprint 10A — Customizable Home quick shortcuts CRUD & sanitization
+    const {
+      parseAndSanitizeQuickShortcuts,
+      addQuickShortcut,
+      updateQuickShortcut,
+      removeQuickShortcut,
+      moveQuickShortcut,
+      toEventModuleId,
+      DEFAULT_HOME_QUICK_SHORTCUTS,
+    } = require(path.join(outDir, 'home', 'quickShortcuts.js'));
+    assert.equal(
+      parseAndSanitizeQuickShortcuts(undefined).length,
+      DEFAULT_HOME_QUICK_SHORTCUTS.length
+    );
+    assert.equal(parseAndSanitizeQuickShortcuts(null).length, DEFAULT_HOME_QUICK_SHORTCUTS.length);
+    // Explicit empty list must be preserved so users can delete all defaults
+    assert.deepEqual(parseAndSanitizeQuickShortcuts([]), []);
+    assert.deepEqual(parseAndSanitizeQuickShortcuts('[]'), []);
+
+    let scList = parseAndSanitizeQuickShortcuts([]);
+    scList = addQuickShortcut(scList, {
+      id: 'whey_1',
+      kind: 'custom_habit',
+      title: 'Tomei Whey',
+      iconKey: 'zap',
+      moduleKey: 'academia',
+      points: 99,
+    });
+    assert.equal(scList.length, 1);
+    assert.equal(scList[0].points, 5); // clamped
+    scList = addQuickShortcut(scList, {
+      id: 'water_1',
+      kind: 'module_action',
+      actionId: 'water_250',
+      title: 'Água',
+      iconKey: 'droplets',
+      moduleKey: 'companero',
+    });
+    assert.equal(scList.length, 2);
+    scList = moveQuickShortcut(scList, 'water_1', -1);
+    assert.equal(scList[0].id, 'water_1');
+    scList = updateQuickShortcut(scList, 'whey_1', { title: 'Whey pós-treino', points: 2 });
+    assert.equal(scList[1].title, 'Whey pós-treino');
+    assert.equal(scList[1].points, 2);
+    scList = removeQuickShortcut(scList, 'water_1');
+    assert.equal(scList.length, 1);
+    assert.equal(toEventModuleId('calendario'), 'companero');
+    assert.equal(toEventModuleId('academia'), 'academia');
+
+    // 65) Sprint 10A — Calendar aggregation includes Inara tasks with due_date & meta
+    const { aggregateCalendarItems: aggregateCal10a } = require(
+      path.join(outDir, 'sprint3', 'calendar.js')
+    );
+    const cal10aItems = aggregateCal10a({
+      monthYm: '2027-01',
+      calendarEvents: [],
+      inaraTasks: [
+        {
+          id: 't_due',
+          title: 'Trocar filtro',
+          area: 'cozinha',
+          status: 'todo',
+          boardStatus: 'in_progress',
+          priority: 'high',
+          dueDate: '2027-01-12',
+          dueTime: '14:30',
+          assignedToName: 'Alexandre',
+        },
+        {
+          id: 't_done',
+          title: 'Lavar varanda',
+          area: 'externa',
+          status: 'todo',
+          boardStatus: 'done',
+          dueDate: '2027-01-13',
+        },
+        {
+          id: 't_nodate',
+          title: 'Sem prazo',
+          area: 'geral',
+          status: 'todo',
+          dueDate: null,
+        },
+      ],
+      workouts: [],
+      readingSessions: [],
+      goals: [],
+    });
+    assert.equal(cal10aItems.length, 2);
+    assert.equal(cal10aItems[0].taskId, 't_due');
+    assert.equal(cal10aItems[0].time, '14:30');
+    assert.equal(cal10aItems[0].tone, 'red');
+    assert.equal(cal10aItems[0].completed, false);
+    assert.equal(cal10aItems[0].subtitle, 'Inara · cozinha · Alexandre');
+    assert.equal(cal10aItems[1].taskId, 't_done');
+    assert.equal(cal10aItems[1].completed, true);
+    assert.equal(cal10aItems[1].tone, 'green');
+
+    // 66) Sprint 10A — Navigation history stack & schedule summary formatting
+    const {
+      pushHistoryPath,
+      popHistoryPath,
+      resolveBackTarget,
+    } = require(path.join(outDir, 'navigation', 'historyStack.js'));
+    let navStack = pushHistoryPath([], '/');
+    navStack = pushHistoryPath(navStack, '/apps');
+    navStack = pushHistoryPath(navStack, '/academia');
+    assert.deepEqual(navStack, ['/', '/apps', '/academia']);
+    assert.deepEqual(resolveBackTarget(navStack, '/academia', '/'), {
+      useRouterBack: true,
+      fallbackHref: '/',
+    });
+    navStack = popHistoryPath(navStack);
+    assert.deepEqual(navStack, ['/', '/apps']);
+    assert.deepEqual(resolveBackTarget(['/academia'], '/academia', '/apps'), {
+      useRouterBack: false,
+      fallbackHref: '/apps',
+    });
+
+    const { formatScheduleSummaryPt } = require(
+      path.join(outDir, 'calendar', 'availabilityEngine.js')
+    );
+    assert.equal(
+      formatScheduleSummaryPt({
+        daysOfWeek: [1, 2, 3, 4, 5],
+        startTime: '08:00',
+        endTime: '18:00',
+      }),
+      'Seg a Sex · 08:00 às 18:00'
+    );
+    assert.equal(
+      formatScheduleSummaryPt({
+        daysOfWeek: [0, 1, 2, 3, 4, 5, 6],
+        startTime: '23:00',
+        endTime: '07:00',
+      }),
+      'Todos os dias · 23:00 às 07:00'
+    );
+    assert.equal(
+      formatScheduleSummaryPt({
+        daysOfWeek: [0, 6],
+        startTime: '10:00',
+        endTime: '14:00',
+      }),
+      'Sáb e Dom · 10:00 às 14:00'
+    );
+
+    // 67) Sprint 10A — Static audits: zero jargon in user views, /apps cleanup, AppShell decoupling, zero SCSS hex
+    const userViewFiles = [
+      'src/components/progress/ProgressView.tsx',
+      'src/components/apps/AppsDirectoryView.tsx',
+      'src/components/today/TodayView.tsx',
+      'src/modules/layers/LayersTodayCard.tsx',
+      'src/modules/layers/LayersView.tsx',
+      'src/components/settings/SettingsGeralView.tsx',
+      'src/components/settings/SettingsModulosView.tsx',
+    ];
+    for (const relPath of userViewFiles) {
+      const content = fs.readFileSync(path.join(process.cwd(), relPath), 'utf8');
+      assert.equal(content.includes('Ofensiva real (D1)'), false, `${relPath} has D1 jargon`);
+      assert.equal(content.includes('Pronto p/ port'), false, `${relPath} has port jargon`);
+      assert.equal(content.includes('Aguardando port'), false, `${relPath} has port jargon`);
+    }
+
+    const appsSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/components/apps/AppsDirectoryView.tsx'),
+      'utf8'
+    );
+    assert.equal(appsSrc.includes('Super Calendário'), false);
+    assert.equal(appsSrc.includes('Visão Morador'), false);
+
+    const appShellSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/components/shell/AppShell.tsx'),
+      'utf8'
+    );
+    assert.equal(/pathname\.startsWith\('\/(academia|avenca|inara|leitura|companero|financas|layers|metas)/.test(appShellSrc), false);
+
+    const collectScssFiles = (dir) => {
+      const results = [];
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          results.push(...collectScssFiles(full));
+        } else if (entry.name.endsWith('.scss') && full !== path.join(process.cwd(), 'src/styles/tokens.scss')) {
+          results.push(full);
+        }
+      }
+      return results;
+    };
+    const hexRegex = /#[0-9a-fA-F]{3,8}\b/;
+    for (const scssFile of collectScssFiles(path.join(process.cwd(), 'src'))) {
+      const scssContent = fs.readFileSync(scssFile, 'utf8');
+      assert.equal(
+        hexRegex.test(scssContent),
+        false,
+        `Hardcoded hex found outside tokens.scss: ${scssFile}`
+      );
+    }
+
+    console.log('CORE_TESTS_PASSED (67 suites)');
   } finally {
     fs.rmSync(outDir, { recursive: true, force: true });
   }
