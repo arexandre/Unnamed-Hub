@@ -3,10 +3,8 @@
 import React from 'react';
 import Link from 'next/link';
 import type { PermissionModuleKey } from '@/core/auth/policies';
-import { useHub } from '@/core/HubProvider';
 import { useSession } from '@/core/SessionProvider';
 import { HUB_MODULE_MAP } from '@/core/modules/registry';
-import type { ModuleId } from '@/core/types';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Button } from '@/components/ui/Button';
 import { PageHeader } from './PageHeader';
@@ -28,8 +26,7 @@ export function ModuleGuard({
   moduleId: PermissionModuleKey;
   children: React.ReactNode;
 }) {
-  const { state } = useHub();
-  const { isModuleAllowed, authUser } = useSession();
+  const { isModuleAllowed, authUser, settingsValues } = useSession();
 
   const meta = HUB_MODULE_MAP[moduleId];
   const modName = meta?.label ?? moduleId;
@@ -72,8 +69,13 @@ export function ModuleGuard({
     );
   }
 
+  const rawEnabledMap = settingsValues['modules.enabled_map'];
+  const enabledMap =
+    rawEnabledMap && typeof rawEnabledMap === 'object' && !Array.isArray(rawEnabledMap)
+      ? (rawEnabledMap as Record<string, boolean>)
+      : {};
   const enabled = LEGACY_TOGGLEABLE_KEYS.has(moduleId)
-    ? state.settings.enabledModules[moduleId as ModuleId] !== false
+    ? enabledMap[moduleId] !== false
     : true;
 
   if (!enabled) {

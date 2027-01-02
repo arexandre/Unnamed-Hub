@@ -29,7 +29,11 @@ function isPublicPath(pathname: string): boolean {
     pathname === '/robots.txt' ||
     pathname === '/manifest.webmanifest' ||
     pathname === '/favicon.ico' ||
-    pathname === '/icon.svg'
+    pathname === '/icon.svg' ||
+    pathname === '/star-icon.svg' ||
+    pathname === '/apple-touch-icon.png' ||
+    pathname === '/icon-192.png' ||
+    pathname === '/icon-512.png'
   ) {
     return true;
   }

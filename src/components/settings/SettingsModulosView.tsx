@@ -25,12 +25,17 @@ const TOGGLEABLE_MODULE_KEYS = new Set<string>([
 ]);
 
 export function SettingsModulosView() {
-  const { state, toggleModuleEnabled } = useHub();
-  const { settingsMeta, saveUserSetting, authUser, isModuleAllowed } = useSession();
+  const { settingsValues, settingsMeta, saveUserSetting, authUser, isModuleAllowed } = useSession();
   const [feedback, setFeedback] = useState('');
 
   const locked =
     Boolean(settingsMeta['modules.enabled_map']?.lockedByAdmin) && authUser?.role !== 'admin';
+
+  const rawEnabledMap = settingsValues['modules.enabled_map'];
+  const enabledMap: Record<string, boolean> =
+    rawEnabledMap && typeof rawEnabledMap === 'object' && !Array.isArray(rawEnabledMap)
+      ? (rawEnabledMap as Record<string, boolean>)
+      : {};
 
   const toggleableRegistry = HUB_MODULES_REGISTRY.filter((mod) =>
     TOGGLEABLE_MODULE_KEYS.has(mod.key)
@@ -44,10 +49,9 @@ export function SettingsModulosView() {
       return;
     }
     const nextMap = {
-      ...state.settings.enabledModules,
-      [moduleId]: !state.settings.enabledModules[moduleId],
+      ...enabledMap,
+      [moduleId]: enabledMap[moduleId] === false,
     };
-    toggleModuleEnabled(moduleId);
     const res = await saveUserSetting('modules.enabled_map', nextMap);
     if (!res.ok && res.error) {
       setFeedback(res.error);
@@ -80,7 +84,7 @@ export function SettingsModulosView() {
           {permittedModules.map((mod) => (
             <div key={mod.key} className={styles.toggleRowWrap}>
               <Toggle
-                checked={state.settings.enabledModules[mod.key as ModuleId] !== false}
+                checked={enabledMap[mod.key] !== false}
                 disabled={locked}
                 onChange={() => void handleToggle(mod.key as ModuleId)}
                 label={
