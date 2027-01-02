@@ -56,6 +56,9 @@ export async function GET(request: Request) {
     inaraDailyJournal,
     inaraRoutines,
     inaraChatHistory,
+    inaraPantryItems,
+    inaraRecipes,
+    inaraRecipeIngredients,
   ] = await Promise.all([
     resolveUserSettings(db, user.id),
     db.prepare('SELECT * FROM time_windows WHERE user_id = ? ORDER BY sort_order ASC').bind(user.id).all(),
@@ -131,11 +134,20 @@ export async function GET(request: Request) {
     user.inHousehold
       ? db.prepare('SELECT id, channel, role, content, created_at FROM inara_chat_history WHERE user_id = ? ORDER BY created_at DESC LIMIT 100').bind(user.id).all().catch(() => ({ results: [] }))
       : Promise.resolve({ results: [] }),
+    user.inHousehold
+      ? db.prepare('SELECT * FROM inara_pantry_items WHERE deleted_at IS NULL ORDER BY name ASC').all().catch(() => ({ results: [] }))
+      : Promise.resolve({ results: [] }),
+    user.inHousehold
+      ? db.prepare('SELECT * FROM inara_recipes WHERE deleted_at IS NULL ORDER BY title ASC').all().catch(() => ({ results: [] }))
+      : Promise.resolve({ results: [] }),
+    user.inHousehold
+      ? db.prepare('SELECT * FROM inara_recipe_ingredients').all().catch(() => ({ results: [] }))
+      : Promise.resolve({ results: [] }),
   ]);
 
   const payload = {
     exportedAt: new Date().toISOString(),
-    schemaVersion: 'sprint-9a',
+    schemaVersion: 'sprint-9b',
     user,
     userAppearance: userAppearance ?? null,
     userStreakRules: userStreakRules ?? null,
@@ -168,6 +180,9 @@ export async function GET(request: Request) {
     inaraDailyJournal: inaraDailyJournal.results ?? [],
     inaraRoutines: inaraRoutines.results ?? [],
     inaraChatHistory: inaraChatHistory.results ?? [],
+    inaraPantryItems: inaraPantryItems.results ?? [],
+    inaraRecipes: inaraRecipes.results ?? [],
+    inaraRecipeIngredients: inaraRecipeIngredients.results ?? [],
     calendarEvents: calendarEvents.results ?? [],
     ...avencaBundle,
     userAvailabilitySchedules: availabilitySchedules.results ?? [],
