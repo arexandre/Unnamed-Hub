@@ -61,6 +61,12 @@ export function AcademiaView() {
   const [metricBusy, setMetricBusy] = useState(false);
   const [chartMetric, setChartMetric] = useState<'weight' | 'fat'>('weight');
 
+  // Exercise catalog autocomplete state
+  const [exerciseQuery, setExerciseQuery] = useState('');
+  const [exerciseResults, setExerciseResults] = useState<
+    Array<{ id: string; name: string; muscleGroup: string; equipment: string }>
+  >([]);
+
   const loadData = useCallback(async () => {
     try {
       setError('');
@@ -402,6 +408,49 @@ export function AcademiaView() {
                     value={customSplit}
                     onChange={(e) => setCustomSplit(e.target.value)}
                   />
+
+                  <div>
+                    <Input
+                      id="academia-exercise-search"
+                      label="Catálogo de exercícios (opcional — toque para incluir nas notas)"
+                      placeholder="Buscar exercício (ex.: agachamento, supino, puxada)..."
+                      value={exerciseQuery}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setExerciseQuery(val);
+                        if (!val.trim()) {
+                          setExerciseResults([]);
+                          return;
+                        }
+                        void fetch(`/api/catalogs/exercises?q=${encodeURIComponent(val.trim())}`)
+                          .then((r) => r.json())
+                          .then((j: { ok?: boolean; items?: Array<{ id: string; name: string; muscleGroup: string; equipment: string }> }) => {
+                            if (j.ok && Array.isArray(j.items)) {
+                              setExerciseResults(j.items.slice(0, 8));
+                            }
+                          })
+                          .catch(() => {});
+                      }}
+                    />
+                    {exerciseResults.length > 0 ? (
+                      <div className={styles.chipGroup} style={{ marginTop: 8 }}>
+                        {exerciseResults.map((ex) => (
+                          <button
+                            key={ex.id}
+                            type="button"
+                            className={styles.chip}
+                            onClick={() => {
+                              setNotes((prev) =>
+                                prev.trim() ? `${prev.trim()}\n• ${ex.name}` : `• ${ex.name}`
+                              );
+                            }}
+                          >
+                            + {ex.name}
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
 
                   <div className={styles.row2}>
                     <Input

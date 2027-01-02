@@ -32,6 +32,17 @@ export function InaraPantryPanel({
   const [unit, setUnit] = useState('un');
   const [minQuantity, setMinQuantity] = useState('1');
   const [expiresAt, setExpiresAt] = useState('');
+  const [openShelfLifeDays, setOpenShelfLifeDays] = useState<number | null>(null);
+  const [pantrySuggestions, setPantrySuggestions] = useState<
+    Array<{
+      id: string;
+      name: string;
+      shoppingCategory: string;
+      defaultUnit: string;
+      defaultLocation: PantryLocation;
+      defaultOpenShelfLifeDays: number | null;
+    }>
+  >([]);
 
   const apiBase = isResident ? '/api/inara/morador/pantry' : '/api/inara/pantry';
 
@@ -65,11 +76,14 @@ export function InaraPantryPanel({
         unit: unit.trim() || 'un',
         minQuantity: Number(minQuantity) || 0,
         expiresAt: expiresAt || null,
+        openShelfLifeDays,
       }),
     });
     if (res.ok) {
       setName('');
       setExpiresAt('');
+      setOpenShelfLifeDays(null);
+      setPantrySuggestions([]);
       onNotify('Item adicionado à despensa!');
       void loadPantry();
     } else {
@@ -152,10 +166,45 @@ export function InaraPantryPanel({
               <input
                 className={styles.input}
                 value={name}
-                onChange={(e) => setName(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setName(val);
+                  if (!val.trim()) {
+                    setPantrySuggestions([]);
+                    return;
+                  }
+                  void fetch(`/api/catalogs/shopping?q=${encodeURIComponent(val.trim())}`)
+                    .then((r) => r.json())
+                    .then((j: { ok?: boolean; items?: typeof pantrySuggestions }) => {
+                      if (j.ok && Array.isArray(j.items)) {
+                        setPantrySuggestions(j.items.slice(0, 6));
+                      }
+                    })
+                    .catch(() => {});
+                }}
                 placeholder="Ex.: Leite integral, Arroz..."
                 required
               />
+              {pantrySuggestions.length > 0 ? (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
+                  {pantrySuggestions.map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => {
+                        setName(s.name);
+                        setLocation(s.defaultLocation);
+                        setUnit(s.defaultUnit);
+                        setOpenShelfLifeDays(s.defaultOpenShelfLifeDays);
+                        setPantrySuggestions([]);
+                      }}
+                      style={{ fontSize: '0.75rem', padding: '3px 8px', borderRadius: 999, border: '1px solid var(--border-subtle)', background: 'var(--bg-subtle)', color: 'var(--text)', cursor: 'pointer' }}
+                    >
+                      {s.name} ({LOC_LABELS[s.defaultLocation]})
+                    </button>
+                  ))}
+                </div>
+              ) : null}
             </div>
             <div className={styles.field} style={{ maxWidth: 130 }}>
               <label className={styles.fieldLabel}>Local</label>

@@ -11,7 +11,7 @@ const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-core-test-'));
 async function main() {
   try {
     execSync(
-      `npx tsc src/core/types.ts src/core/time.ts src/core/streak.ts src/core/modules/registry.ts src/core/finances/money.ts src/core/ai/config.ts src/core/auth/types.ts src/core/auth/policies.ts src/core/auth/permissions.ts src/core/auth/secrets.ts src/core/auth/session.ts src/core/auth/pinHash.ts src/core/auth/d1AuthRules.ts src/core/appearance/googleFonts.ts src/core/appearance/presets.ts src/core/appearance/bootScript.ts src/core/ui/loadingTiming.ts src/core/timeWindows.ts src/core/cron/schedule.ts src/core/settings/catalog.ts src/core/settings/cascade.ts src/core/sprint2/progress.ts src/core/sprint2/academia.ts src/core/sprint2/leitura.ts src/core/sprint2/companero.ts src/core/sprint3/inara.ts src/core/sprint3/calendar.ts src/core/sprint4/avenca.ts src/core/avenca/types.ts src/core/avenca/navigation.ts src/core/avenca/activesCompendium.ts src/core/avenca/interactionMatrix.ts src/core/avenca/clinicalEngine.ts src/core/avenca/clinicalTriage.ts src/core/avenca/assessmentsEngine.ts src/core/avenca/weather.ts src/core/avenca/statsEngine.ts src/core/avenca/labNotifications.ts src/core/avenca/productCatalog.ts src/core/avenca/purchaseAdvisor.ts src/core/avenca/contextualTips.ts src/core/rules/moduleRules.ts src/core/calendar/recurrence.ts src/core/calendar/availabilityEngine.ts src/core/calendar/ics.ts src/core/inara/roundRobin.ts src/core/inara/settlement.ts src/core/inara/holidays.ts src/core/inara/personaPrompt.ts src/core/inara/telegramClient.ts src/core/inara/telegramGuards.ts src/core/inara/pantryEngine.ts src/core/inara/recipesEngine.ts --outDir "${outDir}" --module commonjs --target ES2022 --moduleResolution node --esModuleInterop --strict --skipLibCheck`,
+      `npx tsc src/core/types.ts src/core/time.ts src/core/streak.ts src/core/modules/registry.ts src/core/finances/money.ts src/core/ai/config.ts src/core/auth/types.ts src/core/auth/policies.ts src/core/auth/permissions.ts src/core/auth/secrets.ts src/core/auth/session.ts src/core/auth/pinHash.ts src/core/auth/d1AuthRules.ts src/core/appearance/googleFonts.ts src/core/appearance/presets.ts src/core/appearance/bootScript.ts src/core/ui/loadingTiming.ts src/core/timeWindows.ts src/core/cron/schedule.ts src/core/settings/catalog.ts src/core/settings/cascade.ts src/core/sprint2/progress.ts src/core/sprint2/academia.ts src/core/sprint2/leitura.ts src/core/sprint2/companero.ts src/core/sprint3/inara.ts src/core/sprint3/calendar.ts src/core/sprint4/avenca.ts src/core/avenca/types.ts src/core/avenca/navigation.ts src/core/avenca/activesCompendium.ts src/core/avenca/interactionMatrix.ts src/core/avenca/clinicalEngine.ts src/core/avenca/clinicalTriage.ts src/core/avenca/assessmentsEngine.ts src/core/avenca/weather.ts src/core/avenca/statsEngine.ts src/core/avenca/labNotifications.ts src/core/avenca/productCatalog.ts src/core/avenca/purchaseAdvisor.ts src/core/avenca/contextualTips.ts src/core/rules/moduleRules.ts src/core/calendar/recurrence.ts src/core/calendar/availabilityEngine.ts src/core/calendar/ics.ts src/core/inara/roundRobin.ts src/core/inara/settlement.ts src/core/inara/holidays.ts src/core/inara/personaPrompt.ts src/core/inara/telegramClient.ts src/core/inara/telegramGuards.ts src/core/inara/pantryEngine.ts src/core/inara/recipesEngine.ts src/core/catalogs/normalize.ts src/core/catalogs/nutritionCalc.ts src/core/catalogs/externalApis.ts src/core/catalogs/seedData.ts --outDir "${outDir}" --module commonjs --target ES2022 --moduleResolution node --esModuleInterop --strict --skipLibCheck`,
       { stdio: 'inherit' }
     );
 
@@ -2258,7 +2258,93 @@ async function main() {
     );
     assert.equal(todayViewSrc.includes('Preparando sua rotina'), false);
 
-    console.log('CORE_TESTS_PASSED (58 suites)');
+    // 59) Sprint 9.5 — Nutrition calculator (grams & servings)
+    const {
+      computeNutritionForGrams,
+      computeNutritionForServings,
+    } = require(path.join(outDir, 'catalogs', 'nutritionCalc.js'));
+    const chicken = {
+      kcalPer100g: 159,
+      proteinGPer100g: 32,
+      carbsGPer100g: 0,
+      fatGPer100g: 2.5,
+      fiberGPer100g: 0,
+      sodiumMgPer100g: 50,
+      servingGrams: 120,
+    };
+    const g150 = computeNutritionForGrams(chicken, 150);
+    assert.equal(g150.kcal, 239);
+    assert.equal(g150.proteinG, 48);
+    assert.equal(g150.fatG, 3.8);
+    assert.equal(g150.sodiumMg, 75);
+    const s2 = computeNutritionForServings(chicken, 2);
+    assert.equal(s2.grams, 240);
+    assert.equal(s2.kcal, 382);
+    assert.equal(s2.proteinG, 76.8);
+    assert.equal(computeNutritionForGrams(chicken, 0).kcal, 0);
+
+    // 60) Sprint 9.5 — INCI to Avenca canonical actives mapping
+    const { mapInciToAvencaActives } = require(path.join(outDir, 'catalogs', 'externalApis.js'));
+    const inciSample =
+      'AQUA, GLYCERIN, NIACINAMIDE, SODIUM HYALURONATE, GLYCOLIC ACID, RETINOL, PANTHENOL, CERAMIDE NP';
+    const mappedActives = mapInciToAvencaActives(inciSample);
+    assert.equal(mappedActives.includes('niacinamida'), true);
+    assert.equal(mappedActives.includes('acido_hialuronico'), true);
+    assert.equal(mappedActives.includes('acido_glicolico'), true);
+    assert.equal(mappedActives.includes('retinol'), true);
+    assert.equal(mappedActives.includes('pantenol'), true);
+    assert.equal(mappedActives.includes('ceramidas'), true);
+
+    // 61) Sprint 9.5 — Barcode/ISBN detection and accent-free normalization
+    const {
+      isBarcodeInput,
+      extractIsbnDigits,
+      normalizeSearchText,
+    } = require(path.join(outDir, 'catalogs', 'normalize.js'));
+    assert.equal(isBarcodeInput('7891000100103'), true);
+    assert.equal(isBarcodeInput('78910001'), true);
+    assert.equal(isBarcodeInput('frango grelhado'), false);
+    assert.equal(extractIsbnDigits('978-85-359-0277-8'), '9788535902778');
+    assert.equal(extractIsbnDigits('Dom Casmurro'), null);
+    assert.equal(normalizeSearchText('Pão Francês + Café'), 'pao frances cafe');
+
+    // 62) Sprint 9.5 — Seed data integrity (unique IDs, valid enums, counts)
+    const {
+      FOOD_SEED_TUPLES,
+      SHOPPING_SEED_TUPLES,
+      SKINCARE_SEED_TUPLES,
+      EXERCISE_SEED_TUPLES,
+    } = require(path.join(outDir, 'catalogs', 'seedData.js'));
+    assert.equal(FOOD_SEED_TUPLES.length >= 120, true);
+    assert.equal(SHOPPING_SEED_TUPLES.length >= 95, true);
+    assert.equal(SKINCARE_SEED_TUPLES.length >= 55, true);
+    assert.equal(EXERCISE_SEED_TUPLES.length >= 50, true);
+
+    const foodIds = new Set(FOOD_SEED_TUPLES.map((t) => t[0]));
+    assert.equal(foodIds.size, FOOD_SEED_TUPLES.length);
+    const shopIds = new Set(SHOPPING_SEED_TUPLES.map((t) => t[0]));
+    assert.equal(shopIds.size, SHOPPING_SEED_TUPLES.length);
+    const validShopCats = new Set(['mercado', 'limpeza', 'hortifruti', 'pets', 'farmacia', 'casa']);
+    const validLocs = new Set(['armario', 'geladeira', 'freezer', 'limpeza', 'outro']);
+    for (const s of SHOPPING_SEED_TUPLES) {
+      assert.equal(validShopCats.has(s[2]), true);
+      assert.equal(validLocs.has(s[4]), true);
+    }
+    const skinIds = new Set(SKINCARE_SEED_TUPLES.map((t) => t[0]));
+    assert.equal(skinIds.size, SKINCARE_SEED_TUPLES.length);
+    const validZones = new Set(['face', 'body', 'face_body', 'targeted']);
+    const validStyles = new Set(['dropper', 'pump', 'tube', 'jar', 'spray']);
+    const validPao = new Set([3, 6, 12]);
+    for (const sk of SKINCARE_SEED_TUPLES) {
+      assert.equal(validZones.has(sk[4]), true);
+      assert.equal(validStyles.has(sk[6]), true);
+      assert.equal(sk[9] >= 1 && sk[9] <= 3, true);
+      assert.equal(validPao.has(sk[11]), true);
+    }
+    const exIds = new Set(EXERCISE_SEED_TUPLES.map((t) => t[0]));
+    assert.equal(exIds.size, EXERCISE_SEED_TUPLES.length);
+
+    console.log('CORE_TESTS_PASSED (62 suites)');
   } finally {
     fs.rmSync(outDir, { recursive: true, force: true });
   }

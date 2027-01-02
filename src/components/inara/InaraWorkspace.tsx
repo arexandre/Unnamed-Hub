@@ -192,6 +192,16 @@ export function InaraWorkspace({
   const [shopCat, setShopCat] = useState('mercado');
   const [shopQty, setShopQty] = useState('');
   const [shopUrgency, setShopUrgency] = useState<'Alta' | 'Normal' | 'Baixa'>('Normal');
+  const [shopSuggestions, setShopSuggestions] = useState<
+    Array<{
+      id: string;
+      name: string;
+      shoppingCategory: string;
+      defaultUnit: string;
+      defaultLocation: string;
+      defaultOpenShelfLifeDays: number | null;
+    }>
+  >([]);
 
   const [expDesc, setExpDesc] = useState('');
   const [expAmount, setExpAmount] = useState('');
@@ -831,10 +841,47 @@ export function InaraWorkspace({
               <input
                 className={styles.input}
                 value={shopName}
-                onChange={(e) => setShopName(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setShopName(val);
+                  if (!val.trim()) {
+                    setShopSuggestions([]);
+                    return;
+                  }
+                  const endpoint = isResident
+                    ? `/api/inara/morador/catalog/shopping?q=${encodeURIComponent(val.trim())}`
+                    : `/api/catalogs/shopping?q=${encodeURIComponent(val.trim())}`;
+                  void fetch(endpoint)
+                    .then((r) => r.json())
+                    .then((j: { ok?: boolean; items?: typeof shopSuggestions }) => {
+                      if (j.ok && Array.isArray(j.items)) {
+                        setShopSuggestions(j.items.slice(0, 6));
+                      }
+                    })
+                    .catch(() => {});
+                }}
                 placeholder="Ex.: Café, Detergente..."
                 required
               />
+              {shopSuggestions.length > 0 ? (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
+                  {shopSuggestions.map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => {
+                        setShopName(s.name);
+                        setShopCat(s.shoppingCategory);
+                        if (!shopQty.trim()) setShopQty(`1 ${s.defaultUnit}`);
+                        setShopSuggestions([]);
+                      }}
+                      style={{ fontSize: '0.75rem', padding: '3px 8px', borderRadius: 999, border: '1px solid var(--border-subtle)', background: 'var(--bg-subtle)', color: 'var(--text)', cursor: 'pointer' }}
+                    >
+                      {s.name} ({s.shoppingCategory})
+                    </button>
+                  ))}
+                </div>
+              ) : null}
             </div>
             <div className={styles.field} style={{ maxWidth: 130 }}>
               <label className={styles.fieldLabel}>Categoria</label>
