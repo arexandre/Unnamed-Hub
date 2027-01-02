@@ -11,6 +11,7 @@ import {
 import type { AuthUser } from '../auth/types';
 import type { D1Database, WorkerEnv } from '../db/d1';
 import { loadSystemPolicies } from '../db/policiesService';
+import { runDueInaraRoutines } from '../inara/routines';
 import { computeNextRunAt, type ScheduledJobRow } from './schedule';
 
 export interface HeartbeatSummary {
@@ -239,7 +240,18 @@ export async function runHeartbeatCron(
     });
   }
 
-  const tickSummary = `Heartbeat (${options.cron ?? options.triggerSource}): ${jobs.length} job(s) ativo(s), ${executedCount} vencido(s). AI_ACTIVE=${aiActive}.`;
+  const inaraResults = await runDueInaraRoutines(env, now).catch(() => []);
+  for (const ir of inaraResults) {
+    emittedLogs.push({
+      jobId: null,
+      userId: null,
+      actionType: `inara:${ir.routineKey}`,
+      status: ir.status,
+      summary: ir.summary,
+    });
+  }
+
+  const tickSummary = `Heartbeat (${options.cron ?? options.triggerSource}): ${jobs.length} job(s) ativo(s), ${executedCount} vencido(s), ${inaraResults.length} rotina(s) Inara. AI_ACTIVE=${aiActive}.`;
   await db
     .prepare(
       `INSERT INTO job_run_logs (id, job_id, user_id, action_type, trigger_source, status, summary, ran_at)

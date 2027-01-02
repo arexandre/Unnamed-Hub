@@ -36,6 +36,11 @@ export {
 
 const REQUEST_TIMEOUT_MS = 20_000;
 
+export interface GeminiInlineMedia {
+  mimeType: string;
+  base64Data: string;
+}
+
 export interface GeminiGenerateRequest {
   prompt: string;
   systemInstruction?: string;
@@ -43,6 +48,7 @@ export interface GeminiGenerateRequest {
   model?: string;
   temperature?: number;
   structuredJson?: boolean;
+  inlineMedia?: GeminiInlineMedia;
 }
 
 export interface GeminiGenerateResponse {
@@ -188,11 +194,21 @@ export async function generateGeminiContent(
     generationConfig.responseMimeType = 'application/json';
   }
 
+  const userParts: Array<Record<string, unknown>> = [{ text: request.prompt }];
+  if (request.inlineMedia?.base64Data && request.inlineMedia?.mimeType) {
+    userParts.push({
+      inline_data: {
+        mime_type: request.inlineMedia.mimeType,
+        data: request.inlineMedia.base64Data,
+      },
+    });
+  }
+
   const body: Record<string, unknown> = {
     contents: [
       {
         role: 'user',
-        parts: [{ text: request.prompt }],
+        parts: userParts,
       },
     ],
   };
@@ -305,6 +321,7 @@ export async function executeTrackedGeminiCall(input: {
   tier?: 'default' | 'lite';
   temperature?: number;
   structuredJson?: boolean;
+  inlineMedia?: GeminiInlineMedia;
   overrideEnv?: Record<string, unknown>;
   now?: Date;
 }): Promise<TrackedGeminiResult> {
@@ -354,6 +371,7 @@ export async function executeTrackedGeminiCall(input: {
         model: selectedModel,
         temperature: input.temperature,
         structuredJson: input.structuredJson,
+        inlineMedia: input.inlineMedia,
       },
       input.overrideEnv
     );
