@@ -136,6 +136,8 @@ export async function POST(request: Request) {
     role?: unknown;
     inHousehold?: unknown;
     pin?: unknown;
+    aiEnabled?: unknown;
+    aiDailyLimit?: unknown;
     allowedModules?: unknown;
   };
   try {
@@ -212,6 +214,21 @@ export async function POST(request: Request) {
     nowIso,
     forceSyncRoleAndHousehold: true,
   });
+
+  if (typeof body.aiEnabled === 'boolean' || typeof body.aiDailyLimit === 'number') {
+    const nextAiEnabled =
+      typeof body.aiEnabled === 'boolean' ? (body.aiEnabled ? 1 : 0) : role === 'admin' ? 1 : 0;
+    const nextAiLimit =
+      typeof body.aiDailyLimit === 'number' && Number.isFinite(body.aiDailyLimit)
+        ? Math.max(0, Math.min(500, Math.round(body.aiDailyLimit)))
+        : role === 'admin'
+        ? 50
+        : 0;
+    await auth.db
+      .prepare('UPDATE users SET ai_enabled = ?, ai_daily_limit = ?, updated_at = ? WHERE id = ?')
+      .bind(nextAiEnabled, nextAiLimit, nowIso, id)
+      .run();
+  }
 
   await ensureUserSeeded(auth.db, id);
 

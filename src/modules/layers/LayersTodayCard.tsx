@@ -16,10 +16,10 @@ export function LayersTodayCard() {
           <span className={styles.copy}>
             <span className={styles.titleRow}>
               <span className={styles.title}>Layers</span>
-              <span className={styles.tag}>Aguardando port</span>
+              <span className={styles.tag}>Em breve</span>
             </span>
             <span className={styles.summary}>
-              Pronto para receber a migração completa (R2 + trilhas + player)
+              Trilhas de estudo, aulas e progresso em preparação
             </span>
           </span>
         </Link>

@@ -108,6 +108,100 @@ export async function POST(request: Request) {
   );
 }
 
+export async function PATCH(request: Request) {
+  const auth = await requirePersonalAuth(request, { moduleKey: 'calendario' });
+  if (!auth.ok) return auth.response;
+
+  let body: {
+    id?: unknown;
+    label?: unknown;
+    daysOfWeek?: unknown;
+    startTime?: unknown;
+    endTime?: unknown;
+    isActive?: unknown;
+  };
+  try {
+    body = (await request.json()) as typeof body;
+  } catch {
+    return NextResponse.json({ ok: false, error: 'JSON inválido.' }, { status: 400 });
+  }
+
+  const id = typeof body.id === 'string' ? body.id.trim() : '';
+  if (!id) {
+    return NextResponse.json({ ok: false, error: 'Informe o id do horário.' }, { status: 400 });
+  }
+
+  const existing = await auth.db
+    .prepare(
+      `SELECT id, user_id, block_type, label, days_of_week_json, start_time, end_time, is_active, created_at, updated_at
+         FROM user_availability_schedules
+        WHERE id = ? AND user_id = ?`
+    )
+    .bind(id, auth.user.id)
+    .first<ScheduleRow>();
+
+  if (!existing) {
+    return NextResponse.json({ ok: false, error: 'Horário não encontrado.' }, { status: 404 });
+  }
+
+  const current = mapScheduleRow(existing);
+  const startTime =
+    typeof body.startTime === 'string' && body.startTime.trim()
+      ? body.startTime.trim()
+      : current.startTime;
+  const endTime =
+    typeof body.endTime === 'string' && body.endTime.trim()
+      ? body.endTime.trim()
+      : current.endTime;
+
+  if (!isValidHhmm(startTime) || !isValidHhmm(endTime) || startTime === endTime) {
+    return NextResponse.json(
+      { ok: false, error: 'Informe horários válidos (HH:MM) diferentes entre início e fim.' },
+      { status: 400 }
+    );
+  }
+
+  const label =
+    typeof body.label === 'string' && body.label.trim()
+      ? body.label.trim().slice(0, 60)
+      : current.label;
+  const days = body.daysOfWeek !== undefined ? sanitizeDays(body.daysOfWeek) : current.daysOfWeek;
+  const isActive =
+    typeof body.isActive === 'boolean' ? body.isActive : current.isActive;
+  const nowIso = new Date().toISOString();
+
+  await auth.db
+    .prepare(
+      `UPDATE user_availability_schedules
+          SET label = ?, days_of_week_json = ?, start_time = ?, end_time = ?, is_active = ?, updated_at = ?
+        WHERE id = ? AND user_id = ?`
+    )
+    .bind(
+      label,
+      JSON.stringify(days),
+      startTime,
+      endTime,
+      isActive ? 1 : 0,
+      nowIso,
+      id,
+      auth.user.id
+    )
+    .run();
+
+  return NextResponse.json({
+    ok: true,
+    schedule: {
+      id,
+      blockType: current.blockType,
+      label,
+      daysOfWeek: days,
+      startTime,
+      endTime,
+      isActive,
+    },
+  });
+}
+
 export async function DELETE(request: Request) {
   const auth = await requirePersonalAuth(request, { moduleKey: 'calendario' });
   if (!auth.ok) return auth.response;

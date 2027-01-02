@@ -2,8 +2,12 @@
 
 import React from 'react';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { Bot, ChevronLeft } from 'lucide-react';
 import { useSession } from '@/core/SessionProvider';
+import { findActiveModuleByPathname } from '@/core/modules/registry';
+import { useHubBackNavigation } from '@/core/navigation/useHubBackNavigation';
+import { ModuleBrandLogo } from './moduleIcons';
 import styles from './PageHeader.module.scss';
 
 export interface PageHeaderProps {
@@ -23,17 +27,35 @@ export function PageHeader({
   right,
   hideAiShortcut = false,
 }: PageHeaderProps) {
+  const pathname = usePathname();
   const { authUser, pendingAiCount } = useSession();
+  const goBack = useHubBackNavigation(backHref ?? '/');
   const showAi = !hideAiShortcut && authUser?.aiEnabled === true;
+  const activeModule = authUser?.role === 'admin' ? null : findActiveModuleByPathname(pathname);
+  const showModuleLogo = Boolean(activeModule?.themeKey);
 
   return (
     <header className={styles.header}>
       <div className={styles.inner}>
         <div className={styles.left}>
           {backHref ? (
-            <Link href={backHref} className={styles.backLink} aria-label={backLabel}>
+            <button
+              type="button"
+              onClick={goBack}
+              className={styles.backLink}
+              aria-label={backLabel}
+            >
               <ChevronLeft size={20} strokeWidth={1.75} />
-            </Link>
+            </button>
+          ) : null}
+          {showModuleLogo && activeModule ? (
+            <span
+              className={styles.moduleLogoBadge}
+              data-module-accent={activeModule.accentToken}
+              aria-hidden="true"
+            >
+              <ModuleBrandLogo logoKey={activeModule.logoIconKey} size={17} />
+            </span>
           ) : null}
           <div className={styles.titles}>
             <h1 className={styles.title}>{title}</h1>

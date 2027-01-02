@@ -7,9 +7,13 @@ import {
   DEFAULT_GEMINI_MODEL,
   DEFAULT_GEMINI_MODEL_LITE,
   evaluateAiGate,
+  FALLBACK_GEMINI_MODEL,
+  formatFriendlyGeminiError,
   GEMINI_API_BASE,
   GeminiClientError,
+  isGeminiModelNotFoundError,
   resolveAiConfigFromEnv,
+  runGeminiWithModelFallback,
   sanitizeAiErrorMessage,
   toPublicAiStatus,
   type AiFeatureKey,
@@ -23,9 +27,13 @@ export {
   DEFAULT_GEMINI_MODEL,
   DEFAULT_GEMINI_MODEL_LITE,
   evaluateAiGate,
+  FALLBACK_GEMINI_MODEL,
+  formatFriendlyGeminiError,
   GEMINI_API_BASE,
   GeminiClientError,
+  isGeminiModelNotFoundError,
   resolveAiConfigFromEnv,
+  runGeminiWithModelFallback,
   sanitizeAiErrorMessage,
   toPublicAiStatus,
   type AiFeatureKey,
@@ -244,15 +252,20 @@ export async function generateGeminiContent(
     if (isAbort) {
       throw new GeminiClientError(
         'GEMINI_TIMEOUT',
-        'O assistente demorou mais do que o esperado para responder. Tente novamente.'
+        formatFriendlyGeminiError(undefined, 'GEMINI_TIMEOUT'),
+        undefined,
+        'Request timed out after 20s'
       );
     }
+    const rawDetail = sanitizeAiErrorMessage(
+      err instanceof Error ? err.message : 'Falha de rede ao consultar a IA.',
+      config.apiKey
+    );
     throw new GeminiClientError(
       'GEMINI_HTTP_ERROR',
-      sanitizeAiErrorMessage(
-        err instanceof Error ? err.message : 'Falha de rede ao consultar a IA.',
-        config.apiKey
-      )
+      formatFriendlyGeminiError(undefined, 'GEMINI_HTTP_ERROR'),
+      undefined,
+      rawDetail
     );
   } finally {
     clearTimeout(timeoutHandle);
@@ -262,10 +275,15 @@ export async function generateGeminiContent(
 
   if (!response.ok) {
     const rawErr = await response.text().catch(() => '');
+    const technicalDetail = sanitizeAiErrorMessage(
+      `HTTP ${response.status} (${selectedModel}): ${rawErr}`,
+      config.apiKey
+    );
     throw new GeminiClientError(
       'GEMINI_HTTP_ERROR',
-      sanitizeAiErrorMessage(`Erro HTTP ${response.status} na API Gemini. ${rawErr}`, config.apiKey),
-      response.status
+      formatFriendlyGeminiError(response.status, 'GEMINI_HTTP_ERROR'),
+      response.status,
+      technicalDetail
     );
   }
 
@@ -286,7 +304,9 @@ export async function generateGeminiContent(
   } catch {
     throw new GeminiClientError(
       'GEMINI_INVALID_RESPONSE',
-      'A resposta do assistente veio em formato inesperado.'
+      formatFriendlyGeminiError(undefined, 'GEMINI_INVALID_RESPONSE'),
+      undefined,
+      'Invalid JSON payload from Gemini API'
     );
   }
 
@@ -299,7 +319,9 @@ export async function generateGeminiContent(
   if (!text) {
     throw new GeminiClientError(
       'GEMINI_INVALID_RESPONSE',
-      'O assistente retornou uma resposta vazia.'
+      'O assistente retornou uma resposta vazia. Tente novamente.',
+      undefined,
+      'Empty candidates text from Gemini API'
     );
   }
 
@@ -363,18 +385,43 @@ export async function executeTrackedGeminiCall(input: {
 
   const startedAt = Date.now();
   try {
-    const result = await generateGeminiContent(
-      {
-        prompt: input.prompt,
-        systemInstruction: input.systemInstruction,
-        tier: input.tier,
-        model: selectedModel,
-        temperature: input.temperature,
-        structuredJson: input.structuredJson,
-        inlineMedia: input.inlineMedia,
+    const { result } = await runGeminiWithModelFallback({
+      requestedModel: selectedModel,
+      fallbackModel: FALLBACK_GEMINI_MODEL,
+      invoke: (modelToUse) =>
+        generateGeminiContent(
+          {
+            prompt: input.prompt,
+            systemInstruction: input.systemInstruction,
+            tier: input.tier,
+            model: modelToUse,
+            temperature: input.temperature,
+            structuredJson: input.structuredJson,
+            inlineMedia: input.inlineMedia,
+          },
+          input.overrideEnv
+        ),
+      onFallback: async ({ fromModel, toModel, error }) => {
+        const detail = sanitizeAiErrorMessage(
+          error instanceof GeminiClientError
+            ? error.technicalDetail ?? error.message
+            : error instanceof Error
+            ? error.message
+            : 'Model 404 fallback',
+          config.apiKey
+        );
+        console.warn(`[gemini] Model ${fromModel} returned 404; falling back to ${toModel}`);
+        await writeAiUsageLog(input.db, {
+          userId: input.user.id,
+          featureKey: input.featureKey,
+          modelName: fromModel,
+          status: 'error',
+          latencyMs: Math.max(1, Date.now() - startedAt),
+          errorMessage: sanitizeAiErrorMessage(`[fallback->${toModel}] ${detail}`, config.apiKey),
+          createdAt: now.toISOString(),
+        });
       },
-      input.overrideEnv
-    );
+    });
 
     await writeAiUsageLog(input.db, {
       userId: input.user.id,
@@ -396,8 +443,12 @@ export async function executeTrackedGeminiCall(input: {
     };
   } catch (err) {
     const latencyMs = Math.max(1, Date.now() - startedAt);
-    const errMsg = sanitizeAiErrorMessage(
-      err instanceof Error ? err.message : 'Erro desconhecido.',
+    const technicalErr = sanitizeAiErrorMessage(
+      err instanceof GeminiClientError
+        ? err.technicalDetail ?? err.message
+        : err instanceof Error
+        ? err.message
+        : 'Erro desconhecido.',
       config.apiKey
     );
     await writeAiUsageLog(input.db, {
@@ -406,10 +457,22 @@ export async function executeTrackedGeminiCall(input: {
       modelName: selectedModel,
       status: 'error',
       latencyMs,
-      errorMessage: errMsg,
+      errorMessage: technicalErr,
       createdAt: now.toISOString(),
     });
-    if (err instanceof GeminiClientError) throw err;
-    throw new GeminiClientError('GEMINI_HTTP_ERROR', errMsg);
+    if (err instanceof GeminiClientError) {
+      throw new GeminiClientError(
+        err.code,
+        err.message,
+        err.status,
+        technicalErr
+      );
+    }
+    throw new GeminiClientError(
+      'GEMINI_HTTP_ERROR',
+      formatFriendlyGeminiError(undefined, 'GEMINI_HTTP_ERROR'),
+      undefined,
+      technicalErr
+    );
   }
 }

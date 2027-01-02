@@ -54,7 +54,7 @@ export function SettingsNotificacoesView() {
     <>
       <PageHeader
         title="Notificações"
-        subtitle="Telegram (1 bot), Apps Script e stub Muse"
+        subtitle="Telegram, resumos por e-mail e canais em breve"
         backHref="/ajustes"
       />
       <div className={`${styles.page} ${styles.pageReading}`}>
@@ -129,12 +129,14 @@ export function SettingsNotificacoesView() {
         <Card subtle>
           <div className={styles.sectionCard}>
             <div className={styles.userHeader}>
-              <span className={styles.logTitle}>WhatsApp (via Muse)</span>
-              <span className={styles.metaTag}>Stub desativado</span>
+              <span className={styles.logTitle}>WhatsApp (em breve)</span>
+              <span className={styles.metaTag}>Em breve</span>
             </div>
-            <p className={styles.rowDesc}>{adapters[2].description}</p>
+            <p className={styles.rowDesc}>
+              O envio automático pelo WhatsApp será liberado em uma próxima atualização.
+            </p>
             <Button size="sm" fullWidth disabled>
-              Indisponível neste sprint
+              Em breve
             </Button>
           </div>
         </Card>

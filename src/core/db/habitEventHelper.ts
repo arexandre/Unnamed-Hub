@@ -130,6 +130,19 @@ export async function revertInaraTaskByHabitEvent(
 ): Promise<void> {
   await db
     .prepare(
+      `UPDATE inara_task_meta
+          SET board_status = 'todo',
+              updated_at = ?
+        WHERE task_id IN (
+          SELECT id FROM inara_tasks WHERE habit_event_id = ? AND deleted_at IS NULL
+        )`
+    )
+    .bind(nowIso, habitEventId)
+    .run()
+    .catch(() => undefined);
+
+  await db
+    .prepare(
       `UPDATE inara_tasks
           SET status = 'todo',
               completed_by_user_id = NULL,

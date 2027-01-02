@@ -92,6 +92,38 @@ export function formatShortBrDate(isoDate: string): string {
   return `${parts[2]}/${parts[1]}`;
 }
 
+const DOW_ABBR_PT = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+
+export function formatScheduleSummaryPt(schedule: {
+  daysOfWeek: readonly number[];
+  startTime: string;
+  endTime: string;
+}): string {
+  const uniqueDays = [...new Set(schedule.daysOfWeek)]
+    .filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)
+    .sort((a, b) => a - b);
+
+  let dayLabel = 'Nenhum dia';
+  if (uniqueDays.length === 7) {
+    dayLabel = 'Todos os dias';
+  } else if (
+    uniqueDays.length === 5 &&
+    uniqueDays[0] === 1 &&
+    uniqueDays[1] === 2 &&
+    uniqueDays[2] === 3 &&
+    uniqueDays[3] === 4 &&
+    uniqueDays[4] === 5
+  ) {
+    dayLabel = 'Seg a Sex';
+  } else if (uniqueDays.length === 2 && uniqueDays[0] === 0 && uniqueDays[1] === 6) {
+    dayLabel = 'Sáb e Dom';
+  } else if (uniqueDays.length > 0) {
+    dayLabel = uniqueDays.map((d) => DOW_ABBR_PT[d]).join(', ');
+  }
+
+  return `${dayLabel} · ${schedule.startTime} às ${schedule.endTime}`;
+}
+
 export function isTimeInScheduleForDate(
   schedule: AvailabilityScheduleInput,
   dateStr: string,

@@ -30,7 +30,7 @@ export function SettingsDadosView() {
     try {
       const res = await fetch('/api/export', { cache: 'no-store' });
       if (!res.ok) {
-        setExportMsg('Não foi possível exportar do D1 agora.');
+        setExportMsg('Não foi possível exportar seus dados agora.');
         return;
       }
       const blob = await res.blob();
@@ -102,7 +102,7 @@ export function SettingsDadosView() {
         <Card>
           <div className={styles.sectionCard}>
             <p className={styles.rowDesc}>
-              Baixe todos os seus registros do Cloudflare D1 (configurações, janelas, check-ins,
+              Baixe todos os registros salvos na sua conta (configurações, horários, check-ins,
               agenda, sugestões e documentos Markdown da IA).
             </p>
             <Button variant="primary" fullWidth onClick={() => void handleExportJson()}>
@@ -165,12 +165,13 @@ export function SettingsDadosView() {
                 onClick={() => setConfirmReset(true)}
               >
                 <RotateCcw size={15} strokeWidth={1.75} aria-hidden="true" />
-                <span>Resetar seed local</span>
+                <span>Restaurar demonstração local</span>
               </Button>
             ) : (
               <div className={styles.confirmBox}>
                 <p className={styles.confirmText}>
-                  Restaura o seed inicial no localStorage (não apaga registros do D1). Confirmar?
+                  Restaura os dados de demonstração locais (não apaga registros salvos na sua
+                  conta). Confirmar?
                 </p>
                 <div className={styles.btnGrid}>
                   <Button

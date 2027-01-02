@@ -14,6 +14,6 @@ AUTH_USERS_SECRET=[{"id":"usr_admin","username":"alexandre","displayName":"Alexa
 AUTH_SESSION_SECRET=troque-por-uma-chave-aleatoria-com-pelo-menos-32-caracteres
 
 GEMINI_API_KEY=
-GEMINI_MODEL=gemini-helium
+GEMINI_MODEL=gemini-3.5-flash-lite
 GEMINI_MODEL_LITE=gemini-3.5-flash-lite
 AI_FEATURES_ENABLED=false

@@ -50,7 +50,12 @@ interface InaraTaskRow {
   title: string;
   area: string;
   status: string;
+  priority?: string | null;
   due_date: string | null;
+  due_time?: string | null;
+  board_status?: string | null;
+  assigned_to_name?: string | null;
+  seq_id?: number | null;
 }
 
 interface WorkoutRow {
@@ -149,15 +154,64 @@ export async function GET(request: Request) {
     canSeeHousehold
       ? db
           .prepare(
-            `SELECT id, title, area, status, due_date
-               FROM inara_tasks
-              WHERE deleted_at IS NULL
-                AND due_date >= ? AND due_date <= ?
-              ORDER BY due_date ASC`
+            `SELECT t.id, t.title, t.area, t.status, t.priority, t.due_date,
+                    m.due_time, m.board_status, m.seq_id,
+                    u.display_name AS assigned_to_name
+               FROM inara_tasks t
+               LEFT JOIN inara_task_meta m ON m.task_id = t.id
+               LEFT JOIN users u ON u.id = t.assigned_to_user_id
+              WHERE t.deleted_at IS NULL
+                AND COALESCE(m.is_archived, 0) = 0
+                AND t.due_date IS NOT NULL
+                AND t.due_date >= ? AND t.due_date <= ?
+              ORDER BY t.due_date ASC, COALESCE(m.due_time, '99:99') ASC`
           )
           .bind(start, end)
           .all<InaraTaskRow>()
-      : Promise.resolve({ results: [] as InaraTaskRow[], success: true }),
+          .catch(() =>
+            db
+              .prepare(
+                `SELECT id, title, area, status, priority, due_date
+                   FROM inara_tasks
+                  WHERE deleted_at IS NULL
+                    AND due_date IS NOT NULL
+                    AND due_date >= ? AND due_date <= ?
+                  ORDER BY due_date ASC`
+              )
+              .bind(start, end)
+              .all<InaraTaskRow>()
+          )
+      : db
+          .prepare(
+            `SELECT t.id, t.title, t.area, t.status, t.priority, t.due_date,
+                    m.due_time, m.board_status, m.seq_id,
+                    u.display_name AS assigned_to_name
+               FROM inara_tasks t
+               LEFT JOIN inara_task_meta m ON m.task_id = t.id
+               LEFT JOIN users u ON u.id = t.assigned_to_user_id
+              WHERE t.deleted_at IS NULL
+                AND COALESCE(m.is_archived, 0) = 0
+                AND (t.assigned_to_user_id = ? OR t.created_by_user_id = ?)
+                AND t.due_date IS NOT NULL
+                AND t.due_date >= ? AND t.due_date <= ?
+              ORDER BY t.due_date ASC, COALESCE(m.due_time, '99:99') ASC`
+          )
+          .bind(user.id, user.id, start, end)
+          .all<InaraTaskRow>()
+          .catch(() =>
+            db
+              .prepare(
+                `SELECT id, title, area, status, priority, due_date
+                   FROM inara_tasks
+                  WHERE deleted_at IS NULL
+                    AND (assigned_to_user_id = ? OR created_by_user_id = ?)
+                    AND due_date IS NOT NULL
+                    AND due_date >= ? AND due_date <= ?
+                  ORDER BY due_date ASC`
+              )
+              .bind(user.id, user.id, start, end)
+              .all<InaraTaskRow>()
+          ),
     db
       .prepare(
         `SELECT id, business_date, split_label, session_slot, duration_min
@@ -364,7 +418,12 @@ export async function GET(request: Request) {
       title: r.title,
       area: r.area,
       status: r.status,
+      priority: r.priority ?? null,
       dueDate: r.due_date,
+      dueTime: r.due_time ?? null,
+      boardStatus: r.board_status ?? null,
+      assignedToName: r.assigned_to_name ?? null,
+      seqId: r.seq_id !== null && r.seq_id !== undefined ? Number(r.seq_id) : null,
     })),
     workouts: (workoutsRes.results ?? []).map((r) => ({
       id: r.id,

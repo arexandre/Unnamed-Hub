@@ -80,6 +80,8 @@ export async function POST(request: Request) {
     ...env,
     DB: auth.db,
     GEMINI_API_KEY: env.GEMINI_API_KEY ?? process.env.GEMINI_API_KEY,
+    GEMINI_MODEL: env.GEMINI_MODEL ?? process.env.GEMINI_MODEL,
+    GEMINI_MODEL_LITE: env.GEMINI_MODEL_LITE ?? process.env.GEMINI_MODEL_LITE,
     AI_FEATURES_ENABLED: env.AI_FEATURES_ENABLED ?? process.env.AI_FEATURES_ENABLED,
   };
 

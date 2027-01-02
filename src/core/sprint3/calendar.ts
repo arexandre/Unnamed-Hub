@@ -132,6 +132,7 @@ export function buildCalendarMonthCells(monthYm: string): CalendarCell[] {
 
 export interface UnifiedCalendarItemInput {
   id: string;
+  taskId?: string;
   source: CalendarItemSource;
   date: LogicalDate;
   time?: string | null;
@@ -166,6 +167,11 @@ export function aggregateCalendarItems(input: {
     area: string;
     status: string;
     dueDate: string | null;
+    dueTime?: string | null;
+    boardStatus?: string | null;
+    assignedToName?: string | null;
+    seqId?: number | null;
+    priority?: string | null;
   }[];
   workouts: {
     id: string;
@@ -237,17 +243,19 @@ export function aggregateCalendarItems(input: {
 
   for (const task of input.inaraTasks) {
     if (!inMonth(task.dueDate)) continue;
+    const completed = task.status === 'done' || task.boardStatus === 'done';
     items.push({
       id: `inara_${task.id}`,
+      taskId: task.id,
       source: 'inara_task',
       date: task.dueDate,
-      time: null,
+      time: task.dueTime ?? null,
       title: task.title,
-      subtitle: `Inara · ${task.area}`,
-      href: '/inara',
+      subtitle: ['Inara', task.area, task.assignedToName].filter(Boolean).join(' · '),
+      href: '/inara/tarefas',
       filterBucket: 'casa',
-      tone: task.status === 'done' ? 'green' : 'ochre',
-      completed: task.status === 'done',
+      tone: completed ? 'green' : task.priority === 'high' ? 'red' : 'ochre',
+      completed,
     });
   }
 

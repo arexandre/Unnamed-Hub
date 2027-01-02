@@ -88,7 +88,7 @@ export function SettingsOfensivaView() {
       }
       if (json.streakRules) setRules(json.streakRules);
       void refreshProgress();
-      showMsg('Regras da ofensiva e bônus salvas no D1.');
+      showMsg('Regras da ofensiva e bônus salvas.');
     } catch {
       showMsg('Sem conexão com o servidor.', 'alert');
     } finally {

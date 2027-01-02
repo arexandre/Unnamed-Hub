@@ -15,6 +15,17 @@ export type HubModuleMaturity = 'core' | 'mvp_ready_for_port' | 'awaiting_port';
 
 export type HubModuleIconKey = HubModuleKey;
 
+export type HubModuleLogoKey =
+  | 'dumbbell_bar'
+  | 'open_book'
+  | 'utensils_spark'
+  | 'leaf_branch'
+  | 'house_flame'
+  | 'wallet_coin'
+  | 'layers_stack'
+  | 'target_star'
+  | 'calendar_grid';
+
 export interface HubModuleSubNavItem {
   key: string;
   label: string;
@@ -37,9 +48,13 @@ export interface HubModuleQuickAction {
 export interface HubModuleRegistryEntry {
   key: HubModuleKey;
   label: string;
+  shortLabel?: string;
   shortDescription: string;
   route: string;
   iconKey: HubModuleIconKey;
+  accentToken: HubModuleKey;
+  logoIconKey: HubModuleLogoKey;
+  settingsRoute: string;
   category: HubModuleCategory;
   maturity: HubModuleMaturity;
   supportsStreak: boolean;
@@ -54,9 +69,9 @@ export interface HubModuleRegistryEntry {
 }
 
 export const HUB_MATURITY_LABELS: Record<HubModuleMaturity, string> = {
-  core: 'Core',
-  mvp_ready_for_port: 'Pronto p/ port',
-  awaiting_port: 'Aguardando port',
+  core: 'Ativo',
+  mvp_ready_for_port: 'Ativo',
+  awaiting_port: 'Em breve',
 };
 
 export const HUB_CATEGORY_LABELS: Record<HubModuleCategory, string> = {
@@ -73,6 +88,9 @@ export const HUB_MODULES_REGISTRY: readonly HubModuleRegistryEntry[] = [
     shortDescription: 'Creatina, treinos diários e bioimpedância com histórico.',
     route: '/academia',
     iconKey: 'academia',
+    accentToken: 'academia',
+    logoIconKey: 'dumbbell_bar',
+    settingsRoute: '/ajustes/modulos/academia',
     category: 'habits',
     maturity: 'core',
     supportsStreak: true,
@@ -81,6 +99,7 @@ export const HUB_MODULES_REGISTRY: readonly HubModuleRegistryEntry[] = [
     supportsAiContext: true,
     requiresHousehold: false,
     defaultEnabled: true,
+    themeKey: 'academia',
   },
   {
     key: 'leitura',
@@ -88,6 +107,9 @@ export const HUB_MODULES_REGISTRY: readonly HubModuleRegistryEntry[] = [
     shortDescription: 'Estante de livros, páginas lidas e metas de leitura.',
     route: '/leitura',
     iconKey: 'leitura',
+    accentToken: 'leitura',
+    logoIconKey: 'open_book',
+    settingsRoute: '/ajustes/modulos/leitura',
     category: 'study',
     maturity: 'core',
     supportsStreak: true,
@@ -96,6 +118,7 @@ export const HUB_MODULES_REGISTRY: readonly HubModuleRegistryEntry[] = [
     supportsAiContext: true,
     requiresHousehold: false,
     defaultEnabled: true,
+    themeKey: 'leitura',
   },
   {
     key: 'companero',
@@ -103,6 +126,9 @@ export const HUB_MODULES_REGISTRY: readonly HubModuleRegistryEntry[] = [
     shortDescription: 'Hidratação, refeições, kcal, proteína e atalhos rápidos.',
     route: '/companero',
     iconKey: 'companero',
+    accentToken: 'companero',
+    logoIconKey: 'utensils_spark',
+    settingsRoute: '/ajustes/modulos/companero',
     category: 'habits',
     maturity: 'mvp_ready_for_port',
     supportsStreak: true,
@@ -111,6 +137,7 @@ export const HUB_MODULES_REGISTRY: readonly HubModuleRegistryEntry[] = [
     supportsAiContext: true,
     requiresHousehold: false,
     defaultEnabled: true,
+    themeKey: 'companero',
   },
   {
     key: 'avenca',
@@ -118,6 +145,9 @@ export const HUB_MODULES_REGISTRY: readonly HubModuleRegistryEntry[] = [
     shortDescription: 'Rotinas de manhã e noite, bancada, SOS e catálogo de skincare.',
     route: '/avenca',
     iconKey: 'avenca',
+    accentToken: 'avenca',
+    logoIconKey: 'leaf_branch',
+    settingsRoute: '/ajustes/modulos/avenca',
     category: 'habits',
     maturity: 'core',
     supportsStreak: true,
@@ -177,9 +207,13 @@ export const HUB_MODULES_REGISTRY: readonly HubModuleRegistryEntry[] = [
   {
     key: 'inara',
     label: 'Inara (Casa)',
+    shortLabel: 'Inara',
     shortDescription: 'Tarefas, compras, acerto da casa, mural e bot Telegram.',
     route: '/inara',
     iconKey: 'inara',
+    accentToken: 'inara',
+    logoIconKey: 'house_flame',
+    settingsRoute: '/ajustes/modulos/inara',
     category: 'life',
     maturity: 'core',
     supportsStreak: true,
@@ -246,9 +280,12 @@ export const HUB_MODULES_REGISTRY: readonly HubModuleRegistryEntry[] = [
   {
     key: 'financas',
     label: 'Finanças',
-    shortDescription: 'Contas, lançamentos em centavos, contas fixas, tetos e divisão da casa.',
+    shortDescription: 'Contas, lançamentos, contas fixas, limites e divisão da casa.',
     route: '/financas',
     iconKey: 'financas',
+    accentToken: 'financas',
+    logoIconKey: 'wallet_coin',
+    settingsRoute: '/ajustes/modulos/financas',
     category: 'life',
     maturity: 'core',
     supportsStreak: false,
@@ -257,13 +294,17 @@ export const HUB_MODULES_REGISTRY: readonly HubModuleRegistryEntry[] = [
     supportsAiContext: true,
     requiresHousehold: false,
     defaultEnabled: true,
+    themeKey: 'financas',
   },
   {
     key: 'layers',
     label: 'Layers',
-    shortDescription: 'Aguardando migração completa (R2 + trilhas + player).',
+    shortDescription: 'Trilhas de estudo, aulas e prática guiada — em breve.',
     route: '/layers',
     iconKey: 'layers',
+    accentToken: 'layers',
+    logoIconKey: 'layers_stack',
+    settingsRoute: '/ajustes/modulos/layers',
     category: 'study',
     maturity: 'awaiting_port',
     supportsStreak: true,
@@ -272,6 +313,7 @@ export const HUB_MODULES_REGISTRY: readonly HubModuleRegistryEntry[] = [
     supportsAiContext: false,
     requiresHousehold: false,
     defaultEnabled: true,
+    themeKey: 'layers',
   },
   {
     key: 'metas',
@@ -279,6 +321,9 @@ export const HUB_MODULES_REGISTRY: readonly HubModuleRegistryEntry[] = [
     shortDescription: 'Objetivos ativos, prazos e acompanhamento de progresso.',
     route: '/metas',
     iconKey: 'metas',
+    accentToken: 'metas',
+    logoIconKey: 'target_star',
+    settingsRoute: '/ajustes/modulos/metas',
     category: 'planning',
     maturity: 'core',
     supportsStreak: false,
@@ -287,13 +332,18 @@ export const HUB_MODULES_REGISTRY: readonly HubModuleRegistryEntry[] = [
     supportsAiContext: true,
     requiresHousehold: false,
     defaultEnabled: true,
+    themeKey: 'metas',
   },
   {
     key: 'calendario',
     label: 'Super Calendário',
-    shortDescription: 'Mês, semana, agenda, recorrências, finanças e .ics.',
+    shortLabel: 'Calendário',
+    shortDescription: 'Mês, semana, agenda, recorrências, finanças e Google Agenda.',
     route: '/calendario',
     iconKey: 'calendario',
+    accentToken: 'calendario',
+    logoIconKey: 'calendar_grid',
+    settingsRoute: '/ajustes/modulos/calendario',
     category: 'planning',
     maturity: 'core',
     supportsStreak: false,
