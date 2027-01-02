@@ -1,20 +1,32 @@
 import { NextResponse } from 'next/server';
-import { requireAuth } from '@/core/auth/serverAuth';
-import { resolveUserSettings } from '@/core/settings/cascade';
+import { requirePersonalAuth } from '@/core/auth/serverAuth';
+import { loadUserRules } from '@/core/db/rulesService';
+import {
+  evaluateBonusProgress,
+  evaluateDayStatus,
+  getRuleWeekday,
+} from '@/core/rules/moduleRules';
 import {
   DEFAULT_NUTRITION_TARGETS,
+  type MealSlotKey,
   type NutritionLogCountable,
   type NutritionTargets,
 } from '@/core/sprint2/companero';
 import { evaluateProgressFromEvents } from '@/core/sprint2/progress';
-import type { D1Goal, GoalModuleKey, GoalPeriodType, GoalStatus } from '@/core/sprint2/types';
+import type {
+  AgendaPreviewItem,
+  D1Goal,
+  D1NutritionPreset,
+  GoalModuleKey,
+  GoalPeriodType,
+  GoalStatus,
+} from '@/core/sprint2/types';
 import {
   detectAvencaShift,
   getLogicalWeekday,
   parseDaysOfWeek,
   type AvencaShift,
 } from '@/core/sprint4/avenca';
-import { DEFAULT_DAILY_FLOOR, DEFAULT_DAILY_FULL_GOAL } from '@/core/streak';
 import { addLogicalDays, getLogicalDate } from '@/core/time';
 import type { HabitEvent, ModuleId } from '@/core/types';
 
@@ -24,6 +36,7 @@ interface HabitEventRow {
   id: string;
   user_id: string;
   module_id: string;
+  action_type: string;
   logical_date: string;
   points: number;
   payload_json: string;
@@ -41,6 +54,17 @@ interface GoalRow {
   period_type: GoalPeriodType;
   deadline_date: string | null;
   status: GoalStatus;
+  created_at: string;
+  updated_at: string;
+}
+
+interface PresetRow {
+  id: string;
+  title: string;
+  meal_slot: MealSlotKey;
+  kcal: number;
+  protein_g: number;
+  use_count: number;
   created_at: string;
   updated_at: string;
 }
@@ -63,7 +87,7 @@ function mapGoal(row: GoalRow): D1Goal {
 }
 
 export async function GET(request: Request) {
-  const auth = await requireAuth(request);
+  const auth = await requirePersonalAuth(request);
   if (!auth.ok) return auth.response;
 
   const { user, db } = auth;
@@ -73,11 +97,13 @@ export async function GET(request: Request) {
     dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam)
       ? dateParam
       : getLogicalDate(new Date());
+  const logicalTomorrow = addLogicalDays(logicalToday, 1);
   const sinceDate = addLogicalDays(logicalToday, -180);
   const weekStart = addLogicalDays(logicalToday, -6);
+  const canUseHousehold = user.inHousehold;
 
   const [
-    settingsResolved,
+    rulesLoaded,
     eventRows,
     goalRows,
     creatineRow,
@@ -85,13 +111,18 @@ export async function GET(request: Request) {
     weeklyWorkoutsRow,
     activeBookRow,
     todayReadingRow,
+    weekReadingRow,
     targetsRow,
     todayNutritionRes,
+    presetsRes,
+    avencaStepsRes,
+    avencaTodayLogsRes,
+    calPreviewRes,
   ] = await Promise.all([
-    resolveUserSettings(db, user.id),
+    loadUserRules(db, user.id),
     db
       .prepare(
-        `SELECT id, user_id, module_id, logical_date, points, payload_json, created_at
+        `SELECT id, user_id, module_id, action_type, logical_date, points, payload_json, created_at
            FROM habit_events
           WHERE (user_id = ? OR scope = 'household')
             AND deleted_at IS NULL
@@ -123,12 +154,12 @@ export async function GET(request: Request) {
       .first<{ id: string }>(),
     db
       .prepare(
-        `SELECT split_label FROM gym_workouts
+        `SELECT split_label, session_slot FROM gym_workouts
           WHERE user_id = ? AND business_date = ? AND deleted_at IS NULL
           ORDER BY created_at DESC`
       )
       .bind(user.id, logicalToday)
-      .all<{ split_label: string }>(),
+      .all<{ split_label: string; session_slot: string }>(),
     db
       .prepare(
         `SELECT COUNT(*) as total FROM gym_workouts
@@ -155,6 +186,14 @@ export async function GET(request: Request) {
       .first<{ pages: number; sessions: number }>(),
     db
       .prepare(
+        `SELECT COALESCE(SUM(pages_read), 0) as pages, COUNT(*) as sessions
+           FROM reading_sessions
+          WHERE user_id = ? AND business_date >= ? AND business_date <= ? AND deleted_at IS NULL`
+      )
+      .bind(user.id, weekStart, logicalToday)
+      .first<{ pages: number; sessions: number }>(),
+    db
+      .prepare(
         `SELECT daily_kcal_base, bonus_kcal_reserve, protein_g_target, water_ml_target
            FROM nutrition_targets
           WHERE user_id = ?`
@@ -174,21 +213,48 @@ export async function GET(request: Request) {
       )
       .bind(user.id, logicalToday)
       .all<{ log_type: 'meal' | 'water'; kcal: number; protein_g: number; water_ml: number }>(),
+    db
+      .prepare(
+        `SELECT id, title, meal_slot, kcal, protein_g, use_count, created_at, updated_at
+           FROM nutrition_presets
+          WHERE user_id = ?
+          ORDER BY use_count DESC, updated_at DESC
+          LIMIT 6`
+      )
+      .bind(user.id)
+      .all<PresetRow>(),
+    db
+      .prepare(
+        `SELECT s.shift, s.days_of_week_json
+           FROM avenca_routine_steps s
+           INNER JOIN avenca_products p ON p.id = s.product_id AND p.user_id = s.user_id
+          WHERE s.user_id = ? AND s.is_active = 1 AND p.status != 'archived'`
+      )
+      .bind(user.id)
+      .all<{ shift: AvencaShift; days_of_week_json: string }>(),
+    db
+      .prepare(
+        `SELECT id, shift FROM avenca_logs
+          WHERE user_id = ? AND business_date = ? AND deleted_at IS NULL`
+      )
+      .bind(user.id, logicalToday)
+      .all<{ id: string; shift: AvencaShift }>(),
+    db
+      .prepare(
+        `SELECT id, title, event_date, start_time, category
+           FROM calendar_events
+          WHERE (user_id = ? OR (? = 1 AND is_household = 1))
+            AND deleted_at IS NULL
+            AND event_date IN (?, ?)
+          ORDER BY event_date ASC, start_time ASC`
+      )
+      .bind(user.id, canUseHousehold ? 1 : 0, logicalToday, logicalTomorrow)
+      .all<{ id: string; title: string; event_date: string; start_time: string | null; category: string }>(),
   ]);
 
-  const rawFloor = Number(settingsResolved.values['streak.daily_floor']);
-  const rawFull = Number(settingsResolved.values['streak.daily_full_goal']);
-  const dailyFloor = Number.isFinite(rawFloor) && rawFloor >= 1 ? Math.round(rawFloor) : DEFAULT_DAILY_FLOOR;
-  const dailyFullGoal =
-    Number.isFinite(rawFull) && rawFull >= dailyFloor
-      ? Math.round(rawFull)
-      : Math.max(dailyFloor, DEFAULT_DAILY_FULL_GOAL);
-
-  const enabledMapRaw = settingsResolved.values['modules.enabled_map'];
-  const enabledModules =
-    enabledMapRaw && typeof enabledMapRaw === 'object'
-      ? (enabledMapRaw as Partial<Record<ModuleId, boolean>>)
-      : undefined;
+  const { streakRules, moduleRules } = rulesLoaded;
+  const dailyFloor = streakRules.floorPoints;
+  const dailyFullGoal = streakRules.idealPoints;
 
   const events: HabitEvent[] = (eventRows.results ?? []).map((row) => {
     let label = row.module_id;
@@ -216,8 +282,17 @@ export async function GET(request: Request) {
     dailyFloor,
     dailyFullGoal,
     logicalToday,
-    enabledModules,
   });
+
+  // Compute total Dias Estrela from history for bonus shield & reward progress.
+  const pointsByDate = new Map<string, number>();
+  for (const ev of events) {
+    pointsByDate.set(ev.logicalDate, (pointsByDate.get(ev.logicalDate) ?? 0) + ev.points);
+  }
+  let idealDaysTotal = 0;
+  for (const pts of pointsByDate.values()) {
+    if (pts >= streakRules.idealPoints) idealDaysTotal += 1;
+  }
 
   const targets: NutritionTargets = targetsRow
     ? {
@@ -264,29 +339,47 @@ export async function GET(request: Request) {
         }[];
       }
     | undefined;
+  let inaraTomorrowTasks: { id: string; title: string; area: string }[] = [];
+  let inaraCompletedTodayCount = 0;
 
-  if (user.inHousehold || user.role === 'admin') {
-    const inaraRows = await db
-      .prepare(
-        `SELECT id, title, area, due_date, priority
-           FROM inara_tasks
-          WHERE deleted_at IS NULL AND status != 'done'
-          ORDER BY
-            CASE WHEN due_date IS NULL THEN 1 ELSE 0 END,
-            due_date ASC,
-            CASE priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END
-          LIMIT 50`
-      )
-      .all<{
-        id: string;
-        title: string;
-        area: string;
-        due_date: string | null;
-        priority: 'low' | 'normal' | 'high';
-      }>();
-    const list = inaraRows.results ?? [];
-    const overdueCount = list.filter((t) => t.due_date && t.due_date < logicalToday).length;
-    const todayTasks = list
+  if (canUseHousehold) {
+    const [inaraRows, inaraDoneRow] = await Promise.all([
+      db
+        .prepare(
+          `SELECT id, title, area, due_date, priority
+             FROM inara_tasks
+            WHERE deleted_at IS NULL AND status != 'done'
+            ORDER BY
+              CASE WHEN due_date IS NULL THEN 1 ELSE 0 END,
+              due_date ASC,
+              CASE priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END
+            LIMIT 50`
+        )
+        .all<{
+          id: string;
+          title: string;
+          area: string;
+          due_date: string | null;
+          priority: 'low' | 'normal' | 'high';
+        }>(),
+      db
+        .prepare(
+          `SELECT COUNT(*) AS total FROM habit_events
+            WHERE user_id = ? AND module_id = 'inara' AND logical_date = ? AND deleted_at IS NULL`
+        )
+        .bind(user.id, logicalToday)
+        .first<{ total: number }>(),
+    ]);
+
+    inaraCompletedTodayCount = Number(inaraDoneRow?.total ?? 0);
+    const visibleAreas = moduleRules.inara.visibleAreasOnHome;
+    const allPending = inaraRows.results ?? [];
+    const filteredForHome =
+      visibleAreas.length > 0
+        ? allPending.filter((t) => visibleAreas.includes(t.area.toLowerCase()))
+        : allPending;
+    const overdueCount = allPending.filter((t) => t.due_date && t.due_date < logicalToday).length;
+    const todayTasks = filteredForHome
       .filter((t) => t.due_date && t.due_date <= logicalToday)
       .slice(0, 5)
       .map((t) => ({
@@ -296,8 +389,12 @@ export async function GET(request: Request) {
         dueDate: t.due_date,
         priority: t.priority,
       }));
+    inaraTomorrowTasks = filteredForHome
+      .filter((t) => t.due_date === logicalTomorrow)
+      .slice(0, 4)
+      .map((t) => ({ id: t.id, title: t.title, area: t.area }));
     inaraSummary = {
-      pendingCount: list.length,
+      pendingCount: allPending.length,
       overdueCount,
       todayTasks,
     };
@@ -305,26 +402,6 @@ export async function GET(request: Request) {
 
   const todayWeekday = getLogicalWeekday(logicalToday);
   const currentAvencaShift = detectAvencaShift(new Date());
-
-  const [avencaStepsRes, avencaTodayLogsRes] = await Promise.all([
-    db
-      .prepare(
-        `SELECT s.shift, s.days_of_week_json
-           FROM avenca_routine_steps s
-           INNER JOIN avenca_products p ON p.id = s.product_id AND p.user_id = s.user_id
-          WHERE s.user_id = ? AND s.is_active = 1 AND p.status != 'archived'`
-      )
-      .bind(user.id)
-      .all<{ shift: AvencaShift; days_of_week_json: string }>(),
-    db
-      .prepare(
-        `SELECT id, shift FROM avenca_logs
-          WHERE user_id = ? AND business_date = ? AND deleted_at IS NULL`
-      )
-      .bind(user.id, logicalToday)
-      .all<{ id: string; shift: AvencaShift }>(),
-  ]);
-
   let manhaStepsTotal = 0;
   let noiteStepsTotal = 0;
   for (const st of avencaStepsRes.results ?? []) {
@@ -336,10 +413,102 @@ export async function GET(request: Request) {
   const manhaLog = (avencaTodayLogsRes.results ?? []).find((l) => l.shift === 'manha') ?? null;
   const noiteLog = (avencaTodayLogsRes.results ?? []).find((l) => l.shift === 'noite') ?? null;
 
+  const dayEvaluation = evaluateDayStatus({
+    businessDate: logicalToday,
+    streakRules,
+    moduleRules,
+    includeInara: canUseHousehold,
+    observations: {
+      creatineDone: Boolean(creatineRow?.id),
+      workouts: todayWorkouts.map((w) => ({
+        splitLabel: w.split_label,
+        sessionSlot: w.session_slot,
+      })),
+      avencaManhaDone: Boolean(manhaLog),
+      avencaNoiteDone: Boolean(noiteLog),
+      totalWaterMl,
+      totalProteinG,
+      readingPagesToday: Number(todayReadingRow?.pages ?? 0),
+      readingSessionsToday: Number(todayReadingRow?.sessions ?? 0),
+      readingSessionsThisWeek: Number(weekReadingRow?.sessions ?? 0),
+      readingPagesThisWeek: Number(weekReadingRow?.pages ?? 0),
+      inaraDuePendingCount: inaraSummary?.todayTasks.length ?? 0,
+      inaraCompletedTodayCount,
+    },
+  });
+
+  const bonusProgress = evaluateBonusProgress({
+    streakRules,
+    idealDaysTotal,
+    shieldsConsumed: 0,
+  });
+
+  const quickRailPresets: D1NutritionPreset[] = (presetsRes.results ?? []).map((row) => ({
+    id: row.id,
+    title: row.title,
+    mealSlot: row.meal_slot,
+    kcal: Number(row.kcal ?? 0),
+    proteinG: Number(row.protein_g ?? 0),
+    useCount: Number(row.use_count ?? 1),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }));
+
+  const agendaToday: AgendaPreviewItem[] = [];
+  const agendaTomorrow: AgendaPreviewItem[] = [];
+
+  for (const ev of calPreviewRes.results ?? []) {
+    const item: AgendaPreviewItem = {
+      id: `cal_${ev.id}`,
+      title: ev.title,
+      meta: ev.start_time ? `${ev.start_time} · ${ev.category}` : ev.category,
+      href: '/calendario',
+      tone: ev.category === 'casa' ? 'ochre' : 'primary',
+    };
+    if (ev.event_date === logicalToday) agendaToday.push(item);
+    else agendaTomorrow.push(item);
+  }
+
+  for (const t of inaraSummary?.todayTasks.slice(0, 3) ?? []) {
+    agendaToday.push({
+      id: `in_${t.id}`,
+      title: t.title,
+      meta: `Inara · ${t.area}`,
+      href: '/inara',
+      tone: t.dueDate && t.dueDate < logicalToday ? 'red' : 'ochre',
+    });
+  }
+  for (const t of inaraTomorrowTasks.slice(0, 3)) {
+    agendaTomorrow.push({
+      id: `in_tm_${t.id}`,
+      title: t.title,
+      meta: `Inara · ${t.area}`,
+      href: '/inara',
+      tone: 'ochre',
+    });
+  }
+
+  const tomorrowDow = getRuleWeekday(logicalTomorrow);
+  const tomorrowWorkouts =
+    moduleRules.academia.weeklySchedule.find((d) => d.dayOfWeek === tomorrowDow)?.sessions ?? [];
+  for (const s of tomorrowWorkouts) {
+    agendaTomorrow.push({
+      id: `tm_wk_${s.id}`,
+      title: s.label,
+      meta: `${s.time} · ${s.split}`,
+      href: '/academia',
+      tone: 'green',
+    });
+  }
+
   return NextResponse.json({
     ok: true,
     logicalToday,
-    streak: evaluation.snapshot,
+    streak: {
+      ...evaluation.snapshot,
+      shields: Math.max(evaluation.snapshot.shields, bonusProgress.availableShields),
+      maxShields: streakRules.maxShields,
+    },
     days7: evaluation.days7,
     days30: evaluation.days30,
     firstEventDate: evaluation.firstEventDate,
@@ -367,12 +536,13 @@ export async function GET(request: Request) {
       },
       companero: {
         totalKcal,
-        dailyKcalBase: targets.dailyKcalBase,
-        bonusKcalReserve: targets.bonusKcalReserve,
+        dailyKcalBase: dayEvaluation.companeroDay.targets.dailyKcalBase ?? targets.dailyKcalBase,
+        bonusKcalReserve:
+          dayEvaluation.companeroDay.targets.bonusKcalReserve ?? targets.bonusKcalReserve,
         totalProteinG: Math.round(totalProteinG * 10) / 10,
-        proteinGTarget: targets.proteinGTarget,
+        proteinGTarget: dayEvaluation.companeroDay.targets.proteinGTarget ?? targets.proteinGTarget,
         totalWaterMl,
-        waterMlTarget: targets.waterMlTarget,
+        waterMlTarget: dayEvaluation.companeroDay.targets.waterMlTarget ?? targets.waterMlTarget,
         mealsCount,
       },
       avenca: {
@@ -385,6 +555,15 @@ export async function GET(request: Request) {
         noiteStepsTotal,
       },
       inara: inaraSummary,
+    },
+    streakRules,
+    moduleRules,
+    dayEvaluation,
+    bonusProgress,
+    quickRailPresets,
+    agendaPreview: {
+      today: agendaToday.slice(0, 6),
+      tomorrow: agendaTomorrow.slice(0, 6),
     },
   });
 }

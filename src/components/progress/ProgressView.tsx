@@ -2,12 +2,13 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { CalendarDays, Flame, Shield } from 'lucide-react';
+import { CalendarDays, Flame, Shield, Star } from 'lucide-react';
 import { useSession } from '@/core/SessionProvider';
 import { getStreakModules } from '@/core/moduleRegistry';
 import type { GoalModuleKey } from '@/core/sprint2/types';
 import { formatShortDate, formatWeekdayInitial } from '@/core/time';
 import { PageHeader } from '@/components/shell/PageHeader';
+import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ProgressBar } from '@/components/ui/ProgressBar';
@@ -165,17 +166,71 @@ export function ProgressView() {
               </div>
 
               <div className={styles.metricBox}>
-                <span className={styles.metricLabel}>Últimos 7 dias</span>
+                <span className={styles.metricLabel}>
+                  <Star size={13} strokeWidth={1.75} aria-hidden="true" />
+                  Dias Estrela
+                </span>
                 <span className={styles.metricValue}>
-                  {progressData.weeklySummary.totalPoints} pts
+                  {progressData.bonusProgress?.idealDaysTotal ?? progressData.weeklySummary.completedDays}
                 </span>
                 <span className={styles.metricSub}>
-                  {progressData.weeklySummary.activeDays}/7 dias ativos
+                  Média ideal: {progressData.streakRules?.idealPoints ?? streak.dailyFullGoal} pts
                 </span>
               </div>
             </div>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
+              <Link href="/ajustes/ofensiva" className={styles.metricSub}>
+                Ajustar piso &amp; bônus →
+              </Link>
+              <Link href="/ajustes/regras" className={styles.metricSub}>
+                Regras dos módulos →
+              </Link>
+            </div>
           </div>
         </Card>
+
+        {progressData.bonusProgress?.customRewardEnabled ? (
+          <Card compact>
+            <div className={styles.sectionCard}>
+              <div className={styles.heroTop}>
+                <div>
+                  <p className={styles.metricLabel}>Recompensa pessoal</p>
+                  <p className={styles.metricValue}>
+                    {progressData.bonusProgress.customRewardTitle || 'Recompensa configurada'}
+                  </p>
+                </div>
+                <span className={styles.statusPill}>
+                  {progressData.bonusProgress.customRewardAvailableDays}/
+                  {progressData.bonusProgress.customRewardTargetDays} ★
+                </span>
+              </div>
+              <ProgressBar
+                value={progressData.bonusProgress.customRewardAvailableDays}
+                max={progressData.bonusProgress.customRewardTargetDays}
+                thin
+                label="Progresso da recompensa pessoal"
+              />
+              {progressData.bonusProgress.customRewardCanRedeem ? (
+                <Button
+                  size="sm"
+                  variant="primary"
+                  onClick={() => {
+                    void fetch('/api/rules/redeem-reward', { method: 'POST' }).then(() => {
+                      void refreshProgress();
+                    });
+                  }}
+                >
+                  Resgatar recompensa
+                </Button>
+              ) : (
+                <p className={styles.metricSub}>
+                  Resgatadas até agora: {progressData.bonusProgress.customRewardRedeemedCount}x
+                </p>
+              )}
+            </div>
+          </Card>
+        ) : null}
 
         <div className={styles.grid}>
           <div className={styles.column}>

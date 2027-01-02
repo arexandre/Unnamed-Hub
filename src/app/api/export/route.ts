@@ -31,6 +31,8 @@ export async function GET(request: Request) {
     inaraNotes,
     calendarEvents,
     userAppearance,
+    userStreakRules,
+    userModuleRules,
     avencaProducts,
     avencaRoutineSteps,
     avencaLogs,
@@ -50,17 +52,19 @@ export async function GET(request: Request) {
     db.prepare('SELECT * FROM nutrition_targets WHERE user_id = ?').bind(user.id).first(),
     db.prepare('SELECT * FROM nutrition_logs WHERE user_id = ? ORDER BY created_at DESC').bind(user.id).all(),
     db.prepare('SELECT * FROM nutrition_presets WHERE user_id = ? ORDER BY use_count DESC').bind(user.id).all(),
-    user.inHousehold || user.role === 'admin'
+    user.inHousehold
       ? db.prepare('SELECT * FROM inara_tasks ORDER BY created_at DESC').all()
       : Promise.resolve({ results: [] }),
-    user.inHousehold || user.role === 'admin'
+    user.inHousehold
       ? db.prepare('SELECT * FROM inara_shopping_items ORDER BY created_at DESC').all()
       : Promise.resolve({ results: [] }),
-    user.inHousehold || user.role === 'admin'
+    user.inHousehold
       ? db.prepare('SELECT * FROM inara_notes ORDER BY created_at DESC').all()
       : Promise.resolve({ results: [] }),
     db.prepare('SELECT * FROM calendar_events WHERE user_id = ? ORDER BY event_date DESC').bind(user.id).all(),
     db.prepare('SELECT * FROM user_appearance WHERE user_id = ?').bind(user.id).first(),
+    db.prepare('SELECT * FROM user_streak_rules WHERE user_id = ?').bind(user.id).first(),
+    db.prepare('SELECT * FROM user_module_rules WHERE user_id = ? ORDER BY module_key ASC').bind(user.id).all(),
     db.prepare('SELECT * FROM avenca_products WHERE user_id = ? ORDER BY name ASC').bind(user.id).all(),
     db.prepare('SELECT * FROM avenca_routine_steps WHERE user_id = ? ORDER BY shift ASC, step_order ASC').bind(user.id).all(),
     db.prepare('SELECT * FROM avenca_logs WHERE user_id = ? ORDER BY business_date DESC').bind(user.id).all(),
@@ -68,9 +72,11 @@ export async function GET(request: Request) {
 
   const payload = {
     exportedAt: new Date().toISOString(),
-    schemaVersion: 'sprint-4',
+    schemaVersion: 'sprint-5',
     user,
     userAppearance: userAppearance ?? null,
+    userStreakRules: userStreakRules ?? null,
+    userModuleRules: userModuleRules.results ?? [],
     settings,
     timeWindows: timeWindows.results ?? [],
     habitEvents: habitEvents.results ?? [],

@@ -88,4 +88,5 @@ export interface CalendarMonthResponse {
   month: string;
   logicalToday: LogicalDate;
   items: UnifiedCalendarItemInput[];
+  dayStatusMap?: Record<string, 'ideal' | 'floor'>;
 }
