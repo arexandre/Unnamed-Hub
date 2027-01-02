@@ -6,10 +6,12 @@ export type SettingsFolderId =
   | 'janelas'
   | 'ofensiva'
   | 'regras'
+  | 'calendario'
   | 'modulos'
   | 'notificacoes'
   | 'dados'
-  | 'admin';
+  | 'admin'
+  | 'seguranca';
 
 export type SettingsFolderGroup = 'perfil' | 'ofensiva' | 'sistema' | 'admin';
 
@@ -81,6 +83,14 @@ export const SETTINGS_FOLDERS: SettingsFolderMeta[] = [
     synonyms: ['regra', 'regras', 'grade', 'treino duplo', 'obrigatorio', 'opcional', 'academia', 'avenca', 'companero', 'leitura', 'inara'],
   },
   {
+    id: 'calendario',
+    group: 'ofensiva',
+    title: 'Calendário, Horários & .ics',
+    description: 'Sono, expediente, férias/folgas, categorias próprias e Google Agenda.',
+    route: '/ajustes/calendario',
+    synonyms: ['calendario', 'sono', 'expediente', 'ferias', 'folga', 'ausencia', 'categoria', 'google', 'ics', 'ical', 'disponibilidade'],
+  },
+  {
     id: 'janelas',
     group: 'ofensiva',
     title: 'Janelas de Horário',
@@ -92,7 +102,7 @@ export const SETTINGS_FOLDERS: SettingsFolderMeta[] = [
     id: 'modulos',
     group: 'ofensiva',
     title: 'Módulos Ativos',
-    description: 'Ativar, ocultar e ordenar módulos sem apagar dados.',
+    description: 'Ativar, ocultar e ordenar módulos liberados sem apagar dados.',
     route: '/ajustes/modulos',
     synonyms: ['apps', 'feature flag', 'ocultar', 'ordem', 'academia', 'avenca', 'leitura', 'inara', 'layers', 'companero', 'financas'],
   },
@@ -117,11 +127,21 @@ export const SETTINGS_FOLDERS: SettingsFolderMeta[] = [
     id: 'admin',
     group: 'admin',
     title: 'Administração',
-    description: 'Usuários no D1, cargos, morador, travas globais e Cron manual.',
+    description: 'Usuários no D1, cargos, módulos liberados, morador e Cron manual.',
     route: '/ajustes/admin',
     adminOnly: true,
     adminVisible: true,
-    synonyms: ['pin', 'usuario', 'morador', 'casa', 'permissao', 'cargo', 'trava', 'override', 'cron', 'heartbeat', 'lockout', 'seguranca'],
+    synonyms: ['pin', 'usuario', 'morador', 'casa', 'permissao', 'cargo', 'trava', 'override', 'cron', 'heartbeat'],
+  },
+  {
+    id: 'seguranca',
+    group: 'admin',
+    title: 'Segurança, Políticas & Lockouts',
+    description: 'Políticas globais de PIN/sessão, desbloqueio de IPs e diagnóstico.',
+    route: '/ajustes/seguranca',
+    adminOnly: true,
+    adminVisible: true,
+    synonyms: ['seguranca', 'lockout', 'bloqueio', 'ip', 'politica', 'sessao', 'pin', 'diagnostico', 'ia', 'seo'],
   },
 ];
 

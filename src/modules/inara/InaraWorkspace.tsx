@@ -46,9 +46,19 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Input, Select, Textarea } from '@/components/ui/Input';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { Sheet } from '@/components/ui/Sheet';
+import {
+  getDefaultUnavailableForInara,
+  TIME_OFF_KIND_LABELS,
+  type AvailabilityBlockType,
+  type AvailabilityScheduleInput,
+  type TimeOffInput,
+  type TimeOffKind,
+} from '@/core/calendar/availabilityEngine';
 import styles from './Inara.module.scss';
 
-type InaraTab = 'tarefas' | 'calendario' | 'compras' | 'mural';
+type InaraTab = 'tarefas' | 'calendario' | 'compras' | 'mural' | 'horarios';
+
+const RESIDENT_DOW_SHORT = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'];
 
 export interface InaraWorkspaceProps {
   apiBase: '/api/inara' | '/api/inara/morador';
@@ -64,6 +74,20 @@ export function InaraWorkspace({ apiBase, isResident = false }: InaraWorkspacePr
   const [data, setData] = useState<InaraOverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+
+  // Resident availability state ("Meus Horários")
+  const [resSchedules, setResSchedules] = useState<AvailabilityScheduleInput[]>([]);
+  const [resTimeOff, setResTimeOff] = useState<TimeOffInput[]>([]);
+  const [schedType, setSchedType] = useState<AvailabilityBlockType>('work');
+  const [schedLabel, setSchedLabel] = useState('');
+  const [schedStart, setSchedStart] = useState('09:00');
+  const [schedEnd, setSchedEnd] = useState('18:00');
+  const [schedDays, setSchedDays] = useState<number[]>([1, 2, 3, 4, 5]);
+  const [toKind, setToKind] = useState<TimeOffKind>('vacation_away');
+  const [toTitle, setToTitle] = useState('');
+  const [toStart, setToStart] = useState('');
+  const [toEnd, setToEnd] = useState('');
+  const [availBusy, setAvailBusy] = useState(false);
 
   // Tasks state
   const [taskFilter, setTaskFilter] = useState<InaraTaskFilter>('all');
@@ -95,6 +119,25 @@ export function InaraWorkspace({ apiBase, isResident = false }: InaraWorkspacePr
   const [noteBody, setNoteBody] = useState('');
   const [notePinned, setNotePinned] = useState(false);
   const [noteBusy, setNoteBusy] = useState(false);
+
+  const loadResidentAvailability = useCallback(async () => {
+    if (!isResident) return;
+    try {
+      const res = await fetch('/api/inara/morador/availability', { cache: 'no-store' });
+      if (!res.ok) return;
+      const json = (await res.json()) as {
+        ok: boolean;
+        schedules?: AvailabilityScheduleInput[];
+        timeOff?: TimeOffInput[];
+      };
+      if (json.ok) {
+        setResSchedules(json.schedules ?? []);
+        setResTimeOff(json.timeOff ?? []);
+      }
+    } catch {
+      // ignore offline
+    }
+  }, [isResident]);
 
   const loadOverview = useCallback(async () => {
     try {
@@ -472,17 +515,139 @@ export function InaraWorkspace({ apiBase, isResident = false }: InaraWorkspacePr
     );
   }
 
+  async function handleAddResSchedule(e: React.FormEvent) {
+    e.preventDefault();
+    if (availBusy) return;
+    setAvailBusy(true);
+    setError('');
+    try {
+      const res = await fetch('/api/inara/morador/availability', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          entryType: 'schedule',
+          blockType: schedType,
+          label: schedLabel.trim() || (schedType === 'sleep' ? 'Sono' : 'Expediente'),
+          startTime: schedStart,
+          endTime: schedEnd,
+          daysOfWeek: schedDays,
+        }),
+      });
+      const json = (await res.json()) as { ok: boolean; error?: string };
+      if (!res.ok || !json.ok) {
+        setError(json.error ?? 'Erro ao salvar horário.');
+        return;
+      }
+      setSchedLabel('');
+      await Promise.all([loadResidentAvailability(), loadOverview()]);
+    } catch {
+      setError('Sem conexão ao salvar horário.');
+    } finally {
+      setAvailBusy(false);
+    }
+  }
+
+  async function handleAddResTimeOff(e: React.FormEvent) {
+    e.preventDefault();
+    if (availBusy || !toStart) return;
+    setAvailBusy(true);
+    setError('');
+    try {
+      const res = await fetch('/api/inara/morador/availability', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          entryType: 'time_off',
+          kind: toKind,
+          title: toTitle.trim() || TIME_OFF_KIND_LABELS[toKind],
+          startDate: toStart,
+          endDate: toEnd || toStart,
+          unavailableForInara: getDefaultUnavailableForInara(toKind),
+        }),
+      });
+      const json = (await res.json()) as { ok: boolean; error?: string };
+      if (!res.ok || !json.ok) {
+        setError(json.error ?? 'Erro ao salvar ausência.');
+        return;
+      }
+      setToTitle('');
+      await Promise.all([loadResidentAvailability(), loadOverview()]);
+    } catch {
+      setError('Sem conexão ao salvar ausência.');
+    } finally {
+      setAvailBusy(false);
+    }
+  }
+
+  async function handleDeleteResEntry(entryType: 'schedule' | 'time_off', id: string) {
+    try {
+      const res = await fetch(
+        `/api/inara/morador/availability?entryType=${entryType}&id=${encodeURIComponent(id)}`,
+        { method: 'DELETE' }
+      );
+      if (res.ok) {
+        await Promise.all([loadResidentAvailability(), loadOverview()]);
+      }
+    } catch {
+      setError('Erro ao remover registro.');
+    }
+  }
+
+  const householdAvailability = data?.householdAvailability ?? [];
+
+  const navTabs: { id: InaraTab; label: string }[] = isResident
+    ? [
+        { id: 'tarefas', label: 'Tarefas' },
+        { id: 'calendario', label: 'Calendário' },
+        { id: 'compras', label: 'Compras' },
+        { id: 'mural', label: 'Mural' },
+        { id: 'horarios', label: 'Meus Horários' },
+      ]
+    : [
+        { id: 'tarefas', label: 'Tarefas' },
+        { id: 'calendario', label: 'Calendário' },
+        { id: 'compras', label: 'Compras' },
+        { id: 'mural', label: 'Mural' },
+      ];
+
   return (
     <div className={styles.page}>
+      {householdAvailability.length > 0 ? (
+        <section className={styles.availStrip} aria-label="Disponibilidade da casa agora">
+          <h3 className={styles.availStripTitle}>Disponibilidade da casa agora</h3>
+          <div className={styles.availCards}>
+            {householdAvailability.map((member) => {
+              const st = member.availability.status;
+              const pillClass =
+                st === 'available'
+                  ? styles.availAvailable
+                  : st === 'working'
+                  ? styles.availWorking
+                  : st === 'sleeping'
+                  ? styles.availSleeping
+                  : st === 'busy'
+                  ? styles.availBusy
+                  : styles.availAway;
+              return (
+                <div key={member.userId} className={styles.availCard}>
+                  <span className={styles.availName}>{member.displayName}</span>
+                  <span className={`${styles.availPill} ${pillClass}`}>
+                    {member.availability.label}
+                  </span>
+                  <span className={styles.availSub}>
+                    {member.availability.alertsAllowed
+                      ? 'Alertas liberados'
+                      : 'Pausar cobranças agora'}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
+
       <div className={styles.subTabs} role="tablist" aria-label="Áreas da Inara">
-        {(
-          [
-            { id: 'tarefas', label: 'Tarefas' },
-            { id: 'calendario', label: 'Calendário' },
-            { id: 'compras', label: 'Compras' },
-            { id: 'mural', label: 'Mural' },
-          ] as const
-        ).map((item) => (
+        {navTabs.map((item) => (
           <button
             key={item.id}
             type="button"
@@ -775,7 +940,7 @@ export function InaraWorkspace({ apiBase, isResident = false }: InaraWorkspacePr
             </div>
           )}
         </div>
-      ) : (
+      ) : tab === 'mural' ? (
         <div className={styles.sectionStack}>
           <Card>
             <form onSubmit={(e) => void handleAddNote(e)} className={styles.form}>
@@ -851,7 +1016,175 @@ export function InaraWorkspace({ apiBase, isResident = false }: InaraWorkspacePr
             </div>
           )}
         </div>
-      )}
+      ) : tab === 'horarios' && isResident ? (
+        <div className={styles.sectionStack}>
+          <Card>
+            <SectionHeader title="Meus blocos de Sono e Expediente" />
+            <p className={styles.meta}>
+              Apenas sono, expediente e viagens/ausências pausam os alertas da casa — não há bloco de descanso/lazer.
+            </p>
+            <form onSubmit={(e) => void handleAddResSchedule(e)} className={styles.form}>
+              <div className={styles.row2}>
+                <Select
+                  id="res-sched-type"
+                  label="Tipo"
+                  value={schedType}
+                  onChange={(e) => setSchedType(e.target.value as AvailabilityBlockType)}
+                >
+                  <option value="work">Expediente</option>
+                  <option value="sleep">Sono</option>
+                </Select>
+                <Input
+                  id="res-sched-label"
+                  label="Rótulo"
+                  placeholder={schedType === 'sleep' ? 'Sono' : 'Trabalho'}
+                  value={schedLabel}
+                  onChange={(e) => setSchedLabel(e.target.value)}
+                />
+              </div>
+              <div className={styles.row2}>
+                <Input
+                  id="res-sched-start"
+                  type="time"
+                  label="Início"
+                  value={schedStart}
+                  onChange={(e) => setSchedStart(e.target.value)}
+                  required
+                />
+                <Input
+                  id="res-sched-end"
+                  type="time"
+                  label="Fim"
+                  value={schedEnd}
+                  onChange={(e) => setSchedEnd(e.target.value)}
+                  required
+                />
+              </div>
+              <div className={styles.weekdayRow}>
+                {RESIDENT_DOW_SHORT.map((lbl, idx) => {
+                  const active = schedDays.includes(idx);
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      className={`${styles.weekdayChip} ${active ? styles.weekdayChipActive : ''}`}
+                      onClick={() =>
+                        setSchedDays((prev) =>
+                          prev.includes(idx) ? prev.filter((d) => d !== idx) : [...prev, idx].sort()
+                        )
+                      }
+                    >
+                      {lbl}
+                    </button>
+                  );
+                })}
+              </div>
+              <Button type="submit" variant="primary" disabled={availBusy}>
+                Adicionar horário
+              </Button>
+            </form>
+
+            {resSchedules.length > 0 ? (
+              <div className={styles.list}>
+                {resSchedules.map((s) => (
+                  <div key={s.id} className={styles.schedItemRow}>
+                    <div>
+                      <strong>{s.label}</strong>
+                      <div className={styles.meta}>
+                        {s.blockType === 'sleep' ? 'Sono' : 'Expediente'} · {s.startTime}–{s.endTime}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className={styles.deleteBtn}
+                      onClick={() => void handleDeleteResEntry('schedule', s.id)}
+                      aria-label={`Remover ${s.label}`}
+                    >
+                      <Trash2 size={15} strokeWidth={1.75} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+          </Card>
+
+          <Card>
+            <SectionHeader title="Viagens, Folgas e Ausências" />
+            <form onSubmit={(e) => void handleAddResTimeOff(e)} className={styles.form}>
+              <div className={styles.row2}>
+                <Select
+                  id="res-to-kind"
+                  label="Tipo"
+                  value={toKind}
+                  onChange={(e) => setToKind(e.target.value as TimeOffKind)}
+                >
+                  {(Object.keys(TIME_OFF_KIND_LABELS) as TimeOffKind[]).map((k) => (
+                    <option key={k} value={k}>
+                      {TIME_OFF_KIND_LABELS[k]}
+                    </option>
+                  ))}
+                </Select>
+                <Input
+                  id="res-to-title"
+                  label="Título"
+                  placeholder="Ex.: Viagem fim de semana"
+                  value={toTitle}
+                  onChange={(e) => setToTitle(e.target.value)}
+                />
+              </div>
+              <div className={styles.row2}>
+                <Input
+                  id="res-to-start"
+                  type="date"
+                  label="Início"
+                  value={toStart}
+                  onChange={(e) => setToStart(e.target.value)}
+                  required
+                />
+                <Input
+                  id="res-to-end"
+                  type="date"
+                  label="Fim"
+                  value={toEnd}
+                  onChange={(e) => setToEnd(e.target.value)}
+                />
+              </div>
+              <p className={styles.meta}>
+                {getDefaultUnavailableForInara(toKind)
+                  ? 'Durante este período você aparece como Ausente.'
+                  : 'Folga em casa mantém seu status como Disponível.'}
+              </p>
+              <Button type="submit" variant="primary" disabled={availBusy}>
+                Registrar período
+              </Button>
+            </form>
+
+            {resTimeOff.length > 0 ? (
+              <div className={styles.list}>
+                {resTimeOff.map((t) => (
+                  <div key={t.id} className={styles.schedItemRow}>
+                    <div>
+                      <strong>{t.title}</strong>
+                      <div className={styles.meta}>
+                        {TIME_OFF_KIND_LABELS[t.kind]} · {formatShortDate(t.startDate)} até{' '}
+                        {formatShortDate(t.endDate)}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className={styles.deleteBtn}
+                      onClick={() => void handleDeleteResEntry('time_off', t.id)}
+                      aria-label={`Remover ${t.title}`}
+                    >
+                      <Trash2 size={15} strokeWidth={1.75} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+          </Card>
+        </div>
+      ) : null}
 
       <Sheet
         open={taskSheetOpen}

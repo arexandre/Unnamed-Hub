@@ -297,11 +297,17 @@ export function ProgressView() {
                               isToday ? styles.dotToday : ''
                             }`}
                             title={`${formatShortDate(day.logicalDate)}: ${day.points} pts (${
-                              beforeStart ? 'sem histórico' : day.status
+                              beforeStart
+                                ? 'sem histórico'
+                                : day.protectedByTimeOff
+                                ? 'Protegido (Férias/Folga — sem gastar escudo)'
+                                : day.status
                             })`}
                           >
                             {beforeStart
                               ? '·'
+                              : day.protectedByTimeOff
+                              ? 'F'
                               : day.status === 'shielded'
                               ? 'E'
                               : day.points}

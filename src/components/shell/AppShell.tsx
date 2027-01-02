@@ -11,6 +11,7 @@ import {
   Droplets,
   Home,
   LayoutGrid,
+  Lock,
   LogOut,
   Palette,
   Pill,
@@ -43,6 +44,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { logicalToday, completeAvencaTurn, simulateLayersLesson } = useHub();
   const {
     authUser,
+    isModuleAllowed,
     pendingAiCount,
     pendingOfflineCount,
     flushOfflineNow,
@@ -60,7 +62,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { effectiveAppearance } = useAppearance();
   const monogramChar = (effectiveAppearance.greetingName || authUser?.displayName || 'H').charAt(0);
   const isAdminMode = authUser?.role === 'admin';
-  const canUseHousehold = !isAdminMode && authUser?.inHousehold === true;
+  const canUseHousehold = !isAdminMode && authUser?.inHousehold === true && isModuleAllowed('inara');
 
   const [quickOpen, setQuickOpen] = useState(false);
   const [quickPanel, setQuickPanel] = useState<QuickPanel>('menu');
@@ -555,6 +557,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </span>
               </Link>
               <Link
+                href="/ajustes/seguranca"
+                className={`${styles.sideNavItem} ${pathname === '/ajustes/seguranca' ? styles.sideNavActive : ''}`}
+                aria-current={pathname === '/ajustes/seguranca' ? 'page' : undefined}
+              >
+                <span className={styles.sideNavLeft}>
+                  <Lock size={18} strokeWidth={1.75} aria-hidden="true" />
+                  <span>Segurança</span>
+                </span>
+              </Link>
+              <Link
                 href="/ia"
                 className={`${styles.sideNavItem} ${isIa ? styles.sideNavActive : ''}`}
                 aria-current={isIa ? 'page' : undefined}
@@ -608,16 +620,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </span>
               </Link>
 
-              <Link
-                href="/calendario"
-                className={`${styles.sideNavItem} ${isCalendario ? styles.sideNavActive : ''}`}
-                aria-current={isCalendario ? 'page' : undefined}
-              >
-                <span className={styles.sideNavLeft}>
-                  <CalendarDays size={18} strokeWidth={1.75} aria-hidden="true" />
-                  <span>Calendário</span>
-                </span>
-              </Link>
+              {isModuleAllowed('calendario') ? (
+                <Link
+                  href="/calendario"
+                  className={`${styles.sideNavItem} ${isCalendario ? styles.sideNavActive : ''}`}
+                  aria-current={isCalendario ? 'page' : undefined}
+                >
+                  <span className={styles.sideNavLeft}>
+                    <CalendarDays size={18} strokeWidth={1.75} aria-hidden="true" />
+                    <span>Calendário</span>
+                  </span>
+                </Link>
+              ) : null}
 
               <Link
                 href="/apps"
@@ -876,90 +890,100 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           {quickPanel === 'menu' ? (
             <div className={styles.quickList}>
-              <button
-                type="button"
-                className={styles.quickRow}
-                onClick={() => void handleQuickCreatine()}
-                disabled={quickBusy}
-              >
-                <span className={styles.quickLeft}>
-                  <span className={styles.quickIconBox}>
-                    <Pill size={17} strokeWidth={1.75} aria-hidden="true" />
+              {isModuleAllowed('academia') ? (
+                <button
+                  type="button"
+                  className={styles.quickRow}
+                  onClick={() => void handleQuickCreatine()}
+                  disabled={quickBusy}
+                >
+                  <span className={styles.quickLeft}>
+                    <span className={styles.quickIconBox}>
+                      <Pill size={17} strokeWidth={1.75} aria-hidden="true" />
+                    </span>
+                    <span className={styles.quickLabel}>
+                      {progressData?.todayModulesSummary.academia.creatineDone
+                        ? 'Creatina (feita hoje)'
+                        : 'Creatina'}
+                    </span>
                   </span>
-                  <span className={styles.quickLabel}>
-                    {progressData?.todayModulesSummary.academia.creatineDone
-                      ? 'Creatina (feita hoje)'
-                      : 'Creatina'}
-                  </span>
-                </span>
-                <span className={styles.quickMeta}>+1 pt</span>
-              </button>
+                  <span className={styles.quickMeta}>+1 pt</span>
+                </button>
+              ) : null}
 
-              <button
-                type="button"
-                className={styles.quickRow}
-                onClick={() => void handleQuickWater()}
-                disabled={quickBusy}
-              >
-                <span className={styles.quickLeft}>
-                  <span className={styles.quickIconBox}>
-                    <Droplets size={17} strokeWidth={1.75} aria-hidden="true" />
+              {isModuleAllowed('companero') ? (
+                <button
+                  type="button"
+                  className={styles.quickRow}
+                  onClick={() => void handleQuickWater()}
+                  disabled={quickBusy}
+                >
+                  <span className={styles.quickLeft}>
+                    <span className={styles.quickIconBox}>
+                      <Droplets size={17} strokeWidth={1.75} aria-hidden="true" />
+                    </span>
+                    <span className={styles.quickLabel}>+250 ml água</span>
                   </span>
-                  <span className={styles.quickLabel}>+250 ml água</span>
-                </span>
-                <span className={styles.quickMeta}>+1 pt</span>
-              </button>
+                  <span className={styles.quickMeta}>+1 pt</span>
+                </button>
+              ) : null}
 
-              <button
-                type="button"
-                className={styles.quickRow}
-                onClick={() => {
-                  setQuickError('');
-                  setQuickPanel('treino');
-                }}
-              >
-                <span className={styles.quickLeft}>
-                  <span className={styles.quickIconBox}>
-                    <ModuleIcon id="academia" />
+              {isModuleAllowed('academia') ? (
+                <button
+                  type="button"
+                  className={styles.quickRow}
+                  onClick={() => {
+                    setQuickError('');
+                    setQuickPanel('treino');
+                  }}
+                >
+                  <span className={styles.quickLeft}>
+                    <span className={styles.quickIconBox}>
+                      <ModuleIcon id="academia" />
+                    </span>
+                    <span className={styles.quickLabel}>Registrar treino</span>
                   </span>
-                  <span className={styles.quickLabel}>Registrar treino</span>
-                </span>
-                <span className={styles.quickMeta}>+3 pts</span>
-              </button>
+                  <span className={styles.quickMeta}>+3 pts</span>
+                </button>
+              ) : null}
 
-              <button
-                type="button"
-                className={styles.quickRow}
-                onClick={() => {
-                  setQuickError('');
-                  setQuickPanel('refeicao');
-                }}
-              >
-                <span className={styles.quickLeft}>
-                  <span className={styles.quickIconBox}>
-                    <ModuleIcon id="companero" />
+              {isModuleAllowed('companero') ? (
+                <button
+                  type="button"
+                  className={styles.quickRow}
+                  onClick={() => {
+                    setQuickError('');
+                    setQuickPanel('refeicao');
+                  }}
+                >
+                  <span className={styles.quickLeft}>
+                    <span className={styles.quickIconBox}>
+                      <ModuleIcon id="companero" />
+                    </span>
+                    <span className={styles.quickLabel}>Refeição rápida</span>
                   </span>
-                  <span className={styles.quickLabel}>Refeição rápida</span>
-                </span>
-                <span className={styles.quickMeta}>+1 pt</span>
-              </button>
+                  <span className={styles.quickMeta}>+1 pt</span>
+                </button>
+              ) : null}
 
-              <button
-                type="button"
-                className={styles.quickRow}
-                onClick={() => {
-                  setQuickError('');
-                  setQuickPanel('leitura');
-                }}
-              >
-                <span className={styles.quickLeft}>
-                  <span className={styles.quickIconBox}>
-                    <ModuleIcon id="leitura" />
+              {isModuleAllowed('leitura') ? (
+                <button
+                  type="button"
+                  className={styles.quickRow}
+                  onClick={() => {
+                    setQuickError('');
+                    setQuickPanel('leitura');
+                  }}
+                >
+                  <span className={styles.quickLeft}>
+                    <span className={styles.quickIconBox}>
+                      <ModuleIcon id="leitura" />
+                    </span>
+                    <span className={styles.quickLabel}>Registrar leitura</span>
                   </span>
-                  <span className={styles.quickLabel}>Registrar leitura</span>
-                </span>
-                <span className={styles.quickMeta}>+2 pts</span>
-              </button>
+                  <span className={styles.quickMeta}>+2 pts</span>
+                </button>
+              ) : null}
 
               {canUseHousehold ? (
                 <>
@@ -1000,62 +1024,68 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </>
               ) : null}
 
-              <button
-                type="button"
-                className={styles.quickRow}
-                onClick={() => {
-                  setQuickError('');
-                  setCalDate(logicalToday);
-                  setQuickPanel('calendar');
-                }}
-              >
-                <span className={styles.quickLeft}>
-                  <span className={styles.quickIconBox}>
-                    <CalendarDays size={17} strokeWidth={1.75} aria-hidden="true" />
+              {isModuleAllowed('calendario') ? (
+                <button
+                  type="button"
+                  className={styles.quickRow}
+                  onClick={() => {
+                    setQuickError('');
+                    setCalDate(logicalToday);
+                    setQuickPanel('calendar');
+                  }}
+                >
+                  <span className={styles.quickLeft}>
+                    <span className={styles.quickIconBox}>
+                      <CalendarDays size={17} strokeWidth={1.75} aria-hidden="true" />
+                    </span>
+                    <span className={styles.quickLabel}>Novo compromisso</span>
                   </span>
-                  <span className={styles.quickLabel}>Novo compromisso</span>
-                </span>
-                <span className={styles.quickMeta}>Agenda</span>
-              </button>
+                  <span className={styles.quickMeta}>Agenda</span>
+                </button>
+              ) : null}
 
-              <button
-                type="button"
-                className={styles.quickRow}
-                onClick={() => {
-                  setQuickError('');
-                  setAvShift(detectAvencaShift(new Date()));
-                  setQuickPanel('avenca');
-                }}
-              >
-                <span className={styles.quickLeft}>
-                  <span className={styles.quickIconBox}>
-                    <ModuleIcon id="avenca" />
+              {isModuleAllowed('avenca') ? (
+                <button
+                  type="button"
+                  className={styles.quickRow}
+                  onClick={() => {
+                    setQuickError('');
+                    setAvShift(detectAvencaShift(new Date()));
+                    setQuickPanel('avenca');
+                  }}
+                >
+                  <span className={styles.quickLeft}>
+                    <span className={styles.quickIconBox}>
+                      <ModuleIcon id="avenca" />
+                    </span>
+                    <span className={styles.quickLabel}>Rotina Avenca (Manhã / Noite)</span>
                   </span>
-                  <span className={styles.quickLabel}>Rotina Avenca (Manhã / Noite)</span>
-                </span>
-                <span className={styles.quickMeta}>+2 pts</span>
-              </button>
+                  <span className={styles.quickMeta}>+2 pts</span>
+                </button>
+              ) : null}
 
-              <button
-                type="button"
-                className={styles.quickRow}
-                onClick={() =>
-                  void handleQuickFallbackAction(
-                    () => simulateLayersLesson('Aula concluída (simulada)', 30),
-                    'layers',
-                    'Layers (+aula)',
-                    2
-                  )
-                }
-              >
-                <span className={styles.quickLeft}>
-                  <span className={styles.quickIconBox}>
-                    <ModuleIcon id="layers" />
+              {isModuleAllowed('layers') ? (
+                <button
+                  type="button"
+                  className={styles.quickRow}
+                  onClick={() =>
+                    void handleQuickFallbackAction(
+                      () => simulateLayersLesson('Aula concluída (simulada)', 30),
+                      'layers',
+                      'Layers (+aula)',
+                      2
+                    )
+                  }
+                >
+                  <span className={styles.quickLeft}>
+                    <span className={styles.quickIconBox}>
+                      <ModuleIcon id="layers" />
+                    </span>
+                    <span className={styles.quickLabel}>Simular aula Layers</span>
                   </span>
-                  <span className={styles.quickLabel}>Simular aula Layers</span>
-                </span>
-                <span className={styles.quickMeta}>+2 pts</span>
-              </button>
+                  <span className={styles.quickMeta}>+2 pts</span>
+                </button>
+              ) : null}
             </div>
           ) : quickPanel === 'avenca' ? (
             <div className={styles.quickForm}>

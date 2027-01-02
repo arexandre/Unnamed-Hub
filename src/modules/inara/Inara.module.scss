@@ -483,3 +483,118 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+.availStrip {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-3);
+}
+
+.availStripTitle {
+  margin: 0;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.availCards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.availCard {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg-canvas);
+  min-width: 155px;
+}
+
+.availName {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+}
+
+.availPill {
+  font-size: 11px;
+  font-weight: var(--weight-semibold);
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  align-self: flex-start;
+}
+
+.availAvailable {
+  background: var(--accent-green-soft);
+  color: var(--accent-green);
+}
+
+.availWorking {
+  background: var(--brand-primary-soft);
+  color: var(--brand-primary);
+}
+
+.availSleeping {
+  background: var(--accent-plum-soft);
+  color: var(--accent-plum);
+}
+
+.availBusy {
+  background: var(--accent-amber-soft);
+  color: var(--accent-amber);
+}
+
+.availAway {
+  background: var(--accent-red-soft);
+  color: var(--accent-red);
+}
+
+.availSub {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.weekdayRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.weekdayChip {
+  min-width: 34px;
+  min-height: 32px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+}
+
+.weekdayChipActive {
+  background: var(--brand-primary);
+  border-color: var(--brand-primary);
+  color: var(--brand-primary-ink);
+}
+
+.schedItemRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border);
+}
