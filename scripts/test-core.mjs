@@ -2608,7 +2608,117 @@ async function main() {
       );
     }
 
-    console.log('CORE_TESTS_PASSED (67 suites)');
+    // 68) Sprint 10B — resolveSolarGuardian exact sunrise/sunset transitions & fallback
+    const {
+      resolveSolarGuardian,
+      computeBottleFillRatio: computeFill10B,
+    } = require(path.join(outDir, 'avenca', 'clinicalEngine.js'));
+    const sunriseSample = '2027-01-02T05:54';
+    const sunsetSample = '2027-01-02T18:42';
+    const preSunrise = resolveSolarGuardian('2027-01-02T05:53', sunriseSample, sunsetSample);
+    assert.equal(preSunrise.guardian, 'Jaci');
+    assert.equal(preSunrise.shift, 'noite');
+    assert.equal(preSunrise.isDaytime, false);
+    assert.equal(preSunrise.nextTransitionLabel, 'Nascer do sol às 05:54');
+    assert.equal(preSunrise.source, 'solar');
+
+    const atSunrise = resolveSolarGuardian('2027-01-02T05:54', sunriseSample, sunsetSample);
+    assert.equal(atSunrise.guardian, 'Araci');
+    assert.equal(atSunrise.shift, 'manha');
+    assert.equal(atSunrise.isDaytime, true);
+    assert.equal(atSunrise.nextTransitionLabel, 'Pôr do sol às 18:42');
+
+    const preSunset = resolveSolarGuardian('2027-01-02T18:41', sunriseSample, sunsetSample);
+    assert.equal(preSunset.guardian, 'Araci');
+    assert.equal(preSunset.isDaytime, true);
+
+    const atSunset = resolveSolarGuardian('2027-01-02T18:42', sunriseSample, sunsetSample);
+    assert.equal(atSunset.guardian, 'Jaci');
+    assert.equal(atSunset.shift, 'noite');
+    assert.equal(atSunset.isDaytime, false);
+    assert.equal(atSunset.nextTransitionLabel, 'Nascer do sol às 05:54');
+
+    const solarFallbackDay = resolveSolarGuardian('2027-01-02T10:00');
+    assert.equal(solarFallbackDay.guardian, 'Araci');
+    assert.equal(solarFallbackDay.source, 'fallback');
+    assert.equal(solarFallbackDay.sunriseHhmm, '06:00');
+    assert.equal(solarFallbackDay.sunsetHhmm, '18:00');
+
+    const solarFallbackNight = resolveSolarGuardian('2027-01-02T20:00', null, null);
+    assert.equal(solarFallbackNight.guardian, 'Jaci');
+    assert.equal(solarFallbackNight.source, 'fallback');
+
+    // 69) Sprint 10B — stick (Bastão) and other (Outros) D1 CHECK-safe bottle shapes
+    const {
+      AVENCA_BOTTLE_STYLES: bottleStyles10B,
+      toD1BottleStyle,
+      isOverrideBottleStyle,
+      sanitizeBottleShapeOverrides,
+      resolveEffectiveBottleStyle,
+    } = require(path.join(outDir, 'sprint4', 'avenca.js'));
+    assert.equal(bottleStyles10B.length, 7);
+    assert.equal(bottleStyles10B.some((s) => s.key === 'stick' && s.label === 'Bastão'), true);
+    assert.equal(bottleStyles10B.some((s) => s.key === 'other' && s.label === 'Outros'), true);
+    assert.equal(isOverrideBottleStyle('stick'), true);
+    assert.equal(isOverrideBottleStyle('other'), true);
+    assert.equal(isOverrideBottleStyle('pump'), false);
+    assert.equal(toD1BottleStyle('stick'), 'tube');
+    assert.equal(toD1BottleStyle('other'), 'jar');
+    assert.equal(toD1BottleStyle('dropper'), 'dropper');
+
+    const overrides = sanitizeBottleShapeOverrides(
+      JSON.stringify({ p1: 'stick', p2: 'other', p3: 'invalid', p4: 'pump' })
+    );
+    assert.deepEqual(overrides, { p1: 'stick', p2: 'other' });
+    assert.equal(resolveEffectiveBottleStyle('tube', 'p1', overrides), 'stick');
+    assert.equal(resolveEffectiveBottleStyle('jar', 'p2', overrides), 'other');
+    assert.equal(resolveEffectiveBottleStyle('pump', 'p9', overrides), 'pump');
+    assert.ok(computeFill10B('40g', 'stick', 5) > 0 && computeFill10B('40g', 'stick', 5) < 1);
+    assert.ok(computeFill10B('50ml', 'other', 5) > 0 && computeFill10B('50ml', 'other', 5) < 1);
+
+    // 70) Sprint 10B — Amigos removal, settings mirroring, reusable pickers & Product sheet audit
+    const avencaSubNavKeys = HUB_MODULE_MAP.avenca.subNav.map((i) => i.key);
+    assert.equal(avencaSubNavKeys.includes('amigos'), false);
+    assert.equal(avencaSubNavKeys.includes('ajustes'), true);
+
+    const readRepoFile = (rel) => fs.readFileSync(path.join(process.cwd(), rel), 'utf8');
+    const amigosRedirectSrc = readRepoFile('src/app/(hub)/avenca/amigos/page.tsx');
+    assert.equal(amigosRedirectSrc.includes("redirect('/avenca')"), true);
+
+    for (const rel of [
+      'src/components/avenca/AddProductSheet.tsx',
+      'src/components/avenca/PurchaseAdvisorSheet.tsx',
+      'src/components/avenca/ActiveInfoSheet.tsx',
+    ]) {
+      const src = readRepoFile(rel);
+      assert.equal(src.includes('ActiveIngredientPicker'), true, `${rel} missing ActiveIngredientPicker`);
+      assert.equal(src.includes('ACTIVES_LIST.map'), false, `${rel} still has ACTIVES_LIST.map chip wall`);
+    }
+
+    const addSheetSrc = readRepoFile('src/components/avenca/AddProductSheet.tsx');
+    assert.equal(addSheetSrc.includes('type="range"'), true);
+    assert.equal(addSheetSrc.includes('Favorito (Holy Grail)'), false);
+    assert.equal(addSheetSrc.includes('Compartilhado com amigos'), false);
+
+    const bancadaSrc = readRepoFile('src/components/avenca/AvencaBancadaPanel.tsx');
+    assert.equal(bancadaSrc.includes('Mostrar apenas Compartilhados'), false);
+    assert.equal(bancadaSrc.includes('Holy Grail'), false);
+
+    const playlistsSrc = readRepoFile('src/components/avenca/AvencaPlaylistsPanel.tsx');
+    assert.equal(playlistsSrc.includes('ProductPicker'), true);
+    assert.equal(playlistsSrc.includes('activeProducts.map((prod)'), false);
+
+    const workspaceSrc = readRepoFile('src/components/avenca/AvencaWorkspace.tsx');
+    assert.equal(workspaceSrc.includes('ProductPicker'), true);
+    assert.equal(workspaceSrc.includes('AvencaSettingsPanel'), true);
+    assert.equal(workspaceSrc.includes('AvencaFriendsPanel'), false);
+    assert.equal(workspaceSrc.includes('Manhã · Araci'), false);
+    assert.equal(workspaceSrc.includes('Noite · Jaci'), false);
+
+    const modDetailSrc = readRepoFile('src/components/settings/ModuleSettingsDetailView.tsx');
+    assert.equal(modDetailSrc.includes('AvencaSettingsPanel'), true);
+
+    console.log('CORE_TESTS_PASSED (70 suites)');
   } finally {
     fs.rmSync(outDir, { recursive: true, force: true });
   }
