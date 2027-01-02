@@ -35,6 +35,7 @@ import {
 } from '@/core/finances/money';
 import { useHub } from '@/core/HubProvider';
 import { findActiveModuleByPathname, HUB_MODULE_MAP } from '@/core/modules/registry';
+import { useHubBackNavigation, useTrackHubHistory } from '@/core/navigation/useHubBackNavigation';
 import { useSession } from '@/core/SessionProvider';
 import { WORKOUT_SLOTS, WORKOUT_SPLITS, type WorkoutSlotKey } from '@/core/sprint2/academia';
 import { MEAL_SLOTS, type MealSlotKey } from '@/core/sprint2/companero';
@@ -46,7 +47,7 @@ import { HubLoadingScreen } from '@/components/ui/HubLoadingScreen';
 import { useLoadingGate } from '@/core/ui/useLoadingGate';
 import { Sheet } from '@/components/ui/Sheet';
 import { Button } from '@/components/ui/Button';
-import { ModuleIcon, ModuleSubIcon } from './moduleIcons';
+import { ModuleBrandLogo, ModuleIcon, ModuleSubIcon } from './moduleIcons';
 import styles from './AppShell.module.scss';
 
 type QuickPanel =
@@ -62,6 +63,8 @@ type QuickPanel =
 
 function AppShellInner({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  useTrackHubHistory(pathname);
+  const goBack = useHubBackNavigation('/');
   const { logicalToday, completeAvencaTurn } = useHub();
   const {
     authUser,
@@ -70,6 +73,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
     pendingOfflineCount,
     flushOfflineNow,
     undoToast,
+    undoBusy,
     undoCheckin,
     dismissUndoToast,
     sendCheckin,
@@ -585,17 +589,23 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
       <aside className={styles.sidebar} aria-label="Navegação lateral">
         <div className={styles.brandRow}>
           <span className={styles.brandMark} aria-hidden="true">
-            <BrandMark icon={effectiveAppearance.brandIcon} monogramChar={monogramChar} size={19} />
+            {activeModule?.themeKey ? (
+              <ModuleBrandLogo logoKey={activeModule.logoIconKey} size={19} />
+            ) : (
+              <BrandMark icon={effectiveAppearance.brandIcon} monogramChar={monogramChar} size={19} />
+            )}
           </span>
-          <span className={styles.brandName}>Hub</span>
+          <span className={styles.brandName}>
+            {activeModule?.themeKey ? activeModule.shortLabel ?? activeModule.label : 'Hub'}
+          </span>
         </div>
 
         {activeSubNav && activeModule ? (
           <>
-            <Link href="/" className={styles.sideBackBtn}>
+            <button type="button" onClick={goBack} className={styles.sideBackBtn}>
               <ArrowLeft size={15} strokeWidth={2} aria-hidden="true" />
-              <span>Voltar ao Hub</span>
-            </Link>
+              <span>Voltar</span>
+            </button>
             <div className={styles.sideModuleBadge}>
               <ModuleIcon id={activeModule.iconKey} size={17} />
               <span>{activeModule.label}</span>
@@ -627,6 +637,16 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
                 <span className={styles.sideNavLeft}>
                   <ShieldCheck size={18} strokeWidth={1.75} aria-hidden="true" />
                   <span>Usuários</span>
+                </span>
+              </Link>
+              <Link
+                href="/ajustes/modulos"
+                className={`${styles.sideNavItem} ${pathname === '/ajustes/modulos' ? styles.sideNavActive : ''}`}
+                aria-current={pathname === '/ajustes/modulos' ? 'page' : undefined}
+              >
+                <span className={styles.sideNavLeft}>
+                  <LayoutGrid size={18} strokeWidth={1.75} aria-hidden="true" />
+                  <span>Módulos ativos</span>
                 </span>
               </Link>
               <Link
@@ -837,19 +857,30 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
 
         {!isAdminMode && undoToast ? (
           <div className={styles.toastWrap} role="status" aria-live="polite">
-            <div className={styles.toast}>
+            <div
+              className={`${styles.toast} ${
+                undoToast.kind === 'info'
+                  ? styles.toastInfo
+                  : undoToast.kind === 'error'
+                  ? styles.toastError
+                  : ''
+              }`}
+            >
               <span className={styles.toastText}>
                 {undoToast.label}
                 {undoToast.queued ? ' (fila offline)' : ''}
               </span>
               <div className={styles.toastActions}>
-                <button
-                  type="button"
-                  className={styles.toastUndoBtn}
-                  onClick={() => void undoCheckin(undoToast.clientEventId)}
-                >
-                  Desfazer
-                </button>
+                {undoToast.kind !== 'info' && undoToast.kind !== 'error' && undoToast.clientEventId ? (
+                  <button
+                    type="button"
+                    className={styles.toastUndoBtn}
+                    disabled={undoBusy}
+                    onClick={() => void undoCheckin(undoToast.clientEventId)}
+                  >
+                    {undoBusy ? 'Desfazendo...' : 'Desfazer'}
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className={styles.toastCloseBtn}
@@ -858,6 +889,13 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
                 >
                   <X size={16} strokeWidth={2} />
                 </button>
+              </div>
+              <div className={styles.toastProgressTrack} aria-hidden="true">
+                <div
+                  key={undoToast.id ?? undoToast.clientEventId}
+                  className={styles.toastProgressBar}
+                  style={{ animationDuration: `${undoToast.durationMs ?? 4000}ms` }}
+                />
               </div>
             </div>
           </div>
@@ -876,10 +914,10 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
               }}
               aria-label={`Navegação de ${activeModule.label}`}
             >
-              <Link href="/" className={styles.navItem}>
+              <button type="button" onClick={goBack} className={styles.navItem}>
                 <ArrowLeft size={19} strokeWidth={1.75} aria-hidden="true" />
-                <span>Hub</span>
-              </Link>
+                <span>Voltar</span>
+              </button>
               {primarySubNav.slice(0, 4).map((item) => {
                 const current = isSubNavActive(item.href);
                 return (
@@ -1595,12 +1633,17 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
                 })}
               </div>
 
-              <Link href="/" onClick={() => setModuleMoreOpen(false)}>
-                <Button variant="secondary" fullWidth>
-                  <ArrowLeft size={15} strokeWidth={2} aria-hidden="true" />
-                  <span>Voltar ao Hub</span>
-                </Button>
-              </Link>
+              <Button
+                variant="secondary"
+                fullWidth
+                onClick={() => {
+                  setModuleMoreOpen(false);
+                  goBack();
+                }}
+              >
+                <ArrowLeft size={15} strokeWidth={2} aria-hidden="true" />
+                <span>Voltar</span>
+              </Button>
             </div>
           ) : null}
         </Sheet>

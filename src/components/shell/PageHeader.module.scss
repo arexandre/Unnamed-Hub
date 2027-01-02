@@ -41,6 +41,19 @@
   }
 }
 
+.moduleLogoBadge {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  background-color: var(--mod-accent-soft, var(--brand-primary-soft));
+  border: var(--border-width) solid var(--mod-accent-border, var(--brand-primary-border));
+  color: var(--mod-accent, var(--brand-primary));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
 .titles {
   display: flex;
   flex-direction: column;

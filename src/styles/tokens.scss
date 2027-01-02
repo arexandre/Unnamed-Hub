@@ -222,4 +222,180 @@
   --accent-track: #EBD8C3;
 }
 
+/* Per-module semantic accent tokens (cards, icons, headers, badges) */
+:root {
+  --mod-academia: #b83b2e;
+  --mod-academia-hover: #972e23;
+  --mod-academia-soft: #faeae8;
+  --mod-academia-border: #eab9b3;
+  --mod-academia-ink: #fffbf3;
 
+  --mod-leitura: #5b3e7a;
+  --mod-leitura-hover: #483062;
+  --mod-leitura-soft: #f1ebf7;
+  --mod-leitura-border: #d4c0e6;
+  --mod-leitura-ink: #fffbf3;
+
+  --mod-companero: #b5651d;
+  --mod-companero-hover: #945116;
+  --mod-companero-soft: #fbf0e3;
+  --mod-companero-border: #e8c7a3;
+  --mod-companero-ink: #fffbf3;
+
+  --mod-avenca: #1a3626;
+  --mod-avenca-hover: #2a543a;
+  --mod-avenca-soft: #e5efe9;
+  --mod-avenca-border: #bed6c7;
+  --mod-avenca-ink: #f9f8f6;
+
+  --mod-inara: #d26f4c;
+  --mod-inara-hover: #b85a39;
+  --mod-inara-soft: #fcf0eb;
+  --mod-inara-border: #f2c9ba;
+  --mod-inara-ink: #ffffff;
+
+  --mod-financas: #1e6b52;
+  --mod-financas-hover: #175440;
+  --mod-financas-soft: #e5f3ee;
+  --mod-financas-border: #b3dacb;
+  --mod-financas-ink: #fffbf3;
+
+  --mod-layers: #484c8a;
+  --mod-layers-hover: #383b6e;
+  --mod-layers-soft: #ececf7;
+  --mod-layers-border: #c5c7e6;
+  --mod-layers-ink: #fffbf3;
+
+  --mod-metas: #9a6b16;
+  --mod-metas-hover: #7d5611;
+  --mod-metas-soft: #fbf3de;
+  --mod-metas-border: #e5cd8d;
+  --mod-metas-ink: #fffbf3;
+
+  --mod-calendario: #1248c8;
+  --mod-calendario-hover: #0d389e;
+  --mod-calendario-soft: #e5ecfa;
+  --mod-calendario-border: #bfd0f5;
+  --mod-calendario-ink: #fffbf3;
+}
+
+[data-module-accent="academia"] {
+  --mod-accent: var(--mod-academia);
+  --mod-accent-soft: var(--mod-academia-soft);
+  --mod-accent-border: var(--mod-academia-border);
+  --mod-accent-ink: var(--mod-academia-ink);
+}
+[data-module-accent="leitura"] {
+  --mod-accent: var(--mod-leitura);
+  --mod-accent-soft: var(--mod-leitura-soft);
+  --mod-accent-border: var(--mod-leitura-border);
+  --mod-accent-ink: var(--mod-leitura-ink);
+}
+[data-module-accent="companero"] {
+  --mod-accent: var(--mod-companero);
+  --mod-accent-soft: var(--mod-companero-soft);
+  --mod-accent-border: var(--mod-companero-border);
+  --mod-accent-ink: var(--mod-companero-ink);
+}
+[data-module-accent="avenca"] {
+  --mod-accent: var(--mod-avenca);
+  --mod-accent-soft: var(--mod-avenca-soft);
+  --mod-accent-border: var(--mod-avenca-border);
+  --mod-accent-ink: var(--mod-avenca-ink);
+}
+[data-module-accent="inara"] {
+  --mod-accent: var(--mod-inara);
+  --mod-accent-soft: var(--mod-inara-soft);
+  --mod-accent-border: var(--mod-inara-border);
+  --mod-accent-ink: var(--mod-inara-ink);
+}
+[data-module-accent="financas"] {
+  --mod-accent: var(--mod-financas);
+  --mod-accent-soft: var(--mod-financas-soft);
+  --mod-accent-border: var(--mod-financas-border);
+  --mod-accent-ink: var(--mod-financas-ink);
+}
+[data-module-accent="layers"] {
+  --mod-accent: var(--mod-layers);
+  --mod-accent-soft: var(--mod-layers-soft);
+  --mod-accent-border: var(--mod-layers-border);
+  --mod-accent-ink: var(--mod-layers-ink);
+}
+[data-module-accent="metas"] {
+  --mod-accent: var(--mod-metas);
+  --mod-accent-soft: var(--mod-metas-soft);
+  --mod-accent-border: var(--mod-metas-border);
+  --mod-accent-ink: var(--mod-metas-ink);
+}
+[data-module-accent="calendario"] {
+  --mod-accent: var(--mod-calendario);
+  --mod-accent-soft: var(--mod-calendario-soft);
+  --mod-accent-border: var(--mod-calendario-border);
+  --mod-accent-ink: var(--mod-calendario-ink);
+}
+
+[data-module-theme="academia"] {
+  --brand-primary: var(--mod-academia);
+  --brand-primary-hover: var(--mod-academia-hover);
+  --brand-primary-soft: var(--mod-academia-soft);
+  --brand-primary-border: var(--mod-academia-border);
+  --brand-primary-ink: var(--mod-academia-ink);
+  --border-focus: var(--mod-academia);
+  --accent-primary: var(--mod-academia);
+  --accent-soft: var(--mod-academia-soft);
+}
+
+[data-module-theme="leitura"] {
+  --brand-primary: var(--mod-leitura);
+  --brand-primary-hover: var(--mod-leitura-hover);
+  --brand-primary-soft: var(--mod-leitura-soft);
+  --brand-primary-border: var(--mod-leitura-border);
+  --brand-primary-ink: var(--mod-leitura-ink);
+  --border-focus: var(--mod-leitura);
+  --accent-primary: var(--mod-leitura);
+  --accent-soft: var(--mod-leitura-soft);
+}
+
+[data-module-theme="companero"] {
+  --brand-primary: var(--mod-companero);
+  --brand-primary-hover: var(--mod-companero-hover);
+  --brand-primary-soft: var(--mod-companero-soft);
+  --brand-primary-border: var(--mod-companero-border);
+  --brand-primary-ink: var(--mod-companero-ink);
+  --border-focus: var(--mod-companero);
+  --accent-primary: var(--mod-companero);
+  --accent-soft: var(--mod-companero-soft);
+}
+
+[data-module-theme="financas"] {
+  --brand-primary: var(--mod-financas);
+  --brand-primary-hover: var(--mod-financas-hover);
+  --brand-primary-soft: var(--mod-financas-soft);
+  --brand-primary-border: var(--mod-financas-border);
+  --brand-primary-ink: var(--mod-financas-ink);
+  --border-focus: var(--mod-financas);
+  --accent-primary: var(--mod-financas);
+  --accent-soft: var(--mod-financas-soft);
+}
+
+[data-module-theme="layers"] {
+  --brand-primary: var(--mod-layers);
+  --brand-primary-hover: var(--mod-layers-hover);
+  --brand-primary-soft: var(--mod-layers-soft);
+  --brand-primary-border: var(--mod-layers-border);
+  --brand-primary-ink: var(--mod-layers-ink);
+  --border-focus: var(--mod-layers);
+  --accent-primary: var(--mod-layers);
+  --accent-soft: var(--mod-layers-soft);
+}
+
+[data-module-theme="metas"] {
+  --brand-primary: var(--mod-metas);
+  --brand-primary-hover: var(--mod-metas-hover);
+  --brand-primary-soft: var(--mod-metas-soft);
+  --brand-primary-border: var(--mod-metas-border);
+  --brand-primary-ink: var(--mod-metas-ink);
+  --border-focus: var(--mod-metas);
+  --accent-primary: var(--mod-metas);
+  --accent-soft: var(--mod-metas-soft);
+}
