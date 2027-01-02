@@ -11,7 +11,7 @@ const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-core-test-'));
 async function main() {
   try {
     execSync(
-      `npx tsc src/core/types.ts src/core/time.ts src/core/streak.ts src/core/ai/config.ts src/core/auth/types.ts src/core/auth/permissions.ts src/core/auth/secrets.ts src/core/auth/session.ts src/core/auth/pinHash.ts src/core/auth/d1AuthRules.ts src/core/appearance/googleFonts.ts src/core/appearance/presets.ts src/core/timeWindows.ts src/core/cron/schedule.ts src/core/settings/catalog.ts src/core/settings/cascade.ts src/core/sprint2/progress.ts src/core/sprint2/academia.ts src/core/sprint2/leitura.ts src/core/sprint2/companero.ts src/core/sprint3/inara.ts src/core/sprint3/calendar.ts src/core/sprint4/avenca.ts src/core/rules/moduleRules.ts --outDir "${outDir}" --module commonjs --target ES2022 --moduleResolution node --esModuleInterop --strict --skipLibCheck`,
+      `npx tsc src/core/types.ts src/core/time.ts src/core/streak.ts src/core/ai/config.ts src/core/auth/types.ts src/core/auth/policies.ts src/core/auth/permissions.ts src/core/auth/secrets.ts src/core/auth/session.ts src/core/auth/pinHash.ts src/core/auth/d1AuthRules.ts src/core/appearance/googleFonts.ts src/core/appearance/presets.ts src/core/timeWindows.ts src/core/cron/schedule.ts src/core/settings/catalog.ts src/core/settings/cascade.ts src/core/sprint2/progress.ts src/core/sprint2/academia.ts src/core/sprint2/leitura.ts src/core/sprint2/companero.ts src/core/sprint3/inara.ts src/core/sprint3/calendar.ts src/core/sprint4/avenca.ts src/core/rules/moduleRules.ts src/core/calendar/recurrence.ts src/core/calendar/availabilityEngine.ts src/core/calendar/ics.ts --outDir "${outDir}" --module commonjs --target ES2022 --moduleResolution node --esModuleInterop --strict --skipLibCheck`,
       { stdio: 'inherit' }
     );
 
@@ -937,7 +937,319 @@ async function main() {
     assert.equal(isAdminAllowedPath('/api/calendar'), false);
     assert.equal(isAdminAllowedPath('/api/inara/tasks'), false);
 
-    console.log('CORE_TESTS_PASSED (27 suites)');
+    // 28) Sprint 6 — Availability engine (overnight sleep, day_off_home, vacation_away, busy)
+    const {
+      evaluateUserAvailability,
+      getDefaultUnavailableForInara,
+    } = require(path.join(outDir, 'calendar', 'availabilityEngine.js'));
+
+    const sleepSched = {
+      id: 's_sleep',
+      blockType: 'sleep',
+      label: 'Sono',
+      daysOfWeek: [0, 1, 2, 3, 4, 5, 6],
+      startTime: '23:30',
+      endTime: '07:00',
+      isActive: true,
+    };
+    const workSched = {
+      id: 's_work',
+      blockType: 'work',
+      label: 'Expediente',
+      daysOfWeek: [1, 2, 3, 4, 5],
+      startTime: '09:00',
+      endTime: '18:00',
+      isActive: true,
+    };
+
+    const nightSleep = evaluateUserAvailability({
+      nowDate: '2027-01-04',
+      nowHhmm: '23:45',
+      schedules: [sleepSched, workSched],
+      timeOff: [],
+      busyEvents: [],
+    });
+    assert.equal(nightSleep.status, 'sleeping');
+    assert.equal(nightSleep.alertsAllowed, false);
+
+    const earlySleep = evaluateUserAvailability({
+      nowDate: '2027-01-05',
+      nowHhmm: '06:30',
+      schedules: [sleepSched, workSched],
+      timeOff: [],
+      busyEvents: [],
+    });
+    assert.equal(earlySleep.status, 'sleeping');
+    assert.equal(earlySleep.untilHhmm, '07:00');
+
+    const workingNow = evaluateUserAvailability({
+      nowDate: '2027-01-04', // Mon
+      nowHhmm: '14:00',
+      schedules: [sleepSched, workSched],
+      timeOff: [],
+      busyEvents: [],
+    });
+    assert.equal(workingNow.status, 'working');
+    assert.equal(workingNow.alertsAllowed, false);
+
+    // Day off at home hides work blocks and keeps user AVAILABLE for Inara!
+    const dayOffHome = evaluateUserAvailability({
+      nowDate: '2027-01-04',
+      nowHhmm: '14:00',
+      schedules: [sleepSched, workSched],
+      timeOff: [
+        {
+          id: 'to1',
+          kind: 'day_off_home',
+          title: 'Folga em casa',
+          startDate: '2027-01-04',
+          endDate: '2027-01-04',
+          hideWorkBlocks: true,
+          pauseStreak: false,
+          unavailableForInara: getDefaultUnavailableForInara('day_off_home'),
+        },
+      ],
+      busyEvents: [],
+    });
+    assert.equal(getDefaultUnavailableForInara('day_off_home'), false);
+    assert.equal(dayOffHome.status, 'available');
+    assert.equal(dayOffHome.alertsAllowed, true);
+
+    // Vacation away marks user as away
+    const awayVac = evaluateUserAvailability({
+      nowDate: '2027-01-04',
+      nowHhmm: '14:00',
+      schedules: [sleepSched, workSched],
+      timeOff: [
+        {
+          id: 'to2',
+          kind: 'vacation_away',
+          title: 'Viagem',
+          startDate: '2027-01-03',
+          endDate: '2027-01-10',
+          hideWorkBlocks: true,
+          pauseStreak: true,
+          unavailableForInara: getDefaultUnavailableForInara('vacation_away'),
+        },
+      ],
+      busyEvents: [],
+    });
+    assert.equal(awayVac.status, 'away');
+    assert.equal(awayVac.alertsAllowed, false);
+
+    // Busy event with blocksInara=true
+    const busyEv = evaluateUserAvailability({
+      nowDate: '2027-01-09', // Sat
+      nowHhmm: '10:30',
+      schedules: [sleepSched, workSched],
+      timeOff: [],
+      busyEvents: [
+        {
+          id: 'ev1',
+          title: 'Consulta médica',
+          eventDate: '2027-01-09',
+          startTime: '10:00',
+          endTime: '11:30',
+          blocksInara: true,
+        },
+      ],
+    });
+    assert.equal(busyEv.status, 'busy');
+    assert.equal(busyEv.untilHhmm, '11:30');
+
+    // 29) Sprint 6 — Recurrence engine (weekly, monthly_day clamping, monthly_last_business_day)
+    const {
+      expandRecurringItems,
+      getLastBusinessDayOfMonth,
+      clampDayOfMonth,
+    } = require(path.join(outDir, 'calendar', 'recurrence.js'));
+
+    assert.equal(clampDayOfMonth(2027, 2, 31), 28);
+    assert.equal(clampDayOfMonth(2028, 2, 31), 29);
+    assert.equal(getLastBusinessDayOfMonth(2027, 1), 29); // Jan 31, 2027 is Sun -> Fri 29
+    assert.equal(getLastBusinessDayOfMonth(2027, 5), 31); // May 31, 2027 is Mon -> 31
+    assert.equal(getLastBusinessDayOfMonth(2027, 10), 29); // Oct 31, 2027 is Sun -> Fri 29
+
+    const expanded = expandRecurringItems(
+      [
+        {
+          id: 'r_nf',
+          userId: 'u1',
+          title: 'Emitir NF',
+          categoryId: null,
+          startDate: '2027-01-01',
+          endDate: null,
+          startTime: '10:00',
+          endTime: '11:00',
+          recurrenceType: 'monthly_last_business_day',
+          recurrenceDays: [],
+          recurrenceDayOfMonth: null,
+          isActionable: true,
+          blocksInara: false,
+          isHousehold: false,
+          notes: '',
+        },
+        {
+          id: 'r_bill',
+          userId: 'u1',
+          title: 'Vencimento 31',
+          categoryId: null,
+          startDate: '2027-01-01',
+          endDate: null,
+          startTime: null,
+          endTime: null,
+          recurrenceType: 'monthly_day',
+          recurrenceDays: [],
+          recurrenceDayOfMonth: 31,
+          isActionable: true,
+          blocksInara: false,
+          isHousehold: false,
+          notes: '',
+        },
+        {
+          id: 'r_wk',
+          userId: 'u1',
+          title: 'Reunião semanal',
+          categoryId: null,
+          startDate: '2027-01-01',
+          endDate: null,
+          startTime: '09:00',
+          endTime: null,
+          recurrenceType: 'weekly',
+          recurrenceDays: [1], // Mondays
+          recurrenceDayOfMonth: null,
+          isActionable: true,
+          blocksInara: true,
+          isHousehold: false,
+          notes: '',
+        },
+      ],
+      [{ itemId: 'r_wk', occurrenceDate: '2027-01-04', status: 'done', completedAt: '2027-01-04T12:00:00Z' }],
+      '2027-01-01',
+      '2027-03-01'
+    );
+    assert.ok(expanded.some((e) => e.itemId === 'r_nf' && e.occurrenceDate === '2027-01-29'));
+    assert.ok(expanded.some((e) => e.itemId === 'r_bill' && e.occurrenceDate === '2027-02-28'));
+    const wkJan4 = expanded.find((e) => e.itemId === 'r_wk' && e.occurrenceDate === '2027-01-04');
+    const wkJan11 = expanded.find((e) => e.itemId === 'r_wk' && e.occurrenceDate === '2027-01-11');
+    assert.equal(wkJan4?.occurrenceStatus, 'done');
+    assert.equal(wkJan11?.occurrenceStatus, 'pending');
+
+    // 30) Sprint 6 — ICS generation, parsing & strict SSRF blocking
+    const {
+      generateIcsCalendar,
+      parseIcsEvents,
+      validateExternalIcsUrl,
+      buildGoogleCalendarTemplateUrl,
+    } = require(path.join(outDir, 'calendar', 'ics.js'));
+
+    const icsOut = generateIcsCalendar(
+      [
+        { uid: 'u1@hub', title: 'NF Mensal', date: '2027-01-29', startTime: '10:00', endTime: '11:00', description: 'Fechamento' },
+        { uid: 'u2@hub', title: 'Dia todo', date: '2027-01-30' },
+      ],
+      'Teste Hub'
+    );
+    assert.ok(icsOut.includes('BEGIN:VCALENDAR'));
+    assert.ok(icsOut.includes('\r\n'));
+    const parsedIcs = parseIcsEvents(
+      icsOut +
+        'BEGIN:VEVENT\r\nUID:cancel\r\nDTSTART:20270129T150000Z\r\nSUMMARY:Cancelado\r\nSTATUS:CANCELLED\r\nEND:VEVENT\r\n'
+    );
+    assert.equal(parsedIcs.length, 2);
+    assert.equal(parsedIcs[0].title, 'NF Mensal');
+    assert.equal(parsedIcs[0].startTime, '10:00');
+    assert.equal(parsedIcs[1].isAllDay, true);
+
+    const parsedUtc = parseIcsEvents(
+      'BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:utc1\r\nDTSTART:20270115T150000Z\r\nDTEND:20270115T160000Z\r\nSUMMARY:Call UTC\r\nEND:VEVENT\r\nEND:VCALENDAR'
+    );
+    assert.equal(parsedUtc[0].startTime, '12:00'); // UTC-3 BRT
+
+    assert.equal(validateExternalIcsUrl('https://calendar.google.com/calendar/ical/abc/basic.ics').ok, true);
+    assert.equal(validateExternalIcsUrl('http://calendar.google.com/basic.ics').ok, false);
+    assert.equal(validateExternalIcsUrl('https://localhost/feed.ics').ok, false);
+    assert.equal(validateExternalIcsUrl('https://127.0.0.1/feed.ics').ok, false);
+    assert.equal(validateExternalIcsUrl('https://10.0.0.1/feed.ics').ok, false);
+    assert.equal(validateExternalIcsUrl('https://192.168.1.1/feed.ics').ok, false);
+    assert.equal(validateExternalIcsUrl('https://169.254.169.254/latest/meta-data').ok, false);
+    assert.equal(validateExternalIcsUrl('https://[::1]/feed.ics').ok, false);
+
+    const gcalUrl = buildGoogleCalendarTemplateUrl({ title: 'Teste', date: '2027-01-29', startTime: '09:00' });
+    assert.ok(gcalUrl.startsWith('https://calendar.google.com/calendar/render?'));
+
+    // 31) Sprint 6 — RBAC module permissions, forbidden admin paths & public ICS export route
+    const {
+      isFullUserForbiddenPath,
+      isPublicIcsExportPath,
+      requirePersonalModuleAccess,
+    } = require(path.join(outDir, 'auth', 'permissions.js'));
+    const {
+      MODULE_DISABLED_BY_ADMIN_CODE,
+      normalizeSystemPolicies,
+      validatePinWithPolicies,
+    } = require(path.join(outDir, 'auth', 'policies.js'));
+
+    assert.equal(isAdminAllowedPath('/ajustes/seguranca'), true);
+    assert.equal(isFullUserForbiddenPath('/ajustes/admin'), true);
+    assert.equal(isFullUserForbiddenPath('/ajustes/seguranca'), true);
+    assert.equal(isFullUserForbiddenPath('/api/admin/policies'), true);
+    assert.equal(isFullUserForbiddenPath('/api/admin/lockouts'), true);
+    assert.equal(isFullUserForbiddenPath('/ajustes/calendario'), false);
+
+    assert.equal(isPublicIcsExportPath('/api/calendar/ics/abcdef1234567890abcdef1234567890'), true);
+    assert.equal(isPublicIcsExportPath('/api/calendar/ics/feed'), false);
+    assert.equal(isPublicIcsExportPath('/api/calendar/ics/sync'), false);
+    assert.equal(isPublicIcsExportPath('/api/calendar/ics/short'), false);
+
+    const deniedMod = requirePersonalModuleAccess(
+      { role: 'full_user' },
+      ['academia', 'leitura'],
+      'calendario'
+    );
+    assert.equal(deniedMod.ok, false);
+    assert.equal(deniedMod.status, 403);
+    assert.equal(deniedMod.code, MODULE_DISABLED_BY_ADMIN_CODE);
+
+    assert.equal(
+      requirePersonalModuleAccess({ role: 'full_user' }, ['academia', 'calendario'], 'calendario').ok,
+      true
+    );
+
+    const clampedPolicies = normalizeSystemPolicies({ minPinAdmin: 4, minPinUser: 2, lockoutMaxAttempts: 99, sessionDurationDays: 200 });
+    assert.equal(clampedPolicies.minPinAdmin, 8);
+    assert.equal(clampedPolicies.minPinUser, 6);
+    assert.equal(clampedPolicies.lockoutMaxAttempts, 20);
+    assert.equal(clampedPolicies.sessionDurationDays, 90);
+    assert.equal(validatePinWithPolicies('1234567', 'admin', clampedPolicies).valid, false);
+    assert.equal(validatePinWithPolicies('12345678', 'admin', clampedPolicies).valid, true);
+
+    // 32) Sprint 6 — Streak protectedDates preserves streak without spending shields
+    const protectedSnap = evaluateStreak({
+      events: [
+        makeEvent('2027-01-01', 'academia', 3),
+        makeEvent('2027-01-01', 'avenca', 2),
+        makeEvent('2027-01-02', 'academia', 3),
+        makeEvent('2027-01-02', 'avenca', 2),
+        // 2027-01-03 has zero events but is protected by time-off (pause_streak = 1)
+        makeEvent('2027-01-04', 'academia', 3),
+        makeEvent('2027-01-04', 'avenca', 2),
+      ],
+      settings: makeSettings({ dailyFloor: 4, dailyFullGoal: 7 }),
+      logicalToday: '2027-01-05',
+      closedDates: [],
+      seedStartDate: '2027-01-01',
+      historyDays: 7,
+      protectedDates: ['2027-01-03'],
+    });
+    assert.equal(protectedSnap.currentStreak, 3);
+    assert.equal(protectedSnap.shields, 0);
+    const jan3Summary = protectedSnap.recentDays.find((d) => d.logicalDate === '2027-01-03');
+    assert.equal(jan3Summary?.status, 'shielded');
+    assert.equal(jan3Summary?.protectedByTimeOff, true);
+    assert.equal(jan3Summary?.shieldUsed, false);
+
+    console.log('CORE_TESTS_PASSED (32 suites)');
   } finally {
     fs.rmSync(outDir, { recursive: true, force: true });
   }
