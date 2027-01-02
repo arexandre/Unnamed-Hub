@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireAuth } from '@/core/auth/serverAuth';
+import { loadUserAllowedModules } from '@/core/db/policiesService';
 import { ensureUserSeeded } from '@/core/db/seedUser';
 import { resolveUserSettings } from '@/core/settings/cascade';
 import type { ModuleId } from '@/core/types';
@@ -55,7 +56,7 @@ export async function GET(request: Request) {
     });
   }
 
-  const [settings, twRows, pendingRow] = await Promise.all([
+  const [settings, twRows, pendingRow, allowedModules] = await Promise.all([
     resolveUserSettings(db, user.id),
     db
       .prepare(
@@ -72,12 +73,14 @@ export async function GET(request: Request) {
       )
       .bind(user.id)
       .first<{ total: number }>(),
+    loadUserAllowedModules(db, user.id),
   ]);
 
   return NextResponse.json({
     ok: true,
     user,
     authSource: user.authSource ?? 'env',
+    allowedModules,
     pendingAiCount: user.aiEnabled ? (pendingRow?.total ?? 0) : 0,
     settings,
     timeWindows: (twRows.results ?? []).map(mapWindow),

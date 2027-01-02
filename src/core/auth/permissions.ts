@@ -1,5 +1,12 @@
 import type { AuthRole } from './types';
 
+import {
+  isModuleAllowedForUser,
+  MODULE_DISABLED_BY_ADMIN_CODE,
+  MODULE_DISABLED_BY_ADMIN_MESSAGE,
+  type PermissionModuleKey,
+} from './policies';
+
 export const ADMIN_ACCOUNT_RESTRICTED_CODE = 'ADMIN_ACCOUNT_RESTRICTED';
 export const ADMIN_ACCOUNT_RESTRICTED_MESSAGE =
   'Conta administrativa não pode registrar hábitos. Troque para seu perfil pessoal.';
@@ -24,6 +31,7 @@ export function isAdminAllowedPath(pathname: string): boolean {
   if (
     pathname === '/ajustes' ||
     pathname === '/ajustes/admin' ||
+    pathname === '/ajustes/seguranca' ||
     pathname === '/ajustes/dados' ||
     pathname === '/ajustes/aparencia' ||
     pathname === '/ajustes/geral' ||
@@ -42,6 +50,40 @@ export function isAdminAllowedPath(pathname: string): boolean {
   if (pathname.startsWith('/api/cron/')) return true;
 
   return false;
+}
+
+export function isFullUserForbiddenPath(pathname: string): boolean {
+  if (pathname === '/ajustes/admin' || pathname.startsWith('/ajustes/admin/')) return true;
+  if (pathname === '/ajustes/seguranca' || pathname.startsWith('/ajustes/seguranca/')) return true;
+  if (pathname === '/api/admin' || pathname.startsWith('/api/admin/')) return true;
+  return false;
+}
+
+export function isPublicIcsExportPath(pathname: string): boolean {
+  const prefix = '/api/calendar/ics/';
+  if (!pathname.startsWith(prefix)) return false;
+  const rest = pathname.slice(prefix.length);
+  if (!rest || rest.includes('/')) return false;
+  if (rest === 'feed' || rest === 'sync') return false;
+  return /^[a-zA-Z0-9_-]{16,128}$/.test(rest);
+}
+
+export function requirePersonalModuleAccess(
+  session: { role: AuthRole } | { user: { role: AuthRole } } | null | undefined,
+  allowedModules: readonly string[] | null | undefined,
+  moduleKey: PermissionModuleKey
+): PersonalUserCheckResult {
+  const base = requirePersonalUser(session);
+  if (!base.ok) return base;
+  if (!isModuleAllowedForUser(allowedModules, moduleKey)) {
+    return {
+      ok: false,
+      status: 403,
+      error: MODULE_DISABLED_BY_ADMIN_MESSAGE,
+      code: MODULE_DISABLED_BY_ADMIN_CODE,
+    };
+  }
+  return { ok: true };
 }
 
 export type PersonalUserCheckResult =

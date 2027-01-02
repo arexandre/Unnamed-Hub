@@ -3,6 +3,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import type { D1AuthRole } from '@/core/auth/d1AuthRules';
+import {
+  ALL_PERMISSION_MODULES,
+  DEFAULT_ALLOWED_MODULES,
+  PERMISSION_MODULE_LABELS,
+  type PermissionModuleKey,
+} from '@/core/auth/policies';
 import type { AuthUser } from '@/core/auth/types';
 import { useSession } from '@/core/SessionProvider';
 import { SETTINGS_CATALOG } from '@/core/settings/catalog';
@@ -24,6 +30,7 @@ interface D1AdminUser {
   isActive: boolean;
   aiEnabled: boolean;
   aiDailyLimit: number;
+  allowedModules?: PermissionModuleKey[];
   createdAt: string;
   updatedAt: string;
   source: 'd1';
@@ -66,6 +73,9 @@ export function SettingsAdminView() {
   const [newRole, setNewRole] = useState<D1AuthRole>('user');
   const [newInHousehold, setNewInHousehold] = useState(false);
   const [newPin, setNewPin] = useState('');
+  const [newAllowedModules, setNewAllowedModules] = useState<PermissionModuleKey[]>([
+    ...DEFAULT_ALLOWED_MODULES,
+  ]);
   const [creating, setCreating] = useState(false);
 
   // Per-user reset PIN & delete confirmation
@@ -137,6 +147,7 @@ export function SettingsAdminView() {
           role: newRole,
           inHousehold: newInHousehold,
           pin: newPin,
+          allowedModules: newRole === 'user' ? newAllowedModules : undefined,
         }),
       });
       const json = (await res.json()) as { ok: boolean; error?: string };
@@ -149,6 +160,7 @@ export function SettingsAdminView() {
       setNewPin('');
       setNewRole('user');
       setNewInHousehold(false);
+      setNewAllowedModules([...DEFAULT_ALLOWED_MODULES]);
       show('Usuário criado no banco D1.');
       await loadAdminData();
     } catch {
@@ -168,6 +180,7 @@ export function SettingsAdminView() {
       aiEnabled: boolean;
       aiDailyLimit: number;
       newPin: string;
+      allowedModules: PermissionModuleKey[];
     }>
   ) {
     try {
@@ -341,10 +354,76 @@ export function SettingsAdminView() {
               description="Permite acessar a Inara compartilhada."
             />
 
+            {newRole === 'user' ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                <span className={styles.logMeta}>Módulos liberados para este usuário:</span>
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))',
+                    gap: '6px',
+                  }}
+                >
+                  {ALL_PERMISSION_MODULES.map((modKey) => {
+                    const checked = newAllowedModules.includes(modKey);
+                    return (
+                      <label
+                        key={modKey}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          fontSize: 'var(--text-xs)',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() =>
+                            setNewAllowedModules((prev) =>
+                              prev.includes(modKey)
+                                ? prev.filter((m) => m !== modKey)
+                                : [...prev, modKey]
+                            )
+                          }
+                        />
+                        {PERMISSION_MODULE_LABELS[modKey]}
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
+
             <Button type="submit" variant="primary" size="sm" fullWidth disabled={creating}>
               {creating ? 'Criando...' : 'Criar usuário no banco'}
             </Button>
           </form>
+        </Card>
+
+        <Card compact>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 'var(--space-3)',
+              flexWrap: 'wrap',
+            }}
+          >
+            <div>
+              <p className={styles.logTitle}>Políticas de Segurança &amp; Lockouts</p>
+              <p className={styles.logMeta}>
+                PIN mínimo, tentativas de login, sessão e desbloqueio de IPs.
+              </p>
+            </div>
+            <Link href="/ajustes/seguranca">
+              <Button size="sm" variant="secondary">
+                Abrir Segurança
+              </Button>
+            </Link>
+          </div>
         </Card>
 
         <SectionHeader title={`Usuários no D1 (${d1Users.length})`} />
@@ -407,6 +486,56 @@ export function SettingsAdminView() {
                     label="IA habilitada (ai_enabled)"
                     description={`Limite diário: ${u.aiDailyLimit} chamada(s)`}
                   />
+
+                  {u.role === 'user' ? (
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '6px',
+                        paddingTop: '6px',
+                        borderTop: '1px solid var(--border)',
+                      }}
+                    >
+                      <span className={styles.logMeta}>Módulos liberados</span>
+                      <div
+                        style={{
+                          display: 'grid',
+                          gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))',
+                          gap: '5px',
+                        }}
+                      >
+                        {ALL_PERMISSION_MODULES.map((modKey) => {
+                          const currentMods = u.allowedModules ?? DEFAULT_ALLOWED_MODULES;
+                          const checked = currentMods.includes(modKey);
+                          return (
+                            <label
+                              key={modKey}
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '5px',
+                                fontSize: 'var(--text-xs)',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => {
+                                  const next = checked
+                                    ? currentMods.filter((m) => m !== modKey)
+                                    : [...currentMods, modKey];
+                                  void patchD1User(u.id, { allowedModules: next });
+                                }}
+                              />
+                              {PERMISSION_MODULE_LABELS[modKey]}
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ) : null}
 
                   {pinResetId === u.id ? (
                     <div className={styles.form}>

@@ -27,7 +27,16 @@ import {
   parseDaysOfWeek,
   type AvencaShift,
 } from '@/core/sprint4/avenca';
+import {
+  evaluateUserAvailability,
+  isDateProtectedByTimeOff,
+} from '@/core/calendar/availabilityEngine';
+import {
+  buildProtectedDateList,
+  loadUserAvailabilityBundle,
+} from '@/core/db/calendarService';
 import { addLogicalDays, getLogicalDate } from '@/core/time';
+import { formatSaoPauloHhmm } from '@/core/timeWindows';
 import type { HabitEvent, ModuleId } from '@/core/types';
 
 export const dynamic = 'force-dynamic';
@@ -277,11 +286,27 @@ export async function GET(request: Request) {
     };
   });
 
+  const availabilityBundle = await loadUserAvailabilityBundle(db, user.id, sinceDate, logicalToday);
+  const protectedDates = buildProtectedDateList(
+    availabilityBundle.timeOff,
+    sinceDate,
+    logicalToday
+  );
+  const todayTimeOff = isDateProtectedByTimeOff(logicalToday, availabilityBundle.timeOff);
+  const currentAvailability = evaluateUserAvailability({
+    nowDate: logicalToday,
+    nowHhmm: formatSaoPauloHhmm(new Date()),
+    schedules: availabilityBundle.schedules,
+    timeOff: availabilityBundle.timeOff,
+    busyEvents: availabilityBundle.busyEvents,
+  });
+
   const evaluation = evaluateProgressFromEvents({
     events,
     dailyFloor,
     dailyFullGoal,
     logicalToday,
+    protectedDates,
   });
 
   // Compute total Dias Estrela from history for bonus shield & reward progress.
@@ -561,6 +586,8 @@ export async function GET(request: Request) {
     dayEvaluation,
     bonusProgress,
     quickRailPresets,
+    currentAvailability,
+    todayTimeOff,
     agendaPreview: {
       today: agendaToday.slice(0, 6),
       tomorrow: agendaTomorrow.slice(0, 6),

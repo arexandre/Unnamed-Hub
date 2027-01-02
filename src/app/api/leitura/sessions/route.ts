@@ -19,7 +19,7 @@ interface BookRow {
 }
 
 export async function POST(request: Request) {
-  const auth = await requirePersonalAuth(request);
+  const auth = await requirePersonalAuth(request, { moduleKey: 'leitura' });
   if (!auth.ok) return auth.response;
 
   const { user, db } = auth;

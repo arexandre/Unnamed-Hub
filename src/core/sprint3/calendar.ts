@@ -138,6 +138,8 @@ export interface UnifiedCalendarItemInput {
 
 export function aggregateCalendarItems(input: {
   monthYm: string;
+  fromDate?: string;
+  toDate?: string;
   calendarEvents: {
     id: string;
     title: string;
@@ -185,7 +187,9 @@ export function aggregateCalendarItems(input: {
     unit: string;
   }[];
 }): UnifiedCalendarItemInput[] {
-  const { start, end } = getMonthRange(input.monthYm);
+  const monthRange = getMonthRange(input.monthYm);
+  const start = input.fromDate ?? monthRange.start;
+  const end = input.toDate ?? monthRange.end;
   const inMonth = (date: string | null | undefined): date is string =>
     Boolean(date && date >= start && date <= end);
 

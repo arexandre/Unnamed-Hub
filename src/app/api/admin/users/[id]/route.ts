@@ -9,6 +9,11 @@ import { countActiveD1Admins, syncAuthUserToLegacyUsers } from '@/core/auth/d1Us
 import { hashPin, validatePinForRole } from '@/core/auth/pinHash';
 import { mapDbUser, requireAuth } from '@/core/auth/serverAuth';
 import type { AuthRole } from '@/core/auth/types';
+import {
+  loadSystemPolicies,
+  loadUserAllowedModules,
+  saveUserAllowedModules,
+} from '@/core/db/policiesService';
 
 export const dynamic = 'force-dynamic';
 
@@ -56,6 +61,7 @@ export async function PATCH(
     newPin?: unknown;
     aiEnabled?: unknown;
     aiDailyLimit?: unknown;
+    allowedModules?: unknown;
   };
   try {
     body = (await request.json()) as typeof body;
@@ -106,7 +112,12 @@ export async function PATCH(
     let newPinHash: string | null = null;
     if (typeof body.newPin === 'string' && body.newPin.trim().length > 0) {
       const cleanPin = body.newPin.trim();
-      const pinRule = validatePinForRole(cleanPin, nextRole);
+      const policies = await loadSystemPolicies(auth.db);
+      const pinRule = validatePinForRole(
+        cleanPin,
+        nextRole,
+        nextRole === 'admin' ? policies.minPinAdmin : policies.minPinUser
+      );
       if (!pinRule.valid) {
         return NextResponse.json(
           { ok: false, error: pinRule.reason ?? 'Novo PIN inválido.' },
@@ -146,6 +157,10 @@ export async function PATCH(
       forceSyncRoleAndHousehold: true,
     });
 
+    if (Array.isArray(body.allowedModules)) {
+      await saveUserAllowedModules(auth.db, id, body.allowedModules, auth.user.id);
+    }
+
     if (typeof body.aiEnabled === 'boolean' || typeof body.aiDailyLimit === 'number') {
       const curLegacy = await auth.db
         .prepare('SELECT ai_enabled, ai_daily_limit FROM users WHERE id = ?')
@@ -163,16 +178,19 @@ export async function PATCH(
         .run();
     }
 
-    const updated = await auth.db
-      .prepare(
-        `SELECT au.id, au.username, au.display_name, au.role, au.in_household, au.is_active,
-                au.created_at, au.updated_at, u.ai_enabled, u.ai_daily_limit
-           FROM auth_users au
-           LEFT JOIN users u ON u.id = au.id
-          WHERE au.id = ?`
-      )
-      .bind(id)
-      .first<JoinedD1UserRow>();
+    const [updated, allowedModules] = await Promise.all([
+      auth.db
+        .prepare(
+          `SELECT au.id, au.username, au.display_name, au.role, au.in_household, au.is_active,
+                  au.created_at, au.updated_at, u.ai_enabled, u.ai_daily_limit
+             FROM auth_users au
+             LEFT JOIN users u ON u.id = au.id
+            WHERE au.id = ?`
+        )
+        .bind(id)
+        .first<JoinedD1UserRow>(),
+      loadUserAllowedModules(auth.db, id),
+    ]);
 
     return NextResponse.json({
       ok: true,
@@ -187,6 +205,7 @@ export async function PATCH(
             isActive: updated.is_active === 1,
             aiEnabled: (updated.ai_enabled ?? 0) === 1,
             aiDailyLimit: Number(updated.ai_daily_limit ?? 0),
+            allowedModules,
             createdAt: updated.created_at,
             updatedAt: updated.updated_at,
             source: 'd1' as const,
@@ -230,6 +249,10 @@ export async function PATCH(
     )
     .bind(nextRole, nextHousehold, nextAiEnabled, nextAiLimit, nowIso, id)
     .run();
+
+  if (Array.isArray(body.allowedModules)) {
+    await saveUserAllowedModules(auth.db, id, body.allowedModules, auth.user.id);
+  }
 
   const updated = await auth.db
     .prepare(

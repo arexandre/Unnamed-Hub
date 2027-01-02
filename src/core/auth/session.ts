@@ -40,15 +40,17 @@ async function importHmacKey(secret: string): Promise<CryptoKey> {
 export async function signSessionToken(
   claims: Omit<SessionClaims, 'iat' | 'exp'>,
   secret: string,
-  nowSeconds = Math.floor(Date.now() / 1000)
+  nowSeconds = Math.floor(Date.now() / 1000),
+  maxAgeSeconds = SESSION_MAX_AGE_SECONDS
 ): Promise<string> {
   if (!secret || secret.length < 16) {
     throw new Error('AUTH_SESSION_SECRET ausente ou muito curto (mínimo 16 caracteres).');
   }
+  const safeMaxAge = Math.max(3600, Math.floor(maxAgeSeconds));
   const fullClaims: SessionClaims = {
     ...claims,
     iat: nowSeconds,
-    exp: nowSeconds + SESSION_MAX_AGE_SECONDS,
+    exp: nowSeconds + safeMaxAge,
   };
   const payloadBytes = new TextEncoder().encode(JSON.stringify(fullClaims));
   const payloadB64 = base64UrlEncode(payloadBytes);

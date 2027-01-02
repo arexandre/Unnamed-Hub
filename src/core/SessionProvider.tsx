@@ -9,6 +9,11 @@ import {
   sendOrQueueCheckin,
   subscribeQueueCount,
 } from './offline/checkinQueue';
+import {
+  DEFAULT_ALLOWED_MODULES,
+  isModuleAllowedForUser,
+  type PermissionModuleKey,
+} from './auth/policies';
 import { DEFAULT_MODULE_ORDER } from './settings/catalog';
 import type { ResolvedSettingMeta } from './settings/cascade';
 import type { ProgressApiResponse } from './sprint2/types';
@@ -25,6 +30,8 @@ export interface UndoToastState {
 interface SessionContextValue {
   authUser: AuthUser | null;
   authLoaded: boolean;
+  allowedModules: PermissionModuleKey[];
+  isModuleAllowed: (moduleKey: PermissionModuleKey) => boolean;
   pendingAiCount: number;
   settingsValues: Record<string, unknown>;
   settingsMeta: Record<string, ResolvedSettingMeta>;
@@ -75,6 +82,9 @@ const SessionContext = createContext<SessionContextValue | null>(null);
 export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [authLoaded, setAuthLoaded] = useState(false);
+  const [allowedModules, setAllowedModules] = useState<PermissionModuleKey[]>([
+    ...DEFAULT_ALLOWED_MODULES,
+  ]);
   const [pendingAiCount, setPendingAiCount] = useState(0);
   const [settingsValues, setSettingsValues] = useState<Record<string, unknown>>({
     'modules.order': DEFAULT_MODULE_ORDER,
@@ -94,6 +104,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [progressData, setProgressData] = useState<ProgressApiResponse | null>(null);
   const [progressLoaded, setProgressLoaded] = useState(false);
   const [dataVersion, setDataVersion] = useState(0);
+
+  const isModuleAllowed = useCallback(
+    (moduleKey: PermissionModuleKey) => isModuleAllowedForUser(allowedModules, moduleKey),
+    [allowedModules]
+  );
 
   const notifyDataChanged = useCallback(() => {
     setDataVersion((v) => v + 1);
@@ -141,6 +156,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         ok: boolean;
         user?: AuthUser;
         authSource?: 'd1' | 'env';
+        allowedModules?: PermissionModuleKey[];
         pendingAiCount?: number;
         settings?: {
           values?: Record<string, unknown>;
@@ -154,6 +170,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
           authSource: data.authSource ?? data.user.authSource ?? 'env',
         };
         setAuthUser(mergedUser);
+        if (Array.isArray(data.allowedModules)) {
+          setAllowedModules(data.allowedModules);
+        } else {
+          setAllowedModules([...DEFAULT_ALLOWED_MODULES]);
+        }
         saveKnownProfile({
           username: mergedUser.username,
           displayName: mergedUser.displayName,
@@ -347,6 +368,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       value={{
         authUser,
         authLoaded,
+        allowedModules,
+        isModuleAllowed,
         pendingAiCount,
         settingsValues,
         settingsMeta,

@@ -61,11 +61,31 @@ export interface InaraNoteDto {
   updatedAt: string;
 }
 
+import type {
+  AvailabilityScheduleInput,
+  TimeOffInput,
+  UserAvailabilityEvaluation,
+} from '../calendar/availabilityEngine';
+import type {
+  CalendarCategoryColorToken,
+  ExpandedRecurringOccurrence,
+  RecurrenceType,
+} from '../calendar/recurrence';
+
+export interface HouseholdMemberAvailabilityDto {
+  userId: string;
+  username: string;
+  displayName: string;
+  role: string;
+  availability: UserAvailabilityEvaluation;
+}
+
 export interface InaraOverviewResponse {
   ok: true;
   logicalToday: LogicalDate;
   currentUserId: string;
   members: HouseholdMemberDto[];
+  householdAvailability?: HouseholdMemberAvailabilityDto[];
   tasks: InaraTaskDto[];
   shoppingItems: InaraShoppingItemDto[];
   notes: InaraNoteDto[];
@@ -83,10 +103,56 @@ export interface CalendarEventDto {
   updatedAt: string;
 }
 
+export interface CalendarCategoryDto {
+  id: string;
+  name: string;
+  colorToken: CalendarCategoryColorToken;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface CalendarExternalEventDto {
+  id: string;
+  externalUid: string;
+  title: string;
+  eventDate: string;
+  startTime: string | null;
+  endTime: string | null;
+  isAllDay: boolean;
+  blocksInara: boolean;
+}
+
+export interface CalendarRecurringDefinitionDto {
+  id: string;
+  title: string;
+  categoryId: string | null;
+  categoryName: string | null;
+  categoryColor: CalendarCategoryColorToken;
+  startDate: string;
+  endDate: string | null;
+  startTime: string | null;
+  endTime: string | null;
+  recurrenceType: RecurrenceType;
+  recurrenceDays: number[];
+  recurrenceDayOfMonth: number | null;
+  isActionable: boolean;
+  blocksInara: boolean;
+  isHousehold: boolean;
+  notes: string;
+}
+
 export interface CalendarMonthResponse {
   ok: true;
   month: string;
+  from?: string;
+  to?: string;
   logicalToday: LogicalDate;
   items: UnifiedCalendarItemInput[];
-  dayStatusMap?: Record<string, 'ideal' | 'floor'>;
+  recurringOccurrences?: ExpandedRecurringOccurrence[];
+  recurringDefinitions?: CalendarRecurringDefinitionDto[];
+  schedules?: AvailabilityScheduleInput[];
+  timeOff?: TimeOffInput[];
+  categories?: CalendarCategoryDto[];
+  externalEvents?: CalendarExternalEventDto[];
+  dayStatusMap?: Record<string, 'ideal' | 'floor' | 'protected_time_off'>;
 }

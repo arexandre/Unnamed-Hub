@@ -22,6 +22,7 @@ import {
 } from '@/core/auth/session';
 import type { AuthRole } from '@/core/auth/types';
 import { getD1Database } from '@/core/db/d1';
+import { loadSystemPolicies } from '@/core/db/policiesService';
 import { ensureUserSeeded } from '@/core/db/seedUser';
 
 export const dynamic = 'force-dynamic';
@@ -153,6 +154,7 @@ export async function POST(request: Request) {
     );
   }
 
+  const policies = await loadSystemPolicies(db);
   const ipHash = await hashIpAddress(extractClientIp(request));
   const lockout = await checkAuthLockout(db, username, ipHash);
   if (lockout.locked) {
@@ -202,12 +204,15 @@ export async function POST(request: Request) {
   }
 
   if (!verified) {
-    const failed = await recordFailedLogin(db, username, ipHash);
+    const failed = await recordFailedLogin(db, username, ipHash, Date.now(), {
+      maxAttempts: policies.lockoutMaxAttempts,
+      durationMinutes: policies.lockoutDurationMinutes,
+    });
     if (failed.locked) {
       return NextResponse.json(
         {
           ok: false,
-          error: 'Acesso bloqueado por 15 minutos após 5 tentativas inválidas.',
+          error: `Acesso bloqueado por ${policies.lockoutDurationMinutes} minuto(s) após ${policies.lockoutMaxAttempts} tentativas inválidas.`,
           remainingSeconds: failed.remainingSeconds,
         },
         { status: 429 }
@@ -220,7 +225,7 @@ export async function POST(request: Request) {
           loginMode.action === 'deny_inactive_d1'
             ? 'Conta desativada pelo administrador.'
             : 'Usuário ou PIN inválido.',
-        attemptsRemaining: Math.max(0, 5 - failed.attempts),
+        attemptsRemaining: Math.max(0, policies.lockoutMaxAttempts - failed.attempts),
       },
       { status: 401 }
     );
@@ -257,9 +262,12 @@ export async function POST(request: Request) {
   const authUser = mapDbUser(row);
   authUser.authSource = verified.authSource;
 
+  const sessionMaxAge = policies.sessionDurationDays * 24 * 60 * 60;
   const token = await signSessionToken(
     { sub: authUser.id, username: authUser.username, role: authUser.role },
-    sessionSecret
+    sessionSecret,
+    Math.floor(Date.now() / 1000),
+    sessionMaxAge
   );
 
   const response = NextResponse.json({
@@ -283,7 +291,7 @@ export async function POST(request: Request) {
   });
   response.headers.set(
     'Set-Cookie',
-    buildSessionCookieHeader(token, { secure: isHttpsRequest(request) })
+    buildSessionCookieHeader(token, { secure: isHttpsRequest(request), maxAge: sessionMaxAge })
   );
   return response;
 }

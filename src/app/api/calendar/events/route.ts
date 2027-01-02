@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 const VALID_CATEGORIES = new Set<string>(['pessoal', 'casa', 'saude', 'estudo', 'trabalho']);
 
 export async function POST(request: Request) {
-  const auth = await requirePersonalAuth(request);
+  const auth = await requirePersonalAuth(request, { moduleKey: 'calendario' });
   if (!auth.ok) return auth.response;
 
   const { user, db } = auth;

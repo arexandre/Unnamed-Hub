@@ -36,6 +36,7 @@ export function TodayView() {
   const { state, hydrated, logicalToday, realClock, streak: localStreak } = useHub();
   const {
     authUser,
+    isModuleAllowed,
     progressData,
     notifyDataChanged,
     refreshProgress,
@@ -83,12 +84,16 @@ export function TodayView() {
 
   const nowBanner = useMemo(() => {
     if (!dayEval) return null;
+    const allowedExpected = dayEval.expectedItems.filter((item) =>
+      isModuleAllowed(item.moduleKey)
+    );
     return resolveNowBanner({
-      expectedItems: dayEval.expectedItems,
+      expectedItems: allowedExpected,
       currentHhmm,
       dayStatus: dayEval.status,
+      availability: progressData?.currentAvailability ?? null,
     });
-  }, [dayEval, currentHhmm]);
+  }, [dayEval, currentHhmm, progressData?.currentAvailability, isModuleAllowed]);
 
   function scrollRail(direction: 'left' | 'right') {
     const el = railRef.current;
@@ -415,15 +420,17 @@ export function TodayView() {
         title={greetingTitle}
         subtitle={dateSubtitle}
         right={
-          <Link
-            href="/calendario"
-            className={styles.calendarShortcut}
-            aria-label="Abrir Calendário Geral"
-            title="Calendário Geral"
-          >
-            <CalendarDays size={18} strokeWidth={1.75} aria-hidden="true" />
-            <span className={styles.calendarShortcutLabel}>Calendário</span>
-          </Link>
+          isModuleAllowed('calendario') ? (
+            <Link
+              href="/calendario"
+              className={styles.calendarShortcut}
+              aria-label="Abrir Calendário Geral"
+              title="Calendário Geral"
+            >
+              <CalendarDays size={18} strokeWidth={1.75} aria-hidden="true" />
+              <span className={styles.calendarShortcutLabel}>Calendário</span>
+            </Link>
+          ) : null
         }
       />
 
@@ -489,7 +496,9 @@ export function TodayView() {
           </div>
 
           <div className={styles.nowActions}>
-            {nowBanner?.item && nowBanner.item.actionKind !== 'proteina' ? (
+            {nowBanner?.item &&
+            nowBanner.mode !== 'unavailable' &&
+            nowBanner.item.actionKind !== 'proteina' ? (
               <button
                 type="button"
                 className={styles.nowPrimaryBtn}
@@ -674,14 +683,16 @@ export function TodayView() {
                   </Link>
                 }
               />
-              {!dayEval || dayEval.mandatoryItems.length === 0 ? (
+              {!dayEval || dayEval.mandatoryItems.filter((i) => isModuleAllowed(i.moduleKey)).length === 0 ? (
                 <EmptyState
                   title="Dia leve sem obrigatórios"
                   description="Aproveite para descansar ou escolha um hábito opcional abaixo."
                 />
               ) : (
                 <div className={styles.rowsCard}>
-                  {dayEval.mandatoryItems.map(renderExpectedRow)}
+                  {dayEval.mandatoryItems
+                    .filter((i) => isModuleAllowed(i.moduleKey))
+                    .map(renderExpectedRow)}
                 </div>
               )}
             </div>
@@ -695,22 +706,26 @@ export function TodayView() {
                   </Link>
                 }
               />
-              {!dayEval || dayEval.optionalItems.length === 0 ? (
+              {!dayEval || dayEval.optionalItems.filter((i) => isModuleAllowed(i.moduleKey)).length === 0 ? (
                 <EmptyState
                   title="Sem itens opcionais configurados"
                   description="Ajuste Leitura, Inara ou extras em Ajustes > Regras dos Módulos."
                 />
               ) : (
                 <div className={styles.rowsCard}>
-                  {dayEval.optionalItems.map(renderExpectedRow)}
+                  {dayEval.optionalItems
+                    .filter((i) => isModuleAllowed(i.moduleKey))
+                    .map(renderExpectedRow)}
                 </div>
               )}
             </div>
 
             <div className={styles.footerLinks}>
-              <Link href="/calendario" className={styles.inlineLink}>
-                Calendário Geral
-              </Link>
+              {isModuleAllowed('calendario') ? (
+                <Link href="/calendario" className={styles.inlineLink}>
+                  Calendário Geral
+                </Link>
+              ) : null}
               <Link href="/apps" className={styles.inlineLink}>
                 Apps
               </Link>

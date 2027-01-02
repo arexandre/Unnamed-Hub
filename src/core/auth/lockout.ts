@@ -65,8 +65,16 @@ export async function recordFailedLogin(
   db: D1Database,
   username: string,
   ipHash: string,
-  nowMs = Date.now()
+  nowMs = Date.now(),
+  policy?: { maxAttempts?: number; durationMinutes?: number }
 ): Promise<{ locked: boolean; remainingSeconds: number; attempts: number }> {
+  const maxAttempts = Math.max(3, Math.min(20, Math.round(policy?.maxAttempts ?? LOCKOUT_MAX_ATTEMPTS)));
+  const durationMs =
+    Math.max(1, Math.min(240, Math.round(policy?.durationMinutes ?? LOCKOUT_DURATION_MS / 60000))) *
+    60 *
+    1000;
+  const windowMs = Math.max(LOCKOUT_WINDOW_MS, durationMs);
+
   const nowIso = new Date(nowMs).toISOString();
   const row = await db
     .prepare(
@@ -78,12 +86,12 @@ export async function recordFailedLogin(
     .first<LockoutRow>();
 
   const windowStartMs = row ? Date.parse(row.window_started_at) : 0;
-  const expiredWindow = !row || !Number.isFinite(windowStartMs) || nowMs - windowStartMs > LOCKOUT_WINDOW_MS;
+  const expiredWindow = !row || !Number.isFinite(windowStartMs) || nowMs - windowStartMs > windowMs;
 
   const attempts = expiredWindow ? 1 : (row?.failed_attempts ?? 0) + 1;
   const newWindowStart = expiredWindow ? nowIso : row!.window_started_at;
-  const shouldLock = attempts >= LOCKOUT_MAX_ATTEMPTS;
-  const lockedUntil = shouldLock ? new Date(nowMs + LOCKOUT_DURATION_MS).toISOString() : null;
+  const shouldLock = attempts >= maxAttempts;
+  const lockedUntil = shouldLock ? new Date(nowMs + durationMs).toISOString() : null;
 
   await db
     .prepare(
@@ -100,7 +108,7 @@ export async function recordFailedLogin(
 
   return {
     locked: shouldLock,
-    remainingSeconds: shouldLock ? Math.ceil(LOCKOUT_DURATION_MS / 1000) : 0,
+    remainingSeconds: shouldLock ? Math.ceil(durationMs / 1000) : 0,
     attempts,
   };
 }

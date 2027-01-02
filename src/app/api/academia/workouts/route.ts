@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic';
 const VALID_SLOTS = new Set<string>(['manha', 'tarde', 'noite', 'livre']);
 
 export async function POST(request: Request) {
-  const auth = await requirePersonalAuth(request);
+  const auth = await requirePersonalAuth(request, { moduleKey: 'academia' });
   if (!auth.ok) return auth.response;
 
   const { user, db } = auth;

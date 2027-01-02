@@ -42,7 +42,7 @@ function mapGoal(row: GoalRow): D1Goal {
 }
 
 export async function GET(request: Request) {
-  const auth = await requirePersonalAuth(request);
+  const auth = await requirePersonalAuth(request, { moduleKey: 'metas' });
   if (!auth.ok) return auth.response;
 
   const { user, db } = auth;
@@ -72,7 +72,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const auth = await requirePersonalAuth(request);
+  const auth = await requirePersonalAuth(request, { moduleKey: 'metas' });
   if (!auth.ok) return auth.response;
 
   const { user, db } = auth;

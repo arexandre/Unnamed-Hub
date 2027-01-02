@@ -128,7 +128,7 @@ function mapLog(r: LogRow): D1AvencaLog {
 }
 
 export async function GET(request: Request) {
-  const auth = await requirePersonalAuth(request);
+  const auth = await requirePersonalAuth(request, { moduleKey: 'avenca' });
   if (!auth.ok) return auth.response;
 
   const { user, db } = auth;

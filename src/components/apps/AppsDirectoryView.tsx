@@ -19,7 +19,7 @@ import styles from './AppsDirectoryView.module.scss';
 
 export function AppsDirectoryView() {
   const { state } = useHub();
-  const { settingsValues, timeWindows, saveUserSetting } = useSession();
+  const { settingsValues, timeWindows, saveUserSetting, isModuleAllowed, authUser } = useSession();
   const [feedback, setFeedback] = useState('');
 
   const highlightCurrent = settingsValues['modules.highlight_current_window'] !== false;
@@ -33,7 +33,9 @@ export function AppsDirectoryView() {
   );
 
   const orderedEnabled = useMemo(() => {
-    const enabled = getEnabledModules(state.settings.enabledModules);
+    const enabled = getEnabledModules(state.settings.enabledModules).filter((mod) =>
+      isModuleAllowed(mod.id)
+    );
     const rank = (id: ModuleId) => {
       const idx = savedOrder.indexOf(id);
       return idx === -1 ? 999 : idx;
@@ -47,7 +49,7 @@ export function AppsDirectoryView() {
       if (aNow !== bNow) return aNow - bNow;
       return rank(a.id) - rank(b.id);
     });
-  }, [state.settings.enabledModules, savedOrder, highlightCurrent, currentWindow]);
+  }, [state.settings.enabledModules, savedOrder, highlightCurrent, currentWindow, isModuleAllowed]);
 
   async function moveModule(index: number, delta: -1 | 1) {
     const nextList = orderedEnabled.map((m) => m.id);
@@ -151,28 +153,32 @@ export function AppsDirectoryView() {
 
         <SectionHeader title="Ferramentas & acessos" />
         <div className={styles.list}>
-          <div className={styles.row}>
-            <Link href="/calendario" className={styles.linkMain}>
-              <span className={styles.iconBox}>
-                <CalendarDays size={18} strokeWidth={1.75} aria-hidden="true" />
-              </span>
-              <span className={styles.copy}>
-                <span className={styles.title}>Calendário Geral</span>
-                <span className={styles.desc}>Compromissos, casa, academia, leitura e metas</span>
-              </span>
-            </Link>
-          </div>
-          <div className={styles.row}>
-            <Link href="/inara/morador" className={styles.linkMain}>
-              <span className={styles.iconBox}>
-                <UserRound size={18} strokeWidth={1.75} aria-hidden="true" />
-              </span>
-              <span className={styles.copy}>
-                <span className={styles.title}>Visão Morador</span>
-                <span className={styles.desc}>Rota isolada (/inara/morador)</span>
-              </span>
-            </Link>
-          </div>
+          {isModuleAllowed('calendario') ? (
+            <div className={styles.row}>
+              <Link href="/calendario" className={styles.linkMain}>
+                <span className={styles.iconBox}>
+                  <CalendarDays size={18} strokeWidth={1.75} aria-hidden="true" />
+                </span>
+                <span className={styles.copy}>
+                  <span className={styles.title}>Super Calendário</span>
+                  <span className={styles.desc}>Mês, semana, agenda, rotinas recorrentes e .ics</span>
+                </span>
+              </Link>
+            </div>
+          ) : null}
+          {authUser?.inHousehold ? (
+            <div className={styles.row}>
+              <Link href="/inara/morador" className={styles.linkMain}>
+                <span className={styles.iconBox}>
+                  <UserRound size={18} strokeWidth={1.75} aria-hidden="true" />
+                </span>
+                <span className={styles.copy}>
+                  <span className={styles.title}>Visão Morador</span>
+                  <span className={styles.desc}>Rota isolada (/inara/morador)</span>
+                </span>
+              </Link>
+            </div>
+          ) : null}
         </div>
       </div>
     </>
