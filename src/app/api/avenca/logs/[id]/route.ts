@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requirePersonalAuth } from '@/core/auth/serverAuth';
+import { revertAvencaVitalityByHabitEvent } from '@/core/avenca/hubAdapter';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,6 +33,7 @@ export async function DELETE(
       .prepare('UPDATE habit_events SET deleted_at = ? WHERE id = ? AND user_id = ? AND deleted_at IS NULL')
       .bind(nowIso, existing.habit_event_id, auth.user.id)
       .run();
+    await revertAvencaVitalityByHabitEvent(auth.db, auth.user.id, existing.habit_event_id, nowIso);
   }
 
   return NextResponse.json({ ok: true });

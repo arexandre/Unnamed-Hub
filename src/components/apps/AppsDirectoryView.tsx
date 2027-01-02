@@ -3,7 +3,6 @@
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ArrowDown, ArrowUp, UserRound } from 'lucide-react';
-import { useHub } from '@/core/HubProvider';
 import { useSession } from '@/core/SessionProvider';
 import {
   HUB_MATURITY_LABELS,
@@ -31,7 +30,6 @@ const APP_TOGGLEABLE_KEYS = new Set<string>([
 ]);
 
 export function AppsDirectoryView() {
-  const { state } = useHub();
   const { settingsValues, timeWindows, saveUserSetting, isModuleAllowed, authUser } = useSession();
   const [feedback, setFeedback] = useState('');
 
@@ -39,6 +37,12 @@ export function AppsDirectoryView() {
   const savedOrder = Array.isArray(settingsValues['modules.order'])
     ? (settingsValues['modules.order'] as ModuleId[])
     : DEFAULT_MODULE_ORDER;
+  const enabledMap = useMemo(() => {
+    const raw = settingsValues['modules.enabled_map'];
+    return raw && typeof raw === 'object' && !Array.isArray(raw)
+      ? (raw as Record<string, boolean>)
+      : {};
+  }, [settingsValues]);
 
   const currentWindow = useMemo(
     () => getActiveTimeWindow(timeWindows, formatSaoPauloHhmm(new Date())),
@@ -50,7 +54,7 @@ export function AppsDirectoryView() {
       if (!APP_TOGGLEABLE_KEYS.has(mod.key)) return false;
       if (!isModuleAllowed(mod.key)) return false;
       if (mod.requiresHousehold && authUser && !authUser.inHousehold) return false;
-      return state.settings.enabledModules[mod.key as ModuleId] !== false;
+      return enabledMap[mod.key] !== false;
     });
     const rank = (id: string) => {
       const idx = savedOrder.indexOf(id as ModuleId);
@@ -66,7 +70,7 @@ export function AppsDirectoryView() {
       return rank(a.key) - rank(b.key);
     });
   }, [
-    state.settings.enabledModules,
+    enabledMap,
     savedOrder,
     highlightCurrent,
     currentWindow,

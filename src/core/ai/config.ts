@@ -5,7 +5,14 @@ export const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
 export const DEFAULT_GEMINI_MODEL_LITE = 'gemini-2.5-flash-lite';
 export const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 
-export type AiFeatureKey = 'daily_briefing' | 'weekly_review' | 'custom_check' | 'heartbeat';
+export type AiFeatureKey =
+  | 'daily_briefing'
+  | 'weekly_review'
+  | 'custom_check'
+  | 'heartbeat'
+  | 'avenca_advisor';
+
+export const DEFAULT_INARA_SUGGESTION_TASK_STATUS = 'todo' as const;
 
 export interface ServerAiConfig {
   apiKey: string | null;

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { DEFAULT_INARA_SUGGESTION_TASK_STATUS } from '@/core/ai/config';
 import { isModuleAllowedForUser } from '@/core/auth/policies';
 import { requirePersonalAuth } from '@/core/auth/serverAuth';
 import { loadUserAllowedModules } from '@/core/db/policiesService';
@@ -89,26 +90,34 @@ export async function PATCH(
           ? meta.actionPayload.dueDate
           : logicalToday;
       const area = meta.actionPayload?.area?.trim() || 'geral';
-      await auth.db
-        .prepare(
-          `INSERT INTO inara_tasks
-             (id, title, description, area, status, priority, due_date, recurrence, assigned_to_user_id, created_by_user_id, created_at, updated_at)
-           VALUES (?, ?, ?, ?, 'pending', 'normal', ?, 'none', ?, ?, ?, ?)`
-        )
-        .bind(
-          createId('itask'),
-          taskTitle,
-          nextDescription,
-          area,
-          dueDate,
-          auth.user.id,
-          auth.user.id,
-          nowIso,
-          nowIso
-        )
-        .run()
-        .catch(() => null);
-      appliedAction = 'Tarefa criada na Inara.';
+      try {
+        await auth.db
+          .prepare(
+            `INSERT INTO inara_tasks
+               (id, title, description, area, status, priority, due_date, recurrence, assigned_to_user_id, created_by_user_id, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, 'normal', ?, 'none', ?, ?, ?, ?)`
+          )
+          .bind(
+            createId('itask'),
+            taskTitle,
+            nextDescription,
+            area,
+            DEFAULT_INARA_SUGGESTION_TASK_STATUS,
+            dueDate,
+            auth.user.id,
+            auth.user.id,
+            nowIso,
+            nowIso
+          )
+          .run();
+        appliedAction = 'Tarefa criada na Inara.';
+      } catch (err) {
+        console.error('[ai/suggestions] Falha ao criar tarefa na Inara:', err);
+        return NextResponse.json(
+          { ok: false, error: 'Não foi possível criar a tarefa na Inara.' },
+          { status: 500 }
+        );
+      }
     } else if (
       meta.actionKind === 'create_calendar_event' &&
       isModuleAllowedForUser(allowedModules, 'calendario')
@@ -122,25 +131,32 @@ export async function PATCH(
         meta.actionPayload?.startTime && /^\d{2}:\d{2}$/.test(meta.actionPayload.startTime)
           ? meta.actionPayload.startTime
           : null;
-      await auth.db
-        .prepare(
-          `INSERT INTO calendar_events
-             (id, user_id, title, event_date, start_time, category, notes, is_household, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, 'pessoal', ?, 0, ?, ?)`
-        )
-        .bind(
-          createId('cev'),
-          auth.user.id,
-          eventTitle,
-          eventDate,
-          startTime,
-          nextDescription,
-          nowIso,
-          nowIso
-        )
-        .run()
-        .catch(() => null);
-      appliedAction = 'Compromisso criado no Calendário.';
+      try {
+        await auth.db
+          .prepare(
+            `INSERT INTO calendar_events
+               (id, user_id, title, event_date, start_time, category, notes, is_household, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, 'pessoal', ?, 0, ?, ?)`
+          )
+          .bind(
+            createId('cev'),
+            auth.user.id,
+            eventTitle,
+            eventDate,
+            startTime,
+            nextDescription,
+            nowIso,
+            nowIso
+          )
+          .run();
+        appliedAction = 'Compromisso criado no Calendário.';
+      } catch (err) {
+        console.error('[ai/suggestions] Falha ao criar compromisso no Calendário:', err);
+        return NextResponse.json(
+          { ok: false, error: 'Não foi possível criar o compromisso no Calendário.' },
+          { status: 500 }
+        );
+      }
     }
   }
 

@@ -1,3 +1,4 @@
+import { revertAvencaVitalityByHabitEvent } from '../avenca/hubAdapter';
 import { createId } from '../id';
 import { computeReadingPageRevert } from '../sprint2/leitura';
 import type { ModuleId } from '../types';
@@ -195,6 +196,8 @@ export async function cascadeSoftDeleteByHabitEvent(
     )
     .bind(nowIso, nowIso, habitEventId, userId)
     .run();
+
+  await revertAvencaVitalityByHabitEvent(db, userId, habitEventId, nowIso);
 
   await revertInaraTaskByHabitEvent(db, habitEventId, nowIso);
 }
