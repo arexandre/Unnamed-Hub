@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
-import { requireAuth } from '@/core/auth/serverAuth';
+import { requirePersonalAuth } from '@/core/auth/serverAuth';
+import { loadUserRules } from '@/core/db/rulesService';
+import { resolveCompaneroDayTargets } from '@/core/rules/moduleRules';
 import {
   computeNutritionSummary,
   DEFAULT_NUTRITION_TARGETS,
@@ -45,7 +47,7 @@ interface PresetRow {
 }
 
 export async function GET(request: Request) {
-  const auth = await requireAuth(request);
+  const auth = await requirePersonalAuth(request);
   if (!auth.ok) return auth.response;
 
   const { user, db } = auth;
@@ -56,7 +58,7 @@ export async function GET(request: Request) {
       ? dateParam
       : getLogicalDate(new Date());
 
-  const [targetsRow, logsRes, presetsRes] = await Promise.all([
+  const [targetsRow, logsRes, presetsRes, rulesLoaded] = await Promise.all([
     db
       .prepare(
         `SELECT daily_kcal_base, bonus_kcal_reserve, protein_g_target, water_ml_target
@@ -85,16 +87,26 @@ export async function GET(request: Request) {
       )
       .bind(user.id)
       .all<PresetRow>(),
+    loadUserRules(db, user.id),
   ]);
 
-  const targets: NutritionTargets = targetsRow
-    ? {
-        dailyKcalBase: Number(targetsRow.daily_kcal_base),
-        bonusKcalReserve: Number(targetsRow.bonus_kcal_reserve),
-        proteinGTarget: Number(targetsRow.protein_g_target),
-        waterMlTarget: Number(targetsRow.water_ml_target),
-      }
-    : DEFAULT_NUTRITION_TARGETS;
+  const resolvedDay = resolveCompaneroDayTargets({
+    businessDate,
+    academiaRule: rulesLoaded.moduleRules.academia,
+    companeroRule: rulesLoaded.moduleRules.companero,
+  });
+
+  const targets: NutritionTargets =
+    resolvedDay.dayType !== 'default'
+      ? { ...resolvedDay.targets }
+      : targetsRow
+      ? {
+          dailyKcalBase: Number(targetsRow.daily_kcal_base),
+          bonusKcalReserve: Number(targetsRow.bonus_kcal_reserve),
+          proteinGTarget: Number(targetsRow.protein_g_target),
+          waterMlTarget: Number(targetsRow.water_ml_target),
+        }
+      : { ...resolvedDay.targets };
 
   const logs: D1NutritionLog[] = (logsRes.results ?? []).map((row) => ({
     id: row.id,
@@ -125,6 +137,9 @@ export async function GET(request: Request) {
   return NextResponse.json({
     ok: true,
     businessDate,
+    dayType: resolvedDay.dayType,
+    dayTypeLabel: resolvedDay.dayTypeLabel,
+    bonusReserveAutoActive: resolvedDay.bonusReserveAutoActive,
     targets,
     summary,
     logs,

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { requireAuth } from '@/core/auth/serverAuth';
+import { requirePersonalAuth } from '@/core/auth/serverAuth';
 import { isValidHhmm } from '@/core/timeWindows';
 
 export const dynamic = 'force-dynamic';
@@ -8,7 +8,7 @@ export async function PATCH(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
-  const auth = await requireAuth(request);
+  const auth = await requirePersonalAuth(request);
   if (!auth.ok) return auth.response;
 
   const { id } = await context.params;
@@ -94,7 +94,7 @@ export async function DELETE(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
-  const auth = await requireAuth(request);
+  const auth = await requirePersonalAuth(request);
   if (!auth.ok) return auth.response;
 
   const { id } = await context.params;

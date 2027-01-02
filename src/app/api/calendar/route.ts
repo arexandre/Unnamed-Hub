@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { requireAuth } from '@/core/auth/serverAuth';
+import { requirePersonalAuth } from '@/core/auth/serverAuth';
+import { loadUserRules } from '@/core/db/rulesService';
 import {
   aggregateCalendarItems,
   getMonthRange,
@@ -55,7 +56,7 @@ interface GoalRow {
 }
 
 export async function GET(request: Request) {
-  const auth = await requireAuth(request);
+  const auth = await requirePersonalAuth(request);
   if (!auth.ok) return auth.response;
 
   const { user, db } = auth;
@@ -210,10 +211,36 @@ export async function GET(request: Request) {
     })),
   });
 
+  const [rulesLoaded, monthPointsRes] = await Promise.all([
+    loadUserRules(db, user.id),
+    db
+      .prepare(
+        `SELECT logical_date, SUM(points) AS day_pts
+           FROM habit_events
+          WHERE (user_id = ? OR scope = 'household')
+            AND deleted_at IS NULL
+            AND logical_date >= ? AND logical_date <= ?
+          GROUP BY logical_date`
+      )
+      .bind(user.id, start, end)
+      .all<{ logical_date: string; day_pts: number }>(),
+  ]);
+
+  const dayStatusMap: Record<string, 'ideal' | 'floor'> = {};
+  for (const row of monthPointsRes.results ?? []) {
+    const pts = Number(row.day_pts ?? 0);
+    if (pts >= rulesLoaded.streakRules.idealPoints) {
+      dayStatusMap[row.logical_date] = 'ideal';
+    } else if (pts >= rulesLoaded.streakRules.floorPoints) {
+      dayStatusMap[row.logical_date] = 'floor';
+    }
+  }
+
   return NextResponse.json({
     ok: true,
     month: monthYm,
     logicalToday,
     items,
+    dayStatusMap,
   });
 }

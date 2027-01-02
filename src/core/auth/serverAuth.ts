@@ -1,6 +1,11 @@
 import { NextResponse } from 'next/server';
 import { getD1Database, type D1Database } from '../db/d1';
 import { readAuthSecrets } from './env';
+import {
+  ADMIN_ACCOUNT_RESTRICTED_CODE,
+  ADMIN_ACCOUNT_RESTRICTED_MESSAGE,
+  requirePersonalUser,
+} from './permissions';
 import { parseCookieHeader, SESSION_COOKIE_NAME, verifySessionToken } from './session';
 import type { AuthRole, AuthUser } from './types';
 
@@ -72,7 +77,7 @@ export type RequireAuthResult =
 
 export async function requireAuth(
   request: Request,
-  options: { adminOnly?: boolean; allowRestricted?: boolean } = {}
+  options: { adminOnly?: boolean; allowRestricted?: boolean; blockAdmin?: boolean } = {}
 ): Promise<RequireAuthResult> {
   const session = await getAuthenticatedSession(request);
   if (!session) {
@@ -95,6 +100,20 @@ export async function requireAuth(
     };
   }
 
+  if (options.blockAdmin && session.user.role === 'admin') {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        {
+          ok: false,
+          error: ADMIN_ACCOUNT_RESTRICTED_MESSAGE,
+          code: ADMIN_ACCOUNT_RESTRICTED_CODE,
+        },
+        { status: 403 }
+      ),
+    };
+  }
+
   if (!options.allowRestricted && session.user.role === 'restricted_resident') {
     return {
       ok: false,
@@ -105,5 +124,20 @@ export async function requireAuth(
     };
   }
 
+  return { ok: true, user: session.user, db: session.db };
+}
+
+export async function requirePersonalAuth(request: Request): Promise<RequireAuthResult> {
+  const session = await getAuthenticatedSession(request);
+  const check = requirePersonalUser(session);
+  if (!check.ok || !session) {
+    const status = check.ok ? 401 : check.status;
+    const error = check.ok ? 'Sessão inválida ou expirada.' : check.error;
+    const code = check.ok ? 'UNAUTHENTICATED' : check.code;
+    return {
+      ok: false,
+      response: NextResponse.json({ ok: false, error, code }, { status }),
+    };
+  }
   return { ok: true, user: session.user, db: session.db };
 }

@@ -1,6 +1,11 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
-import { isResidentAllowedPath } from '@/core/auth/permissions';
+import {
+  ADMIN_ACCOUNT_RESTRICTED_CODE,
+  ADMIN_ACCOUNT_RESTRICTED_MESSAGE,
+  isAdminAllowedPath,
+  isResidentAllowedPath,
+} from '@/core/auth/permissions';
 import {
   parseCookieHeader,
   SESSION_COOKIE_NAME,
@@ -82,6 +87,25 @@ export async function middleware(request: NextRequest) {
     moradorUrl.pathname = '/inara/morador';
     moradorUrl.search = '';
     return withRobotsHeader(NextResponse.redirect(moradorUrl));
+  }
+
+  if (claims.role === 'admin' && !isAdminAllowedPath(pathname)) {
+    if (pathname.startsWith('/api/')) {
+      return withRobotsHeader(
+        NextResponse.json(
+          {
+            ok: false,
+            error: ADMIN_ACCOUNT_RESTRICTED_MESSAGE,
+            code: ADMIN_ACCOUNT_RESTRICTED_CODE,
+          },
+          { status: 403 }
+        )
+      );
+    }
+    const adminUrl = request.nextUrl.clone();
+    adminUrl.pathname = '/ajustes/admin';
+    adminUrl.search = '';
+    return withRobotsHeader(NextResponse.redirect(adminUrl));
   }
 
   return withRobotsHeader(NextResponse.next());

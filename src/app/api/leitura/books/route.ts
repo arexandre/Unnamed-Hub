@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { requireAuth } from '@/core/auth/serverAuth';
+import { requirePersonalAuth } from '@/core/auth/serverAuth';
 import { createId } from '@/core/id';
 import type { BookStatus } from '@/core/sprint2/types';
 import { getLogicalDate } from '@/core/time';
@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic';
 const VALID_STATUSES = new Set<string>(['reading', 'want', 'done', 'paused']);
 
 export async function POST(request: Request) {
-  const auth = await requireAuth(request);
+  const auth = await requirePersonalAuth(request);
   if (!auth.ok) return auth.response;
 
   const { user, db } = auth;

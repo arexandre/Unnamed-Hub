@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { requireAuth } from '@/core/auth/serverAuth';
+import { requirePersonalAuth } from '@/core/auth/serverAuth';
 import { computeReadingPeriodTotals } from '@/core/sprint2/leitura';
 import type { BookStatus, D1Book, D1ReadingSession } from '@/core/sprint2/types';
 import { getLogicalDate } from '@/core/time';
@@ -37,7 +37,7 @@ interface ReadingSessionRow {
 }
 
 export async function GET(request: Request) {
-  const auth = await requireAuth(request);
+  const auth = await requirePersonalAuth(request);
   if (!auth.ok) return auth.response;
 
   const { user, db } = auth;

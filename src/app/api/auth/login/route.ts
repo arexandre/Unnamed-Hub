@@ -274,7 +274,12 @@ export async function POST(request: Request) {
       aiDailyLimit: authUser.aiDailyLimit,
       authSource: authUser.authSource,
     },
-    redirectTo: authUser.role === 'restricted_resident' ? '/inara/morador' : '/',
+    redirectTo:
+      authUser.role === 'admin'
+        ? '/ajustes/admin'
+        : authUser.role === 'restricted_resident'
+        ? '/inara/morador'
+        : '/',
   });
   response.headers.set(
     'Set-Cookie',

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { requireAuth } from '@/core/auth/serverAuth';
+import { requirePersonalAuth } from '@/core/auth/serverAuth';
 import { DEFAULT_NUTRITION_TARGETS } from '@/core/sprint2/companero';
 
 export const dynamic = 'force-dynamic';
@@ -11,7 +11,7 @@ function clampInt(raw: unknown, fallback: number, min: number, max: number): num
 }
 
 export async function PUT(request: Request) {
-  const auth = await requireAuth(request);
+  const auth = await requirePersonalAuth(request);
   if (!auth.ok) return auth.response;
 
   const { user, db } = auth;

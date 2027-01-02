@@ -53,7 +53,7 @@ function mapEvent(row: HabitEventRow) {
 }
 
 export async function GET(request: Request) {
-  const auth = await requireAuth(request, { allowRestricted: true });
+  const auth = await requireAuth(request, { allowRestricted: true, blockAdmin: true });
   if (!auth.ok) return auth.response;
 
   const { user, db } = auth;
@@ -83,7 +83,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const auth = await requireAuth(request, { allowRestricted: true });
+  const auth = await requireAuth(request, { allowRestricted: true, blockAdmin: true });
   if (!auth.ok) return auth.response;
 
   const { user, db } = auth;
