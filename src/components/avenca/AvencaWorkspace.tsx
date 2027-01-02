@@ -7,7 +7,10 @@ import {
   Activity,
   ArrowDown,
   ArrowUp,
+  Bell,
+  CalendarClock,
   Check,
+  CheckCircle2,
   Droplets,
   Moon,
   Play,
@@ -25,6 +28,7 @@ import {
   extractCanonicalActivesFromText,
   findActiveIngredient,
 } from '@/core/avenca/activesCompendium';
+import { computePendingForms } from '@/core/avenca/assessmentsEngine';
 import {
   buildRoutineForSession,
   getGuardianPersona,
@@ -32,6 +36,7 @@ import {
   PLANT_STAGE_META,
   SPF_MAX_DAILY,
 } from '@/core/avenca/clinicalEngine';
+import { buildLabNotifications } from '@/core/avenca/labNotifications';
 import { AVENCA_NAV_ITEMS, avencaHref } from '@/core/avenca/navigation';
 import type {
   AvencaOverviewFullResponse,
@@ -54,10 +59,14 @@ import { Input, Select, Textarea } from '@/components/ui/Input';
 import { Sheet } from '@/components/ui/Sheet';
 import { ActiveInfoSheet } from './ActiveInfoSheet';
 import { AvencaBancadaPanel } from './AvencaBancadaPanel';
+import { AvencaFriendsPanel } from './AvencaFriendsPanel';
 import { AvencaPlaylistsPanel } from './AvencaPlaylistsPanel';
 import { AvencaRoutinePlayer } from './AvencaRoutinePlayer';
+import { AvencaStatsPanel } from './AvencaStatsPanel';
 import { PlantStage } from './PlantStage';
 import { ProductBottle } from './ProductBottle';
+import { ProfilePanel } from './profile/ProfilePanel';
+import { AvencaSosPanel } from './sos/AvencaSosPanel';
 import styles from './Avenca.module.scss';
 
 const PULSE_TRIGGERS = [
@@ -97,6 +106,7 @@ export function AvencaWorkspace({
   const [plantSheetOpen, setPlantSheetOpen] = useState(false);
   const [pulseSheetOpen, setPulseSheetOpen] = useState(false);
   const [turnsSheetOpen, setTurnsSheetOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
 
   // Pulse form
   const [pulseSensory, setPulseSensory] = useState<
@@ -414,11 +424,60 @@ export function AvencaWorkspace({
     [data?.steps, shift]
   );
 
-  const isPlaceholderSubview =
-    activeSubview === 'sos' ||
-    activeSubview === 'perfil' ||
-    activeSubview === 'estatisticas' ||
-    activeSubview === 'amigos';
+  const pendingForms = useMemo(() => {
+    if (!profile) return [];
+    return computePendingForms(
+      profile,
+      data?.assessments ?? [],
+      data?.logicalToday ?? '2027-01-01'
+    );
+  }, [profile, data?.assessments, data?.logicalToday]);
+
+  const labNotifications = useMemo(() => {
+    if (!profile) {
+      return { allNotices: [], unreadNotices: [], unreadCount: 0 };
+    }
+    return buildLabNotifications(
+      profile,
+      products,
+      pendingForms,
+      data?.activeSosCrisis ?? null,
+      data?.logicalToday ?? '2027-01-01'
+    );
+  }, [profile, products, pendingForms, data?.activeSosCrisis, data?.logicalToday]);
+
+  async function handleMarkReadNotification(noticeId: string) {
+    try {
+      await fetch('/api/avenca/profile', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ markReadNotificationId: noticeId }),
+      });
+      await loadData();
+    } catch {
+      // silent
+    }
+  }
+
+  async function handleMarkAllNotificationsRead() {
+    if (!profile) return;
+    const merged = Array.from(
+      new Set([
+        ...(profile.readNotificationIds ?? []),
+        ...labNotifications.allNotices.map((n) => n.id),
+      ])
+    );
+    try {
+      await fetch('/api/avenca/profile', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ readNotificationIds: merged }),
+      });
+      await loadData();
+    } catch {
+      show('Erro ao marcar avisos como lidos.', 'alert');
+    }
+  }
 
   return (
     <ModuleGuard moduleId="avenca">
@@ -428,6 +487,17 @@ export function AvencaWorkspace({
         backHref="/"
         right={
           <div className={styles.rowGap2}>
+            <button
+              type="button"
+              className={styles.bellBtn}
+              aria-label="Avisos do Laboratório"
+              onClick={() => setNotifOpen(true)}
+            >
+              <Bell size={16} strokeWidth={1.9} aria-hidden="true" />
+              {labNotifications.unreadCount > 0 ? (
+                <span className={styles.bellBadge}>{labNotifications.unreadCount}</span>
+              ) : null}
+            </button>
             <Link href="/ajustes/regras?tab=avenca">
               <Button size="sm" variant="ghost">
                 Regras
@@ -466,9 +536,7 @@ export function AvencaWorkspace({
               <Link
                 key={item.key}
                 href={avencaHref(basePath, item.key)}
-                className={`${styles.subNavItem} ${isCurrent ? styles.subNavActive : ''} ${
-                  !item.availableIn8A ? styles.subNavFuture : ''
-                }`}
+                className={`${styles.subNavItem} ${isCurrent ? styles.subNavActive : ''}`}
                 aria-current={isCurrent ? 'page' : undefined}
               >
                 <span>{item.label}</span>
@@ -479,21 +547,32 @@ export function AvencaWorkspace({
 
         {loading && !data ? (
           <p className={styles.statusNote}>Carregando Avenca...</p>
-        ) : isPlaceholderSubview ? (
-          <Card>
-            <div className={styles.stack}>
-              <span className={styles.badgeNeutral}>Sprint 8B · Parte 2</span>
-              <h2 className={styles.heroTitle}>Chegando na Parte 2 (Sprint 8B)</h2>
-              <p className={styles.statusNote}>
-                As tabelas D1 desta área já estão criadas e prontas no banco. Na Parte 2 ativamos o fluxo completo de SOS / Anamnese / Estatísticas / Amigos mantendo seus dados preservados.
-              </p>
-              <div>
-                <Link href={avencaHref(basePath, 'hoje')}>
-                  <Button variant="primary">Voltar para Hoje</Button>
-                </Link>
-              </div>
-            </div>
-          </Card>
+        ) : activeSubview === 'sos' && profile ? (
+          <AvencaSosPanel
+            profile={profile}
+            activeSosCrisis={data?.activeSosCrisis ?? null}
+            logicalToday={data?.logicalToday ?? '2027-01-01'}
+            onRefresh={loadData}
+            onNotify={show}
+          />
+        ) : activeSubview === 'perfil' && profile ? (
+          <ProfilePanel
+            profile={profile}
+            medications={data?.medications ?? []}
+            contextEntries={data?.contextEntries ?? []}
+            assessments={data?.assessments ?? []}
+            logicalToday={data?.logicalToday ?? '2027-01-01'}
+            onRefresh={loadData}
+            onNotify={show}
+          />
+        ) : activeSubview === 'estatisticas' && profile ? (
+          <AvencaStatsPanel onNotify={show} />
+        ) : activeSubview === 'amigos' && profile ? (
+          <AvencaFriendsPanel
+            allProducts={products}
+            onRefresh={loadData}
+            onNotify={show}
+          />
         ) : activeSubview === 'bancada' && profile ? (
           <AvencaBancadaPanel
             profile={profile}
@@ -581,6 +660,27 @@ export function AvencaWorkspace({
                   <span>Iniciar Rotina Guiada ({routineSession.items.length} passos)</span>
                 </Button>
               </section>
+
+              {pendingForms.length > 0 ? (
+                <div className={styles.guardBanner}>
+                  <CalendarClock size={16} strokeWidth={1.75} aria-hidden="true" />
+                  <div className={styles.rowBetween} style={{ flex: 1 }}>
+                    <span>
+                      <strong>{pendingForms[0].title}</strong> pendente ({pendingForms.length} no
+                      total)
+                    </span>
+                    <Link
+                      href={avencaHref(basePath, 'perfil', {
+                        openForm: pendingForms[0].kind,
+                      })}
+                    >
+                      <Button size="sm" variant="secondary">
+                        Responder
+                      </Button>
+                    </Link>
+                  </div>
+                </div>
+              ) : null}
 
               {/* Check-in 1 toque + Reforço FPS + Pulso Rápido */}
               <div className={styles.quickActionsGrid}>
@@ -860,6 +960,42 @@ export function AvencaWorkspace({
                   >
                     Compêndio 16 Ativos &amp; Matriz
                   </Button>
+                </div>
+              </Card>
+
+              <Card compact>
+                <div className={styles.stack}>
+                  <div className={styles.rowBetween}>
+                    <strong className={styles.stepTitle}>Missões Diárias</strong>
+                    <span className={styles.kpiLabel}>
+                      {(data?.dailyMissions ?? []).filter((m) => m.completed).length}/
+                      {(data?.dailyMissions ?? []).length}
+                    </span>
+                  </div>
+                  {(data?.dailyMissions ?? []).length === 0 ? (
+                    <p className={styles.stepMeta}>
+                      Rotina, FPS, sono &ge; 7h e água &ge; 2L somam pontos extras na planta.
+                    </p>
+                  ) : (
+                    <div className={styles.stack}>
+                      {(data?.dailyMissions ?? []).map((m) => (
+                        <div
+                          key={m.id}
+                          className={`${styles.missionRow} ${
+                            m.completed ? styles.missionRowDone : ''
+                          }`}
+                        >
+                          <div className={styles.rowGap2}>
+                            <CheckCircle2 size={14} aria-hidden="true" />
+                            <span className={styles.stepMeta}>{m.title}</span>
+                          </div>
+                          <span className={m.completed ? styles.badgeOk : styles.badgeNeutral}>
+                            {m.completed ? 'Feito' : `+${m.points}`}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </Card>
             </aside>
@@ -1167,6 +1303,94 @@ export function AvencaWorkspace({
                 </div>
               ))}
             </div>
+          )}
+        </div>
+      </Sheet>
+
+      {/* Gaveta de Avisos do Laboratório */}
+      <Sheet
+        open={notifOpen}
+        onClose={() => setNotifOpen(false)}
+        title="Avisos do Laboratório"
+      >
+        <div className={styles.sheetStack}>
+          {labNotifications.allNotices.length === 0 ? (
+            <EmptyState
+              title="Tudo tranquilo no lavabo"
+              description="Araci & Jaci avisarão aqui sobre PAO próximo do vencimento, formulários ou alertas clínicos."
+            />
+          ) : (
+            <>
+              <div className={styles.rowBetween}>
+                <span className={styles.kpiLabel}>
+                  {labNotifications.unreadCount} não lido(s)
+                </span>
+                {labNotifications.unreadCount > 0 ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => void handleMarkAllNotificationsRead()}
+                  >
+                    Marcar tudo como lido
+                  </Button>
+                ) : null}
+              </div>
+
+              <div className={styles.stack}>
+                {labNotifications.allNotices.map((notice) => (
+                  <div
+                    key={notice.id}
+                    className={`${styles.guardBanner} ${
+                      notice.severity === 'alert'
+                        ? styles.guardBannerAlert
+                        : notice.read
+                          ? styles.guardBannerOk
+                          : ''
+                    }`}
+                  >
+                    <div className={styles.stack} style={{ width: '100%' }}>
+                      <div className={styles.rowBetween}>
+                        <strong>
+                          {notice.guardian} · {notice.title}
+                        </strong>
+                        {!notice.read ? (
+                          <span className={styles.badgeAlert}>Novo</span>
+                        ) : (
+                          <span className={styles.badgeNeutral}>Lido</span>
+                        )}
+                      </div>
+                      <p className={styles.stepMeta}>{notice.message}</p>
+                      <div className={styles.rowBetween}>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => {
+                            if (!notice.read) {
+                              void handleMarkReadNotification(notice.id);
+                            }
+                            setNotifOpen(false);
+                            router.push(
+                              avencaHref(basePath, notice.targetSubview, notice.targetQuery)
+                            );
+                          }}
+                        >
+                          Abrir área
+                        </Button>
+                        {!notice.read ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => void handleMarkReadNotification(notice.id)}
+                          >
+                            Marcar lido
+                          </Button>
+                        ) : null}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
           )}
         </div>
       </Sheet>

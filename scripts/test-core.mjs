@@ -11,7 +11,7 @@ const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-core-test-'));
 async function main() {
   try {
     execSync(
-      `npx tsc src/core/types.ts src/core/time.ts src/core/streak.ts src/core/modules/registry.ts src/core/finances/money.ts src/core/ai/config.ts src/core/auth/types.ts src/core/auth/policies.ts src/core/auth/permissions.ts src/core/auth/secrets.ts src/core/auth/session.ts src/core/auth/pinHash.ts src/core/auth/d1AuthRules.ts src/core/appearance/googleFonts.ts src/core/appearance/presets.ts src/core/timeWindows.ts src/core/cron/schedule.ts src/core/settings/catalog.ts src/core/settings/cascade.ts src/core/sprint2/progress.ts src/core/sprint2/academia.ts src/core/sprint2/leitura.ts src/core/sprint2/companero.ts src/core/sprint3/inara.ts src/core/sprint3/calendar.ts src/core/sprint4/avenca.ts src/core/avenca/types.ts src/core/avenca/navigation.ts src/core/avenca/activesCompendium.ts src/core/avenca/interactionMatrix.ts src/core/avenca/clinicalEngine.ts src/core/avenca/purchaseAdvisor.ts src/core/avenca/contextualTips.ts src/core/rules/moduleRules.ts src/core/calendar/recurrence.ts src/core/calendar/availabilityEngine.ts src/core/calendar/ics.ts --outDir "${outDir}" --module commonjs --target ES2022 --moduleResolution node --esModuleInterop --strict --skipLibCheck`,
+      `npx tsc src/core/types.ts src/core/time.ts src/core/streak.ts src/core/modules/registry.ts src/core/finances/money.ts src/core/ai/config.ts src/core/auth/types.ts src/core/auth/policies.ts src/core/auth/permissions.ts src/core/auth/secrets.ts src/core/auth/session.ts src/core/auth/pinHash.ts src/core/auth/d1AuthRules.ts src/core/appearance/googleFonts.ts src/core/appearance/presets.ts src/core/timeWindows.ts src/core/cron/schedule.ts src/core/settings/catalog.ts src/core/settings/cascade.ts src/core/sprint2/progress.ts src/core/sprint2/academia.ts src/core/sprint2/leitura.ts src/core/sprint2/companero.ts src/core/sprint3/inara.ts src/core/sprint3/calendar.ts src/core/sprint4/avenca.ts src/core/avenca/types.ts src/core/avenca/navigation.ts src/core/avenca/activesCompendium.ts src/core/avenca/interactionMatrix.ts src/core/avenca/clinicalEngine.ts src/core/avenca/clinicalTriage.ts src/core/avenca/assessmentsEngine.ts src/core/avenca/weather.ts src/core/avenca/statsEngine.ts src/core/avenca/labNotifications.ts src/core/avenca/purchaseAdvisor.ts src/core/avenca/contextualTips.ts src/core/rules/moduleRules.ts src/core/calendar/recurrence.ts src/core/calendar/availabilityEngine.ts src/core/calendar/ics.ts --outDir "${outDir}" --module commonjs --target ES2022 --moduleResolution node --esModuleInterop --strict --skipLibCheck`,
       { stdio: 'inherit' }
     );
 
@@ -1324,7 +1324,7 @@ async function main() {
     assert.deepEqual([...ALL_HUB_MODULE_KEYS], [...ALL_PERMISSION_MODULES]);
     assert.equal(HUB_MODULES_REGISTRY.length, 9);
     assert.equal(HUB_MODULE_MAP.layers.maturity, 'awaiting_port');
-    assert.equal(HUB_MODULE_MAP.avenca.maturity, 'mvp_ready_for_port');
+    assert.equal(HUB_MODULE_MAP.avenca.maturity, 'core');
     assert.equal(HUB_MODULE_MAP.companero.maturity, 'mvp_ready_for_port');
     assert.equal(HUB_MODULE_MAP.financas.maturity, 'core');
     assert.equal(isAdminAllowedPath('/financas'), false);
@@ -1616,7 +1616,184 @@ async function main() {
     assert.equal(inaraSugRouteSource.includes("'pending', 'normal'"), false);
     assert.equal(inaraSugRouteSource.includes('DEFAULT_INARA_SUGGESTION_TASK_STATUS'), true);
 
-    console.log('CORE_TESTS_PASSED (40 suites)');
+    // 41) Sprint 8B — extractClinicalTags (strict menstruates=false exclusion) & evaluateEventPrep
+    const { extractClinicalTags, evaluateEventPrep } = require(
+      path.join(outDir, 'avenca', 'clinicalTriage.js')
+    );
+    const tagsNoCycle = extractClinicalTags({
+      text: 'Ardência após banho quente e lâmina no queixo; ciclo tpm menstrual mencionado',
+      menstruates: false,
+      sensoryState: 'sede_extrema',
+    });
+    assert.ok(tagsNoCycle.includes('#BarreiraSensibilizada'));
+    assert.ok(tagsNoCycle.includes('#BanhoQuente'));
+    assert.ok(tagsNoCycle.includes('#AtritoLaminaQueixo'));
+    assert.ok(tagsNoCycle.includes('#TEWLElevada'));
+    assert.equal(
+      tagsNoCycle.some((t) => /ciclo|menstrua/i.test(t)),
+      false
+    );
+
+    const tagsWithCycle = extractClinicalTags({
+      text: 'Oscilação na fase lútea do ciclo',
+      menstruates: true,
+    });
+    assert.ok(tagsWithCycle.includes('#OscilacaoCiclica'));
+
+    const evShieldOn = evaluateEventPrep(
+      { active: true, eventTitle: 'Casamento', eventDate: '2027-01-05', focusNote: 'Viço' },
+      '2027-01-02'
+    );
+    assert.equal(evShieldOn.daysUntil, 3);
+    assert.equal(evShieldOn.clinicalShieldActive, true);
+
+    // 42) Sprint 8B — computePendingForms & evaluateWellnessMissions
+    const { computePendingForms, evaluateWellnessMissions } = require(
+      path.join(outDir, 'avenca', 'assessmentsEngine.js')
+    );
+    const pendingMale = computePendingForms(
+      { menstruates: false, masterAnamnesis: { primary_goal: 'barreira_calma' } },
+      [
+        {
+          id: 'a1',
+          userId: 'u1',
+          kind: 'master_anamnesis',
+          title: 'Anamnese',
+          summary: '',
+          metrics: {},
+          guardianReport: { diagnosticoBarreira: '', planoAcao7Dias: [], alertasQuimicos: [] },
+          acceptedCultivationPact: true,
+          submittedAt: '2025-12-01T10:00:00.000Z',
+          createdAt: '2025-12-01T10:00:00.000Z',
+        },
+        {
+          id: 'a2',
+          userId: 'u1',
+          kind: 'monthly_dossier',
+          title: 'Dossiê',
+          summary: '',
+          metrics: {},
+          guardianReport: { diagnosticoBarreira: '', planoAcao7Dias: [], alertasQuimicos: [] },
+          acceptedCultivationPact: true,
+          submittedAt: '2027-01-01T10:00:00.000Z',
+          createdAt: '2027-01-01T10:00:00.000Z',
+        },
+      ],
+      '2027-01-02'
+    );
+    // weekly waived by monthly_dossier < 7d; cycle_28d hidden because menstruates=false; master_anamnesis overdue (>365d)
+    assert.equal(pendingMale.some((p) => p.kind === 'weekly'), false);
+    assert.equal(pendingMale.some((p) => p.kind === 'cycle_28d'), false);
+    assert.equal(pendingMale.some((p) => p.kind === 'master_anamnesis'), true);
+
+    const pendingCycleUser = computePendingForms(
+      { menstruates: true, masterAnamnesis: { primary_goal: 'viço' } },
+      [],
+      '2027-01-02'
+    );
+    assert.equal(pendingCycleUser.some((p) => p.kind === 'cycle_28d'), true);
+    assert.equal(pendingCycleUser.some((p) => p.kind === 'weekly'), true);
+
+    const missionsDone = evaluateWellnessMissions({
+      sleepHours: 7.5,
+      waterLiters: 2.2,
+      spfCountToday: 1,
+      routineDoneToday: true,
+    });
+    assert.equal(missionsDone.find((m) => m.missionKey === 'mission-sleep')?.completed, true);
+    assert.equal(missionsDone.find((m) => m.missionKey === 'mission-water')?.completed, true);
+    const missionsIncomplete = evaluateWellnessMissions({
+      sleepHours: 6,
+      waterLiters: 1.5,
+    });
+    assert.equal(missionsIncomplete.find((m) => m.missionKey === 'mission-sleep')?.completed, false);
+    assert.equal(missionsIncomplete.find((m) => m.missionKey === 'mission-water')?.completed, false);
+
+    // 43) Sprint 8B — computeAvencaStats (real D1 aggregation, zero fake seed)
+    const { computeAvencaStats } = require(path.join(outDir, 'avenca', 'statsEngine.js'));
+    const emptyStats = computeAvencaStats([], [], [], 'week', '2027-01-02');
+    assert.equal(emptyStats.totalPoints, 0);
+    assert.equal(emptyStats.assistedSessions, 0);
+    assert.equal(emptyStats.adherencePct, 0);
+
+    const realStats = computeAvencaStats(
+      [
+        {
+          id: 'vl1',
+          userId: 'u1',
+          actionType: 'morning_routine',
+          points: 30,
+          loggedDate: '2027-01-02',
+          habitEventId: 'he1',
+          createdAt: '2027-01-02T10:00:00.000Z',
+        },
+        {
+          id: 'vl2',
+          userId: 'u1',
+          actionType: 'spf_boost',
+          points: 15,
+          loggedDate: '2027-01-02',
+          habitEventId: null,
+          createdAt: '2027-01-02T14:00:00.000Z',
+        },
+      ],
+      [
+        {
+          id: 'al1',
+          userId: 'u1',
+          businessDate: '2027-01-02',
+          shift: 'manha',
+          completedAt: '2027-01-02T10:00:00.000Z',
+          notes: '',
+          habitEventId: 'he1',
+        },
+      ],
+      [makeAvencaProd({ id: 'p_top', name: 'Protetor Top', usageCount: 14 })],
+      'week',
+      '2027-01-02'
+    );
+    assert.equal(realStats.totalPoints, 45);
+    assert.equal(realStats.assistedSessions, 1);
+    assert.equal(realStats.spfBoosts, 1);
+    assert.equal(realStats.topProducts[0]?.id, 'p_top');
+
+    // 44) Sprint 8B — buildLabNotifications (PAO expired, SOS, EventPrep<=5d, read filtering)
+    const { buildLabNotifications } = require(path.join(outDir, 'avenca', 'labNotifications.js'));
+    const notifResult = buildLabNotifications(
+      {
+        menstruates: false,
+        cyclePhase: 'folicular',
+        eventPrep: { active: true, eventTitle: 'Formatura', eventDate: '2027-01-04', focusNote: '' },
+        readNotificationIds: ['sos-active-sos1'],
+      },
+      [
+        makeAvencaProd({
+          id: 'p_exp',
+          name: 'Vitamina C Oxidada',
+          openedAt: '2025-01-01',
+          paoMonths: 6,
+          keyActives: ['vitamina_c'],
+        }),
+      ],
+      pendingCycleUser.filter((p) => p.kind === 'weekly'),
+      {
+        id: 'sos1',
+        userId: 'u1',
+        isActive: true,
+        targetZone: 'face',
+        reason: 'Barreira sensibilizada',
+        dayCurrent: 1,
+        dayTotal: 5,
+        startedAt: '2027-01-02T09:00:00.000Z',
+        resolvedAt: null,
+      },
+      '2027-01-02'
+    );
+    assert.ok(notifResult.allNotices.some((n) => n.id === 'sos-active-sos1' && n.read === true));
+    assert.ok(notifResult.unreadNotices.some((n) => n.id === 'pao-exp-p_exp'));
+    assert.ok(notifResult.unreadNotices.some((n) => n.id === 'event-2027-01-04-shield'));
+
+    console.log('CORE_TESTS_PASSED (44 suites)');
   } finally {
     fs.rmSync(outDir, { recursive: true, force: true });
   }
