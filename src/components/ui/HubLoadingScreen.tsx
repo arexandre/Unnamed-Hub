@@ -57,7 +57,13 @@ export function HubLoadingScreen({
   const monogramChar = (effectiveAppearance.greetingName || 'H').charAt(0);
 
   return (
-    <div className={rootClass} role="status" aria-live="polite" aria-busy="true">
+    <div
+      className={rootClass}
+      role="status"
+      aria-live="polite"
+      aria-busy="true"
+      aria-label={label || 'Carregando'}
+    >
       <div className={styles.content}>
         <span className={styles.mark}>
           <BrandMark icon={effectiveAppearance.brandIcon ?? 'stars'} monogramChar={monogramChar} size={40} />
@@ -65,7 +71,6 @@ export function HubLoadingScreen({
         <span className={styles.bar} aria-hidden="true">
           <span className={styles.barFill} />
         </span>
-        {label ? <p className={styles.label}>{label}</p> : null}
         {slow ? (
           <div className={styles.slow}>
             <p className={styles.slowText}>Demorando mais que o normal...</p>

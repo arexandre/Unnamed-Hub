@@ -62,9 +62,7 @@ export function TodayView() {
       greetingEnabled: effectiveAppearance.greetingEnabled,
     }) ?? 'Hub';
   const monogramChar = (effectiveAppearance.greetingName || authUser?.displayName || 'H').charAt(0);
-  const dateSubtitle = hydrated
-    ? formatLogicalDatePtBr(businessDate)
-    : 'Carregando dia...';
+  const dateSubtitle = formatLogicalDatePtBr(businessDate);
 
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const railRef = useRef<HTMLDivElement | null>(null);
@@ -443,16 +441,12 @@ export function TodayView() {
     );
   }
 
-  if (!hydrated && !progressData) {
+  if (!progressData) {
     return (
-      <>
-        <PageHeader title={greetingTitle} subtitle="Preparando seu dia..." />
-        <HubLoadingScreen
-          variant="panel"
-          label="Preparando seu dia..."
-          onRetry={() => void refreshProgress()}
-        />
-      </>
+      <HubLoadingScreen
+        variant="fullscreen"
+        onRetry={() => void refreshProgress()}
+      />
     );
   }
 
@@ -526,7 +520,7 @@ export function TodayView() {
               {nowBanner?.eyebrow ?? `Agora · ${currentHhmm}`}
             </span>
             <h2 className={styles.nowTitle}>
-              {nowBanner?.title ?? 'Preparando sua rotina de hoje'}
+              {nowBanner?.title ?? 'Foco do dia'}
             </h2>
             <p className={styles.nowSubtitle}>
               {nowBanner?.subtitle ??

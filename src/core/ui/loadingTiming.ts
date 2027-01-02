@@ -7,11 +7,11 @@ export const LOADING_EXIT_MS = 180;
 /** Timeout de segurança da barra de rota. */
 export const ROUTE_PROGRESS_SAFETY_MS = 8000;
 
-export function resolveLoadingDelay(variant: LoadingVariant, delayMs?: number): number {
+export function resolveLoadingDelay(_variant: LoadingVariant, delayMs?: number): number {
   if (typeof delayMs === 'number' && Number.isFinite(delayMs) && delayMs >= 0) {
     return Math.floor(delayMs);
   }
-  return variant === 'fullscreen' ? 0 : 150;
+  return 0;
 }
 
 export function isLoadingSlow(elapsedMs: number): boolean {
