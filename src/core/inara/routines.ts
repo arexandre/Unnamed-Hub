@@ -14,29 +14,16 @@ import {
   listHouseExpensesAndSettlement,
   listInaraTasksV2,
 } from './inaraRepo';
+import { listEvaluatedRecipes, listPantryItems } from './pantryRecipesRepo';
 import { formatCentsToBrl } from './settlement';
 import { sendTelegramMessage } from './telegramClient';
+import {
+  isRoutineDueForSchedule,
+  shouldSendProactiveToStatus,
+  type InaraRoutineKey,
+} from './telegramGuards';
 
-export type InaraRoutineKey =
-  | 'bom_dia'
-  | 'boa_noite'
-  | 'ociosidade'
-  | 'cobranca'
-  | 'garbage_collector';
-
-export function shouldSendProactiveToStatus(
-  routineKey: InaraRoutineKey,
-  status: UserAvailabilityStatus | undefined
-): boolean {
-  const s = status ?? 'available';
-  if (routineKey === 'ociosidade' || routineKey === 'cobranca') {
-    return s === 'available';
-  }
-  if (routineKey === 'bom_dia' || routineKey === 'boa_noite') {
-    return s !== 'sleeping' && s !== 'away';
-  }
-  return false;
-}
+export { shouldSendProactiveToStatus, type InaraRoutineKey };
 
 interface LinkedResidentTarget {
   userId: string;
@@ -401,6 +388,88 @@ export async function runSingleInaraRoutine(
     return { ok: true, status: 'ok', summary: `Boa noite enviado para ${sent} morador(es).` };
   }
 
+  if (routineKey === 'despensa_alertas') {
+    const [pantry, recipes, targets] = await Promise.all([
+      listPantryItems(db, todayIso),
+      listEvaluatedRecipes(db, todayIso, 1),
+      loadLinkedResidentTargets(db, todayIso, nowHhmm),
+    ]);
+
+    await db
+      .prepare(
+        `UPDATE inara_routines SET last_run_date = ?, last_run_at = ?, updated_at = ? WHERE routine_key = 'despensa_alertas'`
+      )
+      .bind(todayIso, nowIso, nowIso)
+      .run();
+
+    const alerts = pantry.filter(
+      (i) => i.status === 'expired' || i.status === 'expiring_soon' || i.status === 'low_stock'
+    );
+    if (alerts.length === 0) {
+      return { ok: true, status: 'ok', summary: 'Despensa em dia, nenhum alerta.' };
+    }
+
+    const lines = alerts.slice(0, 15).map((i) => {
+      if (i.status === 'expired') return `🔴 ${i.name} — VENCIDO`;
+      if (i.status === 'expiring_soon') return `🟡 ${i.name} — vence em ${i.daysUntilExpiry}d`;
+      return `🟠 ${i.name} — estoque baixo (${i.quantity} ${i.unit})`;
+    });
+
+    const expiringRecipes = recipes.filter((r) => r.usesExpiringItem).slice(0, 3);
+    const recipeHint =
+      expiringRecipes.length > 0
+        ? `\n\n🍳 Receitas que aproveitam itens vencendo:\n${expiringRecipes.map((r) => `• ${r.title}`).join('\n')}`
+        : '';
+
+    const msgText = `🥫 Alertas da Despensa (${alerts.length}):\n\n${lines.join('\n')}${recipeHint}`;
+
+    let sent = 0;
+    if (token) {
+      for (const t of targets) {
+        if (!shouldSendProactiveToStatus('despensa_alertas', t.availabilityStatus)) continue;
+        const r = await sendTelegramMessage({ token, chatId: t.telegramChatId, text: msgText, db });
+        if (r.ok) sent += 1;
+      }
+    }
+
+    return {
+      ok: true,
+      status: 'ok',
+      summary: `Alertas da despensa (${alerts.length} item(ns)) enviados para ${sent} morador(es).`,
+    };
+  }
+
+  // Custom routine execution
+  const customRow = await db
+    .prepare(`SELECT name FROM inara_routines WHERE routine_key = ? LIMIT 1`)
+    .bind(routineKey)
+    .first<{ name: string }>();
+
+  if (customRow) {
+    const targets = await loadLinkedResidentTargets(db, todayIso, nowHhmm);
+    const msgText = `🔔 Lembrete da casa: ${customRow.name}`;
+    let sent = 0;
+    if (token) {
+      for (const t of targets) {
+        if (!shouldSendProactiveToStatus(routineKey, t.availabilityStatus)) continue;
+        const r = await sendTelegramMessage({ token, chatId: t.telegramChatId, text: msgText, db });
+        if (r.ok) sent += 1;
+      }
+    }
+    await db
+      .prepare(
+        `UPDATE inara_routines SET last_run_date = ?, last_run_at = ?, updated_at = ? WHERE routine_key = ?`
+      )
+      .bind(todayIso, nowIso, nowIso, routineKey)
+      .run();
+
+    return {
+      ok: true,
+      status: 'ok',
+      summary: `Rotina customizada "${customRow.name}" enviada para ${sent} morador(es).`,
+    };
+  }
+
   return { ok: false, status: 'unknown', summary: 'Rotina desconhecida.' };
 }
 
@@ -430,7 +499,7 @@ export async function runDueInaraRoutines(
   const results: Array<{ routineKey: string; status: string; summary: string }> = [];
 
   for (const r of rows.results ?? []) {
-    const due = isRoutineDueNow({
+    const due = isRoutineDueForSchedule({
       routineKey: r.routine_key,
       scheduleHhmm: r.schedule_hhmm,
       daysOfWeekJson: r.days_of_week_json,
