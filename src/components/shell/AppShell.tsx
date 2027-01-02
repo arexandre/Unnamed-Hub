@@ -42,6 +42,8 @@ import { SHOPPING_CATEGORIES, type ShoppingCategoryKey } from '@/core/sprint3/in
 import { CALENDAR_CATEGORIES, type CalendarCategoryKey } from '@/core/sprint3/calendar';
 import { detectAvencaShift, type AvencaShift } from '@/core/sprint4/avenca';
 import { BrandMark } from '@/components/ui/BrandMark';
+import { HubLoadingScreen } from '@/components/ui/HubLoadingScreen';
+import { useLoadingGate } from '@/core/ui/useLoadingGate';
 import { Sheet } from '@/components/ui/Sheet';
 import { Button } from '@/components/ui/Button';
 import { ModuleIcon, ModuleSubIcon } from './moduleIcons';
@@ -58,7 +60,7 @@ type QuickPanel =
   | 'calendar'
   | 'financas';
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+function AppShellInner({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { logicalToday, completeAvencaTurn } = useHub();
   const {
@@ -1604,5 +1606,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </Sheet>
       </div>
     </div>
+  );
+}
+
+export function AppShell({ children }: { children: React.ReactNode }) {
+  const { authLoaded } = useSession();
+  const gate = useLoadingGate(!authLoaded);
+
+  if (!authLoaded) {
+    return <HubLoadingScreen variant="fullscreen" label="Abrindo seu Hub..." />;
+  }
+
+  return (
+    <>
+      <AppShellInner>{children}</AppShellInner>
+      {gate.mounted ? (
+        <HubLoadingScreen variant="fullscreen" label="Abrindo seu Hub..." exiting />
+      ) : null}
+    </>
   );
 }

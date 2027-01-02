@@ -4,6 +4,8 @@ import '@/styles/globals.scss';
 import { AppearanceProvider } from '@/core/AppearanceProvider';
 import { HubProvider } from '@/core/HubProvider';
 import { SessionProvider } from '@/core/SessionProvider';
+import { RouteProgressBar } from '@/components/ui/RouteProgressBar';
+import { buildAppearanceBootScript } from '@/core/appearance/bootScript';
 
 export const metadata: Metadata = {
   title: 'Hub',
@@ -53,11 +55,13 @@ export default function RootLayout({
   return (
     <html lang="pt-BR">
       <head>
+        <script dangerouslySetInnerHTML={{ __html: buildAppearanceBootScript() }} />
         <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=1" />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
       </head>
       <body>
+        <RouteProgressBar />
         <SessionProvider>
           <AppearanceProvider>
             <HubProvider>{children}</HubProvider>
