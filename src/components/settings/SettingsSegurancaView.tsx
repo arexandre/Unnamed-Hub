@@ -36,12 +36,30 @@ interface SystemStatusPayload {
   liteModel?: string;
 }
 
+interface TelegramBotLogRow {
+  id: string;
+  level: string;
+  category: string;
+  message: string;
+  created_at: string;
+}
+
+interface TelegramDebugStatus {
+  botTokenConfigured: boolean;
+  webhookSecretConfigured: boolean;
+  logs: TelegramBotLogRow[];
+}
+
 export function SettingsSegurancaView() {
   const { authUser, authLoaded } = useSession();
 
   const [policies, setPolicies] = useState<SystemPolicies>({ ...DEFAULT_SYSTEM_POLICIES });
   const [lockouts, setLockouts] = useState<LockoutItem[]>([]);
   const [sysStatus, setSysStatus] = useState<SystemStatusPayload | null>(null);
+  const [tgStatus, setTgStatus] = useState<TelegramDebugStatus | null>(null);
+  const [tgLevelFilter, setTgLevelFilter] = useState('');
+  const [tgCategoryFilter, setTgCategoryFilter] = useState('');
+  const [tgRegistering, setTgRegistering] = useState(false);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [tone, setTone] = useState<'ok' | 'err'>('ok');
@@ -50,6 +68,19 @@ export function SettingsSegurancaView() {
     setFeedback(msg);
     setTone(t);
     window.setTimeout(() => setFeedback(''), 3600);
+  }, []);
+
+  const loadTgStatus = useCallback(async (level: string, category: string) => {
+    const params = new URLSearchParams();
+    if (level) params.set('level', level);
+    if (category) params.set('category', category);
+    const res = await fetch(`/api/admin/inara/telegram/status?${params.toString()}`, {
+      cache: 'no-store',
+    });
+    if (res.ok) {
+      const d = (await res.json()) as TelegramDebugStatus;
+      setTgStatus(d);
+    }
   }, []);
 
   const loadAll = useCallback(async () => {
@@ -71,10 +102,11 @@ export function SettingsSegurancaView() {
         const d = (await sRes.json()) as SystemStatusPayload;
         setSysStatus(d);
       }
+      await loadTgStatus(tgLevelFilter, tgCategoryFilter);
     } catch {
       show('Erro ao carregar dados de segurança.', 'err');
     }
-  }, [show]);
+  }, [show, loadTgStatus, tgLevelFilter, tgCategoryFilter]);
 
   useEffect(() => {
     if (authLoaded && authUser?.role === 'admin') {
@@ -347,6 +379,118 @@ export function SettingsSegurancaView() {
                 <span className={styles.diagValue}>noindex / nofollow</span>
               </div>
             </div>
+          </div>
+        </Card>
+
+        <Card>
+          <div className={styles.cardBody}>
+            <SectionHeader
+              title="Inara Telegram Bot v2 (Debug & Webhook)"
+              action={
+                <Button
+                  size="sm"
+                  variant="primary"
+                  disabled={tgRegistering}
+                  onClick={async () => {
+                    setTgRegistering(true);
+                    try {
+                      const res = await fetch('/api/admin/inara/telegram/register-webhook', {
+                        method: 'POST',
+                      });
+                      const d = (await res.json()) as {
+                        ok?: boolean;
+                        webhookUrl?: string;
+                        error?: string;
+                      };
+                      if (res.ok && d.ok) {
+                        show(`Webhook registrado: ${d.webhookUrl}`);
+                      } else {
+                        show(d.error ?? 'Falha ao registrar webhook.', 'err');
+                      }
+                    } finally {
+                      setTgRegistering(false);
+                    }
+                  }}
+                >
+                  {tgRegistering ? 'Registrando...' : 'Registrar Webhook no Telegram'}
+                </Button>
+              }
+            />
+
+            <div className={styles.diagGrid}>
+              <div className={styles.diagBox}>
+                <span className={styles.diagLabel}>TELEGRAM_BOT_TOKEN</span>
+                <span className={styles.diagValue}>
+                  {tgStatus?.botTokenConfigured ? 'Configurada' : 'Ausente'}
+                </span>
+              </div>
+              <div className={styles.diagBox}>
+                <span className={styles.diagLabel}>TELEGRAM_WEBHOOK_SECRET</span>
+                <span className={styles.diagValue}>
+                  {tgStatus?.webhookSecretConfigured ? 'Configurada' : 'Ausente'}
+                </span>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
+              <select
+                value={tgLevelFilter}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setTgLevelFilter(next);
+                  void loadTgStatus(next, tgCategoryFilter);
+                }}
+              >
+                <option value="">Todos os níveis</option>
+                <option value="info">info</option>
+                <option value="warning">warning</option>
+                <option value="error">error</option>
+                <option value="critical">critical</option>
+              </select>
+              <select
+                value={tgCategoryFilter}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setTgCategoryFilter(next);
+                  void loadTgStatus(tgLevelFilter, next);
+                }}
+              >
+                <option value="">Todas as categorias</option>
+                <option value="auth">auth</option>
+                <option value="ia">ia</option>
+                <option value="parsing">parsing</option>
+                <option value="telegram_api">telegram_api</option>
+                <option value="db">db</option>
+                <option value="routine">routine</option>
+                <option value="media">media</option>
+              </select>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => void loadTgStatus(tgLevelFilter, tgCategoryFilter)}
+              >
+                Atualizar logs
+              </Button>
+            </div>
+
+            {!tgStatus || tgStatus.logs.length === 0 ? (
+              <p className={styles.muted} style={{ marginTop: 10 }}>
+                Nenhum log do bot registrado com os filtros atuais.
+              </p>
+            ) : (
+              <div className={styles.itemList} style={{ marginTop: 10 }}>
+                {tgStatus.logs.map((log) => (
+                  <div key={log.id} className={styles.itemRow}>
+                    <div className={styles.itemInfo}>
+                      <span className={styles.itemTitle}>
+                        [{log.level.toUpperCase()}] ({log.category}) — {log.message}
+                      </span>
+                      <span className={styles.itemMeta}>{log.created_at}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </Card>
       </div>

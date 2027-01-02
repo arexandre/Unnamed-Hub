@@ -1,8 +1,8 @@
 'use client';
 
 import React from 'react';
-import { InaraWorkspace } from './InaraWorkspace';
+import { InaraWorkspace } from '@/components/inara/InaraWorkspace';
 
 export function InaraResidentView() {
-  return <InaraWorkspace apiBase="/api/inara/morador" isResident />;
+  return <InaraWorkspace initialTab="overview" isResident />;
 }
