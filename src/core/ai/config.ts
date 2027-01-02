@@ -1,8 +1,9 @@
 import type { HubModuleKey } from '../modules/registry';
 import type { UserAvailabilityStatus } from '../calendar/availabilityEngine';
 
-export const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
-export const DEFAULT_GEMINI_MODEL_LITE = 'gemini-2.5-flash-lite';
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
+export const DEFAULT_GEMINI_MODEL_LITE = 'gemini-3.5-flash-lite';
+export const FALLBACK_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 export const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 
 export type AiFeatureKey =
@@ -51,12 +52,77 @@ export type GeminiClientErrorCode =
 export class GeminiClientError extends Error {
   readonly code: GeminiClientErrorCode;
   readonly status?: number;
+  readonly technicalDetail?: string;
 
-  constructor(code: GeminiClientErrorCode, message: string, status?: number) {
+  constructor(
+    code: GeminiClientErrorCode,
+    message: string,
+    status?: number,
+    technicalDetail?: string
+  ) {
     super(message);
     this.name = 'GeminiClientError';
     this.code = code;
     this.status = status;
+    this.technicalDetail = technicalDetail;
+  }
+}
+
+export function isGeminiModelNotFoundError(status?: number, detail?: string): boolean {
+  if (status === 404) return true;
+  if (!detail) return false;
+  const lower = detail.toLowerCase();
+  return (
+    lower.includes('not_found') ||
+    lower.includes('no longer available') ||
+    lower.includes('not found for api version')
+  );
+}
+
+export function formatFriendlyGeminiError(status?: number, code?: GeminiClientErrorCode): string {
+  if (code === 'GEMINI_TIMEOUT') {
+    return 'O assistente demorou mais do que o esperado para responder. Tente novamente.';
+  }
+  if (code === 'GEMINI_INVALID_RESPONSE') {
+    return 'O assistente retornou uma resposta inesperada. Tente novamente.';
+  }
+  if (status === 404) {
+    return 'O modelo de IA configurado está indisponível no momento. Tente novamente em instantes.';
+  }
+  if (status === 429) {
+    return 'O assistente recebeu muitas solicitações agora. Aguarde alguns instantes e tente novamente.';
+  }
+  if (status === 401 || status === 403) {
+    return 'A integração com o assistente precisa ser verificada pelo administrador.';
+  }
+  return 'Não foi possível falar com o assistente de IA agora. Tente novamente em instantes.';
+}
+
+export async function runGeminiWithModelFallback<T>(input: {
+  requestedModel: string;
+  fallbackModel?: string;
+  invoke: (model: string) => Promise<T>;
+  onFallback?: (info: { fromModel: string; toModel: string; error: unknown }) => Promise<void> | void;
+}): Promise<{ result: T; usedModel: string; fellBack: boolean }> {
+  const fallbackModel = input.fallbackModel ?? FALLBACK_GEMINI_MODEL;
+  try {
+    const result = await input.invoke(input.requestedModel);
+    return { result, usedModel: input.requestedModel, fellBack: false };
+  } catch (err) {
+    const shouldFallback =
+      err instanceof GeminiClientError &&
+      isGeminiModelNotFoundError(err.status, err.technicalDetail ?? err.message) &&
+      input.requestedModel !== fallbackModel;
+    if (!shouldFallback) {
+      throw err;
+    }
+    await input.onFallback?.({
+      fromModel: input.requestedModel,
+      toModel: fallbackModel,
+      error: err,
+    });
+    const result = await input.invoke(fallbackModel);
+    return { result, usedModel: fallbackModel, fellBack: true };
   }
 }
 
@@ -69,13 +135,17 @@ function readStringValue(value: unknown): string | null {
 export function resolveAiConfigFromEnv(env: Record<string, unknown>): ServerAiConfig {
   const apiKey = readStringValue(env.GEMINI_API_KEY);
   const aiEnabledRaw = readStringValue(env.AI_FEATURES_ENABLED);
+  const aiEnabled =
+    env.AI_FEATURES_ENABLED === true ||
+    aiEnabledRaw?.toLowerCase() === 'true' ||
+    aiEnabledRaw === '1';
   const defaultModel = readStringValue(env.GEMINI_MODEL) ?? DEFAULT_GEMINI_MODEL;
   const liteModel = readStringValue(env.GEMINI_MODEL_LITE) ?? DEFAULT_GEMINI_MODEL_LITE;
 
   return {
     apiKey,
     aiConfigured: apiKey !== null,
-    aiEnabled: aiEnabledRaw === 'true',
+    aiEnabled,
     defaultModel,
     liteModel,
   };

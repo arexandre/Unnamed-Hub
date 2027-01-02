@@ -72,11 +72,13 @@ export function SettingsAdminView() {
   const [newDisplayName, setNewDisplayName] = useState('');
   const [newRole, setNewRole] = useState<D1AuthRole>('user');
   const [newInHousehold, setNewInHousehold] = useState(false);
+  const [newAiEnabled, setNewAiEnabled] = useState(false);
   const [newPin, setNewPin] = useState('');
   const [newAllowedModules, setNewAllowedModules] = useState<PermissionModuleKey[]>([
     ...DEFAULT_ALLOWED_MODULES,
   ]);
   const [creating, setCreating] = useState(false);
+  const [aiLimitDrafts, setAiLimitDrafts] = useState<Record<string, string>>({});
 
   // Per-user reset PIN & delete confirmation
   const [pinResetId, setPinResetId] = useState<string | null>(null);
@@ -146,6 +148,7 @@ export function SettingsAdminView() {
           displayName: newDisplayName,
           role: newRole,
           inHousehold: newInHousehold,
+          aiEnabled: newAiEnabled,
           pin: newPin,
           allowedModules: newRole === 'user' ? newAllowedModules : undefined,
         }),
@@ -160,6 +163,7 @@ export function SettingsAdminView() {
       setNewPin('');
       setNewRole('user');
       setNewInHousehold(false);
+      setNewAiEnabled(false);
       setNewAllowedModules([...DEFAULT_ALLOWED_MODULES]);
       show('Usuário criado no banco D1.');
       await loadAdminData();
@@ -354,6 +358,13 @@ export function SettingsAdminView() {
               description="Permite acessar a Inara compartilhada."
             />
 
+            <Toggle
+              checked={newAiEnabled}
+              onChange={setNewAiEnabled}
+              label="IA ativa para esta conta"
+              description="Libera Central IA, Chat da Inara e sugestões com Gemini."
+            />
+
             {newRole === 'user' ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
                 <span className={styles.logMeta}>Módulos liberados para este usuário:</span>
@@ -444,13 +455,22 @@ export function SettingsAdminView() {
                         @{u.username} · {u.isActive ? 'Ativo' : 'Desativado'}
                       </p>
                     </div>
-                    <span
-                      className={`${styles.metaTag} ${
-                        u.role === 'admin' ? styles.metaTagAdmin : ''
-                      }`}
-                    >
-                      {u.role}
-                    </span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                      <span
+                        className={`${styles.metaTag} ${
+                          u.aiEnabled ? styles.toneOk : ''
+                        }`}
+                      >
+                        {u.aiEnabled ? 'IA ativa' : 'IA inativa'}
+                      </span>
+                      <span
+                        className={`${styles.metaTag} ${
+                          u.role === 'admin' ? styles.metaTagAdmin : ''
+                        }`}
+                      >
+                        {u.role}
+                      </span>
+                    </div>
                   </div>
 
                   <Select
@@ -480,12 +500,58 @@ export function SettingsAdminView() {
                     description="Habilita escopo doméstico compartilhado."
                   />
 
-                  <Toggle
-                    checked={u.aiEnabled}
-                    onChange={(v) => void patchD1User(u.id, { aiEnabled: v })}
-                    label="IA habilitada (ai_enabled)"
-                    description={`Limite diário: ${u.aiDailyLimit} chamada(s)`}
-                  />
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '8px',
+                      paddingTop: '6px',
+                      borderTop: '1px solid var(--border)',
+                    }}
+                  >
+                    <Toggle
+                      checked={u.aiEnabled}
+                      onChange={(v) => void patchD1User(u.id, { aiEnabled: v })}
+                      label="IA ativa (ai_enabled)"
+                      description={`Limite diário: ${
+                        u.aiDailyLimit > 0
+                          ? `${u.aiDailyLimit} chamada(s)`
+                          : 'Padrão global do sistema'
+                      }`}
+                    />
+                    <div style={{ display: 'flex', alignItems: 'flex-end', gap: '8px' }}>
+                      <div style={{ flex: 1 }}>
+                        <Input
+                          id={`ai-limit-${u.id}`}
+                          type="number"
+                          min={0}
+                          max={500}
+                          label="Limite diário de IA (0 = global)"
+                          value={aiLimitDrafts[u.id] ?? String(u.aiDailyLimit)}
+                          onChange={(e) =>
+                            setAiLimitDrafts((prev) => ({
+                              ...prev,
+                              [u.id]: e.target.value,
+                            }))
+                          }
+                        />
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => {
+                          const parsed = Number(aiLimitDrafts[u.id] ?? u.aiDailyLimit);
+                          if (!Number.isFinite(parsed) || parsed < 0 || parsed > 500) {
+                            show('Informe um limite entre 0 e 500.', 'alert');
+                            return;
+                          }
+                          void patchD1User(u.id, { aiDailyLimit: Math.round(parsed) });
+                        }}
+                      >
+                        Salvar
+                      </Button>
+                    </div>
+                  </div>
 
                   {u.role === 'user' ? (
                     <div
@@ -627,24 +693,50 @@ export function SettingsAdminView() {
           <>
             <SectionHeader title="Contas Bootstrap (env)" />
             <div className={styles.list}>
-              {envUsers.map((eu) => (
-                <div key={`env-${eu.id}-${eu.username}`} className={styles.logRow}>
-                  <div className={styles.userHeader}>
-                    <div>
-                      <span className={styles.logTitle}>
-                        {eu.displayName} (@{eu.username})
-                      </span>
-                      <p className={styles.logMeta}>
-                        {eu.role}
-                        {eu.shadowedByD1
-                          ? ' · Substituída pela conta do D1'
-                          : ' · Fallback ativo enquanto existir no env'}
-                      </p>
+              {envUsers.map((eu) => {
+                const legacyMatch = legacyUsers.find(
+                  (lu) => lu.id === eu.id || lu.username.toLowerCase() === eu.username.toLowerCase()
+                );
+                return (
+                  <div key={`env-${eu.id}-${eu.username}`} className={styles.logRow}>
+                    <div className={styles.userHeader}>
+                      <div>
+                        <span className={styles.logTitle}>
+                          {eu.displayName} (@{eu.username})
+                        </span>
+                        <p className={styles.logMeta}>
+                          {eu.role}
+                          {eu.shadowedByD1
+                            ? ' · Substituída pela conta do D1'
+                            : ' · Fallback ativo enquanto existir no env'}
+                        </p>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                        {!eu.shadowedByD1 && legacyMatch ? (
+                          <span className={`${styles.metaTag} ${legacyMatch.aiEnabled ? styles.toneOk : ''}`}>
+                            {legacyMatch.aiEnabled ? 'IA ativa' : 'IA inativa'}
+                          </span>
+                        ) : null}
+                        <span className={styles.metaTag}>Bootstrap (env)</span>
+                      </div>
                     </div>
-                    <span className={styles.metaTag}>Bootstrap (env)</span>
+                    {!eu.shadowedByD1 && legacyMatch ? (
+                      <div style={{ marginTop: '8px' }}>
+                        <Toggle
+                          checked={legacyMatch.aiEnabled}
+                          onChange={(v) => void patchD1User(legacyMatch.id, { aiEnabled: v })}
+                          label="IA ativa (ai_enabled)"
+                          description={`Limite diário: ${
+                            legacyMatch.aiDailyLimit > 0
+                              ? `${legacyMatch.aiDailyLimit} chamada(s)`
+                              : 'Padrão global do sistema'
+                          }`}
+                        />
+                      </div>
+                    ) : null}
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </>
         ) : null}

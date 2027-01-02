@@ -33,8 +33,8 @@ export function mapDbUser(row: DbUserRow): AuthUser {
     displayName: row.display_name,
     role: row.role,
     inHousehold: row.in_household === 1,
-    aiEnabled: row.ai_enabled === 1,
-    aiDailyLimit: row.ai_daily_limit ?? 0,
+    aiEnabled: Number(row.ai_enabled) === 1,
+    aiDailyLimit: Number(row.ai_daily_limit ?? 0),
   };
 }
 
