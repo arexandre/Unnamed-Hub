@@ -57,6 +57,7 @@ export interface GeminiGenerateRequest {
   temperature?: number;
   structuredJson?: boolean;
   inlineMedia?: GeminiInlineMedia;
+  timeoutMs?: number;
 }
 
 export interface GeminiGenerateResponse {
@@ -231,8 +232,12 @@ export async function generateGeminiContent(
     body.generationConfig = generationConfig;
   }
 
+  const effectiveTimeoutMs =
+    typeof request.timeoutMs === 'number' && Number.isFinite(request.timeoutMs) && request.timeoutMs > 0
+      ? Math.round(request.timeoutMs)
+      : REQUEST_TIMEOUT_MS;
   const controller = new AbortController();
-  const timeoutHandle = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timeoutHandle = setTimeout(() => controller.abort(), effectiveTimeoutMs);
   const startedAt = Date.now();
 
   let response: Response;
@@ -254,7 +259,7 @@ export async function generateGeminiContent(
         'GEMINI_TIMEOUT',
         formatFriendlyGeminiError(undefined, 'GEMINI_TIMEOUT'),
         undefined,
-        'Request timed out after 20s'
+        `Request timed out after ${Math.round(effectiveTimeoutMs / 1000)}s`
       );
     }
     const rawDetail = sanitizeAiErrorMessage(
@@ -344,6 +349,7 @@ export async function executeTrackedGeminiCall(input: {
   temperature?: number;
   structuredJson?: boolean;
   inlineMedia?: GeminiInlineMedia;
+  timeoutMs?: number;
   overrideEnv?: Record<string, unknown>;
   now?: Date;
 }): Promise<TrackedGeminiResult> {
@@ -398,6 +404,7 @@ export async function executeTrackedGeminiCall(input: {
             temperature: input.temperature,
             structuredJson: input.structuredJson,
             inlineMedia: input.inlineMedia,
+            timeoutMs: input.timeoutMs,
           },
           input.overrideEnv
         ),

@@ -7,6 +7,12 @@ import type { D1Database, WorkerEnv } from '../db/d1';
 import { getLogicalDate } from '../time';
 import { formatSaoPauloHhmm } from '../timeWindows';
 import { writeInaraBotLog } from './botLogs';
+import {
+  loadAutoTaskRules,
+  loadHouseWeatherCity,
+  materializeDueAutoTasks,
+} from './autoTasks';
+import { computeHouseScore } from './houseScore';
 import { getHolidayForDate, getUpcomingHolidays } from './holidays';
 import {
   ensureDefaultRoutines,
@@ -168,19 +174,65 @@ export async function runSingleInaraRoutine(
       .bind(nowIso, threeDaysAgo)
       .run();
 
-    const [weather, tasks, eventsRes, targets] = await Promise.all([
-      fetchWeatherForCity({ city: 'Araguari' }),
-      listInaraTasksV2(db, { includeArchived: false }),
-      db
-        .prepare(
-          `SELECT title, start_time FROM calendar_events
-            WHERE is_household = 1 AND deleted_at IS NULL AND event_date = ?
-            ORDER BY start_time ASC`
-        )
-        .bind(todayIso)
-        .all<{ title: string; start_time: string | null }>(),
-      loadLinkedResidentTargets(db, todayIso, nowHhmm),
-    ]);
+    const weatherCity = await loadHouseWeatherCity(db);
+    const weather = await fetchWeatherForCity({ city: weatherCity });
+    const rainPct = weather.precipitationProbabilityPct ?? 0;
+
+    // Idempotently materialize today's auto-tasks before building the journal
+    await materializeDueAutoTasks(db, todayIso, { rainProbabilityPct: rainPct }).catch(() => null);
+
+    const [tasks, autoRules, shoppingRes, expenseData, eventsRes, notesRes, billsRes, targets] =
+      await Promise.all([
+        listInaraTasksV2(db, { includeArchived: false }),
+        loadAutoTaskRules(db),
+        db
+          .prepare(
+            `SELECT s.is_checked, COALESCE(m.urgency, 'Normal') AS urgency
+               FROM inara_shopping_items s
+               LEFT JOIN inara_shopping_meta m ON m.item_id = s.id`
+          )
+          .all<{ is_checked: number; urgency: 'Alta' | 'Normal' | 'Baixa' }>(),
+        listHouseExpensesAndSettlement(db),
+        db
+          .prepare(
+            `SELECT title, start_time FROM calendar_events
+              WHERE is_household = 1 AND deleted_at IS NULL AND event_date = ?
+              ORDER BY start_time ASC`
+          )
+          .bind(todayIso)
+          .all<{ title: string; start_time: string | null }>(),
+        db
+          .prepare(
+            `SELECT title, body FROM inara_notes
+              WHERE deleted_at IS NULL
+              ORDER BY pinned DESC, updated_at DESC
+              LIMIT 4`
+          )
+          .all<{ title: string; body: string }>(),
+        db
+          .prepare(
+            `SELECT title, amount_cents, due_day
+               FROM finance_recurring_bills
+              WHERE is_household = 1 AND is_active = 1
+              ORDER BY due_day ASC
+              LIMIT 6`
+          )
+          .all<{ title: string; amount_cents: number; due_day: number }>()
+          .catch(() => ({ results: [] })),
+        loadLinkedResidentTargets(db, todayIso, nowHhmm),
+      ]);
+
+    const houseScore = computeHouseScore({
+      todayIso,
+      tasks: tasks.map((t) => ({ boardStatus: t.boardStatus, dueDate: t.dueDate })),
+      autoTaskRules: autoRules,
+      shopping: (shoppingRes.results ?? []).map((s) => ({
+        isChecked: s.is_checked === 1,
+        urgency: s.urgency ?? 'Normal',
+      })),
+      totalPendingExpensesCents: expenseData.settlement.totalPendingCents,
+      pendingExpensesCount: expenseData.expenses.filter((e) => e.status === 'pending').length,
+    });
 
     const holidayToday = getHolidayForDate(todayIso);
     const upcomingHolidays = getUpcomingHolidays(todayIso, 7);
@@ -188,19 +240,32 @@ export async function runSingleInaraRoutine(
       (t) => t.boardStatus !== 'done' && t.dueDate && t.dueDate <= todayIso
     );
     const eventsToday = eventsRes.results ?? [];
+    const recentNotes = notesRes.results ?? [];
+    const todayDay = Number(todayIso.slice(8, 10)) || 1;
+    const upcomingBills = (billsRes.results ?? []).filter((b) => {
+      const diff = b.due_day - todayDay;
+      return diff >= 0 && diff <= 5;
+    });
 
-    const weatherSummary = `${weather.city}: ${Math.round(weather.temperatureC)}°C, umidade ${Math.round(weather.humidityPct)}%, UV ${Math.round(weather.uvIndex)}`;
+    const weatherSummary = `${weather.city}: ${Math.round(weather.temperatureC)}°C (${weather.conditionLabel ?? 'Tempo estável'}, mín ${weather.temperatureMinC ?? weather.temperatureC}° / máx ${weather.temperatureMaxC ?? weather.temperatureC}°, chuva ${rainPct}%)`;
 
     const promptFacts = [
       `Data: ${todayIso}`,
       `Clima: ${weatherSummary}`,
+      `Pontuação da Casa: ${houseScore.score}% (${houseScore.bandLabel})`,
       holidayToday ? `Feriado hoje: ${holidayToday.name}` : '',
       upcomingHolidays.length > 0
         ? `Próximos feriados: ${upcomingHolidays.map((h) => `${h.date} ${h.name}`).join(', ')}`
         : '',
       openDueToday.length > 0
-        ? `Tarefas vencendo/atrasadas: ${openDueToday.map((t) => `#${String(t.seqId).padStart(4, '0')} ${t.title} (${t.assignedToName || 'casa'})`).join('; ')}`
+        ? `Tarefas do dia: ${openDueToday.map((t) => `#${String(t.seqId).padStart(4, '0')} ${t.title} (${t.assignedToName || 'casa'})`).join('; ')}`
         : 'Nenhuma tarefa vencendo hoje.',
+      upcomingBills.length > 0
+        ? `Contas da casa próximas: ${upcomingBills.map((b) => `${b.title} dia ${b.due_day} (${formatCentsToBrl(b.amount_cents)})`).join('; ')}`
+        : '',
+      recentNotes.length > 0
+        ? `Avisos recentes: ${recentNotes.map((n) => `${n.title ? `${n.title}: ` : ''}${n.body}`).join(' | ')}`
+        : '',
       eventsToday.length > 0
         ? `Eventos da casa hoje: ${eventsToday.map((e) => `${e.start_time || 'dia todo'} ${e.title}`).join('; ')}`
         : '',
@@ -208,11 +273,19 @@ export async function runSingleInaraRoutine(
       .filter(Boolean)
       .join('\n');
 
-    let journalContent = `☀️ Bom dia, casa!\n\n🌤️ ${weatherSummary}\n${
+    let journalContent = [
+      `☀️ Bom dia, casa!`,
+      `🌤️ ${weatherSummary}`,
+      `🏠 Pontuação da Casa: ${houseScore.score}% (${houseScore.bandLabel})`,
       openDueToday.length > 0
         ? `\n📋 Tarefas de hoje:\n${openDueToday.map((t) => `• #${String(t.seqId).padStart(4, '0')} ${t.title} (${t.assignedToName || 'casa'})`).join('\n')}`
-        : '\n✅ Nenhuma tarefa vencendo hoje.'
-    }`;
+        : '\n✅ Nenhuma tarefa vencendo hoje.',
+      upcomingBills.length > 0
+        ? `\n💸 Contas próximas:\n${upcomingBills.map((b) => `• ${b.title} (dia ${b.due_day}) — ${formatCentsToBrl(b.amount_cents)}`).join('\n')}`
+        : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
 
     const aiSponsor = targets.find((t) => t.aiEnabled);
     if (aiSponsor) {
@@ -225,9 +298,9 @@ export async function runSingleInaraRoutine(
             aiDailyLimit: aiSponsor.aiDailyLimit,
           },
           featureKey: 'inara_journal',
-          prompt: `Escreva o "Jornal da Casa / Bom Dia" curto, caloroso e organizado em português do Brasil (sem markdown quebrado) com base nestes fatos:\n\n${promptFacts}`,
+          prompt: `Escreva a edição de hoje do "Jornal da Casa" curto, caloroso e organizado em português do Brasil (sem markdown quebrado) com base nestes fatos:\n\n${promptFacts}`,
           systemInstruction:
-            'Você é Inara, assistente doméstica. Escreva um resumo matinal humano, objetivo e agradável em no máximo 900 caracteres.',
+            'Você é Inara, assistente doméstica. Escreva um resumo matinal humano, objetivo e agradável em no máximo 950 caracteres.',
           tier: 'lite',
           temperature: 0.5,
           overrideEnv: env as unknown as Record<string, unknown>,
@@ -497,6 +570,27 @@ export async function runDueInaraRoutines(
   const todayIso = getLogicalDate(now);
   const nowHhmm = formatSaoPauloHhmm(now);
   const results: Array<{ routineKey: string; status: string; summary: string }> = [];
+
+  try {
+    const city = await loadHouseWeatherCity(db);
+    const weather = await fetchWeatherForCity({ city }).catch(() => null);
+    const materialized = await materializeDueAutoTasks(db, todayIso, {
+      rainProbabilityPct: weather?.precipitationProbabilityPct ?? 0,
+    });
+    if (materialized.createdCount > 0) {
+      results.push({
+        routineKey: 'auto_tasks',
+        status: 'ok',
+        summary: `${materialized.createdCount} tarefa(s) automática(s) criada(s): ${materialized.createdTitles.join(', ')}`,
+      });
+    }
+  } catch (err) {
+    await writeInaraBotLog(db, {
+      level: 'warning',
+      category: 'routine',
+      message: `Falha ao materializar tarefas automáticas: ${err instanceof Error ? err.message : 'erro'}`,
+    });
+  }
 
   for (const r of rows.results ?? []) {
     const due = isRoutineDueForSchedule({

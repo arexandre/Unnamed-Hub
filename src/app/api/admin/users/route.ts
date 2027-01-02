@@ -54,8 +54,10 @@ function mapD1AdminUser(row: JoinedD1UserRow, allowedModules?: PermissionModuleK
     legacyRole: toUsersTableRole(row.role),
     inHousehold: row.in_household === 1,
     isActive: row.is_active === 1,
-    aiEnabled: (row.ai_enabled ?? (row.role === 'admin' ? 1 : 0)) === 1,
-    aiDailyLimit: Number(row.ai_daily_limit ?? (row.role === 'admin' ? 50 : 0)),
+    aiEnabled: (row.ai_enabled ?? (row.role === 'admin' || row.role === 'user' ? 1 : 0)) === 1,
+    aiDailyLimit: Number(
+      row.ai_daily_limit ?? (row.role === 'admin' ? 50 : row.role === 'user' ? 25 : 0)
+    ),
     allowedModules: allowedModules ?? [...DEFAULT_ALLOWED_MODULES],
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -217,13 +219,19 @@ export async function POST(request: Request) {
 
   if (typeof body.aiEnabled === 'boolean' || typeof body.aiDailyLimit === 'number') {
     const nextAiEnabled =
-      typeof body.aiEnabled === 'boolean' ? (body.aiEnabled ? 1 : 0) : role === 'admin' ? 1 : 0;
+      typeof body.aiEnabled === 'boolean'
+        ? body.aiEnabled
+          ? 1
+          : 0
+        : role === 'admin' || role === 'user'
+        ? 1
+        : 0;
     const nextAiLimit =
       typeof body.aiDailyLimit === 'number' && Number.isFinite(body.aiDailyLimit)
         ? Math.max(0, Math.min(500, Math.round(body.aiDailyLimit)))
         : role === 'admin'
         ? 50
-        : 0;
+        : 25;
     await auth.db
       .prepare('UPDATE users SET ai_enabled = ?, ai_daily_limit = ?, updated_at = ? WHERE id = ?')
       .bind(nextAiEnabled, nextAiLimit, nowIso, id)

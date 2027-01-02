@@ -19,8 +19,13 @@ import {
   type InaraBotAction,
 } from './personaPrompt';
 import { formatCentsToBrl, parseCurrencyToCents } from './settlement';
+import { getLogicalDate } from '../time';
+import { loadAutoTaskRules } from './autoTasks';
+import { computeHouseScore, formatHouseScoreTelegramMessage } from './houseScore';
 import {
+  buildUnlinkedTelegramHelpMessage,
   dedupeTelegramUpdate,
+  parseTelegramCommand,
   resolvePendingActionAtomic,
   verifyTelegramSecretToken,
 } from './telegramGuards';
@@ -32,7 +37,13 @@ import {
   sendTelegramMessage,
 } from './telegramClient';
 
-export { dedupeTelegramUpdate, resolvePendingActionAtomic, verifyTelegramSecretToken };
+export {
+  buildUnlinkedTelegramHelpMessage,
+  dedupeTelegramUpdate,
+  parseTelegramCommand,
+  resolvePendingActionAtomic,
+  verifyTelegramSecretToken,
+};
 
 export interface TelegramUserObj {
   id: number;
@@ -609,27 +620,48 @@ export async function processTelegramUpdate(
   const chatId = String(msg.chat.id);
   const rawText = (msg.text ?? msg.caption ?? '').trim();
 
-  // 1) /vincular <CODIGO> works before resident is linked (and in both private & group chats)
-  if (rawText.toLowerCase().startsWith('/vincular')) {
-    const code = rawText.replace(/^\/vincular(?:@\S+)?\s*/i, '').trim();
-    if (!code) {
+  const parsedCmd = parseTelegramCommand(rawText);
+
+  // 1) /vincular <CODIGO> or /start link_<CODIGO> works before resident is linked
+  if (parsedCmd.isLinkAttempt) {
+    if (!parsedCmd.linkCode) {
       await sendTelegramMessage({
         token,
         chatId,
-        text: 'Use /vincular CODIGO com o código de 6 caracteres gerado no Hub.',
+        text: 'Use /vincular CODIGO com o código de 6 caracteres gerado em Inara → Ajustes.',
         replyToMessageId: msg.message_id,
         db,
       });
       return;
     }
 
-    const res = await redeemTelegramLinkCode(db, code, tgUserId, chatId, tgUsername);
+    const res = await redeemTelegramLinkCode(db, parsedCmd.linkCode, tgUserId, chatId, tgUsername);
+    await writeInaraBotLog(db, {
+      level: res.ok ? 'info' : 'warning',
+      category: 'auth',
+      message: res.ok
+        ? `Morador vinculado no Telegram: ${res.displayName}`
+        : `Tentativa de vínculo falhou: ${res.error}`,
+      details: { tgUserId, chatId, ok: res.ok },
+    });
+
     await sendTelegramMessage({
       token,
       chatId,
       text: res.ok
-        ? `✅ Conta vinculada com sucesso, ${res.displayName}! Agora já posso gerenciar tarefas, compras, mural e acerto com você.`
-        : `⚠️ ${res.error}`,
+        ? [
+            `✅ Conta vinculada com sucesso, ${res.displayName}!`,
+            '',
+            'Comandos rápidos disponíveis:',
+            '• /casa ou /status — Pontuação da Casa',
+            '• /tarefas — Tarefas abertas (#0001)',
+            '• /lista ou /mercado — Lista de compras',
+            '• /saldo — Finanças da casa',
+            '• /ajuda — Ver todos os comandos',
+            '',
+            'Ou mande qualquer mensagem, áudio ou foto de comprovante!',
+          ].join('\n')
+        : `⚠️ Não foi possível vincular: ${res.error}`,
       replyToMessageId: msg.message_id,
       db,
     });
@@ -643,15 +675,18 @@ export async function processTelegramUpdate(
       level: 'warning',
       category: 'auth',
       message: `Mensagem de usuário Telegram não vinculado (${tgUserId}).`,
-      details: { tgUserId, chatId },
+      details: { tgUserId, chatId, chatType: msg.chat.type },
     });
-    await sendTelegramMessage({
-      token,
-      chatId,
-      text: 'Olá! Sua conta ainda não está vinculada ao Unnamed-Hub. Gere um código em Inara > Telegram & Casa e envie /vincular CODIGO aqui.',
-      replyToMessageId: msg.message_id,
-      db,
-    });
+    // Always reply in private chat or when user explicitly sent /start or /ajuda
+    if (msg.chat.type === 'private' || parsedCmd.command === '/start' || parsedCmd.command === '/ajuda') {
+      await sendTelegramMessage({
+        token,
+        chatId,
+        text: buildUnlinkedTelegramHelpMessage(),
+        replyToMessageId: msg.message_id,
+        db,
+      });
+    }
     return;
   }
 
@@ -684,7 +719,7 @@ export async function processTelegramUpdate(
   }
 
   // 4) Direct slash commands (zero AI tokens, no cooldown)
-  const lowerCmd = rawText.split(/\s+/)[0].toLowerCase().replace(/@\S+$/, '');
+  const lowerCmd = parsedCmd.command ?? '';
   if (lowerCmd === '/start' || lowerCmd === '/ajuda') {
     await sendTelegramMessage({
       token,
@@ -693,13 +728,49 @@ export async function processTelegramUpdate(
         `Olá, ${resident.displayName}! Sou a Inara 🏠`,
         '',
         'Comandos rápidos:',
+        '• /casa ou /status — Ver Pontuação da Casa',
         '• /lista ou /mercado — Ver lista de compras',
         '• /tarefas — Ver tarefas abertas (#0001)',
-        '• /saldo — Ver acerto financeiro da casa',
+        '• /saldo — Ver finanças e acerto da casa',
         '• !atalho — Usar atalhos rápidos configurados',
         '',
         'Ou me mande texto livre, áudio ou foto de comprovante!',
       ].join('\n'),
+      replyToMessageId: msg.message_id,
+      db,
+    });
+    return;
+  }
+
+  if (lowerCmd === '/casa' || lowerCmd === '/status') {
+    const todayIso = getLogicalDate(new Date());
+    const [tasks, autoRules, shoppingRows, expenseData] = await Promise.all([
+      listInaraTasksV2(db, { includeArchived: false }),
+      loadAutoTaskRules(db),
+      db
+        .prepare(
+          `SELECT s.is_checked, COALESCE(m.urgency, 'Normal') AS urgency
+             FROM inara_shopping_items s
+             LEFT JOIN inara_shopping_meta m ON m.item_id = s.id`
+        )
+        .all<{ is_checked: number; urgency: 'Alta' | 'Normal' | 'Baixa' }>(),
+      listHouseExpensesAndSettlement(db),
+    ]);
+    const score = computeHouseScore({
+      todayIso,
+      tasks: tasks.map((t) => ({ boardStatus: t.boardStatus, dueDate: t.dueDate })),
+      autoTaskRules: autoRules,
+      shopping: (shoppingRows.results ?? []).map((s) => ({
+        isChecked: s.is_checked === 1,
+        urgency: s.urgency ?? 'Normal',
+      })),
+      totalPendingExpensesCents: expenseData.settlement.totalPendingCents,
+      pendingExpensesCount: expenseData.expenses.filter((e) => e.status === 'pending').length,
+    });
+    await sendTelegramMessage({
+      token,
+      chatId,
+      text: formatHouseScoreTelegramMessage(score),
       replyToMessageId: msg.message_id,
       db,
     });

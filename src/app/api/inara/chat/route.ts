@@ -75,14 +75,37 @@ export async function POST(request: Request) {
     .first<{ personal_context: string; food_restrictions: string }>()
     .catch(() => null);
 
+  let effectiveAiEnabled = auth.user.aiEnabled;
+  let effectiveAiDailyLimit = auth.user.aiDailyLimit;
+  if (auth.user.role === 'full_user' && !effectiveAiEnabled && effectiveAiDailyLimit === 0) {
+    // Auto-heal legacy full_user rows that were initialized with (0, 0) before Sprint 10C
+    await auth.db
+      .prepare(
+        `UPDATE users
+            SET ai_enabled = 1, ai_daily_limit = 25, updated_at = ?
+          WHERE id = ? AND role = 'full_user' AND ai_enabled = 0 AND ai_daily_limit = 0`
+      )
+      .bind(new Date().toISOString(), auth.user.id)
+      .run()
+      .catch(() => null);
+    effectiveAiEnabled = true;
+    effectiveAiDailyLimit = 25;
+  }
+
   const env = await getWorkerEnv();
+  const readEnv = (k: keyof typeof env) => {
+    const cfVal = env[k];
+    if (typeof cfVal === 'string' && cfVal.trim()) return cfVal.trim();
+    const pVal = process.env[k as string];
+    return typeof pVal === 'string' && pVal.trim() ? pVal.trim() : undefined;
+  };
   const runtimeEnv = {
     ...env,
     DB: auth.db,
-    GEMINI_API_KEY: env.GEMINI_API_KEY ?? process.env.GEMINI_API_KEY,
-    GEMINI_MODEL: env.GEMINI_MODEL ?? process.env.GEMINI_MODEL,
-    GEMINI_MODEL_LITE: env.GEMINI_MODEL_LITE ?? process.env.GEMINI_MODEL_LITE,
-    AI_FEATURES_ENABLED: env.AI_FEATURES_ENABLED ?? process.env.AI_FEATURES_ENABLED,
+    GEMINI_API_KEY: readEnv('GEMINI_API_KEY'),
+    GEMINI_MODEL: readEnv('GEMINI_MODEL'),
+    GEMINI_MODEL_LITE: readEnv('GEMINI_MODEL_LITE'),
+    AI_FEATURES_ENABLED: readEnv('AI_FEATURES_ENABLED'),
   };
 
   const turn = await runUnifiedInaraChatTurn({
@@ -91,8 +114,8 @@ export async function POST(request: Request) {
     resident: {
       userId: auth.user.id,
       displayName: auth.user.displayName,
-      aiEnabled: auth.user.aiEnabled,
-      aiDailyLimit: auth.user.aiDailyLimit,
+      aiEnabled: effectiveAiEnabled,
+      aiDailyLimit: effectiveAiDailyLimit,
       personalContext: stats?.personal_context ?? '',
       foodRestrictions: stats?.food_restrictions ?? '',
     },

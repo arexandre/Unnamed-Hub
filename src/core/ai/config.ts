@@ -205,7 +205,7 @@ export function evaluateAiGate(input: {
       effectiveLimit,
       remaining,
       code: 'AI_MASTER_PAUSED',
-      userMessage: 'O assistente está pausado pelo administrador no momento.',
+      userMessage: 'IA desativada nas políticas globais pelo administrador.',
     };
   }
   if (!input.config.aiEnabled) {
@@ -214,7 +214,7 @@ export function evaluateAiGate(input: {
       effectiveLimit,
       remaining,
       code: 'AI_DISABLED',
-      userMessage: 'O assistente inteligente está temporariamente indisponível.',
+      userMessage: 'IA desativada nas políticas globais do ambiente.',
     };
   }
   if (!input.config.aiConfigured || !input.config.apiKey) {
@@ -232,7 +232,7 @@ export function evaluateAiGate(input: {
       effectiveLimit,
       remaining,
       code: 'USER_AI_DISABLED',
-      userMessage: 'O acesso à Central da IA não está habilitado para esta conta.',
+      userMessage: 'IA desabilitada para este perfil no painel Admin.',
     };
   }
   if (used >= effectiveLimit) {

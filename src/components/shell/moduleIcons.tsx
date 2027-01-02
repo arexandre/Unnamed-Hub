@@ -9,6 +9,7 @@ import {
   Home,
   ListChecks,
   MessageSquare,
+  Newspaper,
   Package,
   Play,
   Plus,
@@ -200,6 +201,8 @@ export function ModuleSubIcon({
       return <ChefHat {...props} />;
     case 'message_square':
       return <MessageSquare {...props} />;
+    case 'newspaper':
+      return <Newspaper {...props} />;
     case 'settings':
       return <Settings {...props} />;
     default:

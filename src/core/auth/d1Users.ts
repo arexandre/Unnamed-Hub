@@ -18,8 +18,8 @@ export async function syncAuthUserToLegacyUsers(
   const nowIso = input.nowIso ?? new Date().toISOString();
   const legacyRole = toUsersTableRole(input.role);
   const inHouseholdInt = input.inHousehold ? 1 : 0;
-  const defaultAiEnabled = input.role === 'admin' ? 1 : 0;
-  const defaultAiLimit = input.role === 'admin' ? 50 : 0;
+  const defaultAiEnabled = input.role === 'admin' || input.role === 'user' ? 1 : 0;
+  const defaultAiLimit = input.role === 'admin' ? 50 : input.role === 'user' ? 25 : 0;
 
   if (input.forceSyncRoleAndHousehold) {
     await db
@@ -31,6 +31,14 @@ export async function syncAuthUserToLegacyUsers(
            display_name = excluded.display_name,
            role = excluded.role,
            in_household = excluded.in_household,
+           ai_enabled = CASE
+             WHEN users.ai_enabled = 0 AND users.ai_daily_limit = 0 AND excluded.role = 'full_user' THEN 1
+             ELSE users.ai_enabled
+           END,
+           ai_daily_limit = CASE
+             WHEN users.ai_enabled = 0 AND users.ai_daily_limit = 0 AND excluded.role = 'full_user' THEN 25
+             ELSE users.ai_daily_limit
+           END,
            updated_at = excluded.updated_at`
       )
       .bind(
@@ -55,6 +63,14 @@ export async function syncAuthUserToLegacyUsers(
        ON CONFLICT(id) DO UPDATE SET
          username = excluded.username,
          display_name = excluded.display_name,
+         ai_enabled = CASE
+           WHEN users.ai_enabled = 0 AND users.ai_daily_limit = 0 AND users.role = 'full_user' THEN 1
+           ELSE users.ai_enabled
+         END,
+         ai_daily_limit = CASE
+           WHEN users.ai_enabled = 0 AND users.ai_daily_limit = 0 AND users.role = 'full_user' THEN 25
+           ELSE users.ai_daily_limit
+         END,
          updated_at = excluded.updated_at`
     )
     .bind(

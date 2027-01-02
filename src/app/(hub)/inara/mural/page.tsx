@@ -1,5 +1,5 @@
-import { InaraView } from '@/modules/inara/InaraView';
+import { redirect } from 'next/navigation';
 
-export default function InaraMuralPage() {
-  return <InaraView initialTab="mural" />;
+export default function InaraMuralRedirectPage() {
+  redirect('/inara/jornal');
 }

@@ -62,14 +62,89 @@ export function isRoutineDueForSchedule(input: {
   return input.nowHhmm >= input.scheduleHhmm;
 }
 
+export interface ParsedTelegramCommand {
+  command: string | null;
+  args: string;
+  isLinkAttempt: boolean;
+  linkCode: string | null;
+}
+
+/**
+ * Tolerant command parser for Telegram messages:
+ * - Normalizes whitespace, case, and `@BotUsername` suffixes
+ * - Recognizes `/vincular CODIGO`, `/vincular@Bot ABC123`, and `/start link_CODIGO`
+ */
+export function parseTelegramCommand(rawText: string): ParsedTelegramCommand {
+  const trimmed = String(rawText ?? '').trim();
+  if (!trimmed.startsWith('/')) {
+    return { command: null, args: trimmed, isLinkAttempt: false, linkCode: null };
+  }
+
+  const match = trimmed.match(/^\/([a-zA-Z0-9_]+)(?:@[a-zA-Z0-9_]+)?(?:\s+([\s\S]*))?$/);
+  if (!match) {
+    return { command: null, args: trimmed, isLinkAttempt: false, linkCode: null };
+  }
+
+  const command = `/${match[1].toLowerCase()}`;
+  const args = (match[2] ?? '').trim();
+
+  if (command === '/vincular') {
+    const codeToken = args.split(/\s+/)[0]?.trim().toUpperCase() ?? '';
+    return {
+      command,
+      args,
+      isLinkAttempt: true,
+      linkCode: codeToken || null,
+    };
+  }
+
+  if (command === '/start' && /^link_[a-zA-Z0-9]+$/i.test(args)) {
+    const codeToken = args.slice('link_'.length).trim().toUpperCase();
+    return {
+      command,
+      args,
+      isLinkAttempt: true,
+      linkCode: codeToken || null,
+    };
+  }
+
+  return { command, args, isLinkAttempt: false, linkCode: null };
+}
+
+export function buildTelegramDeepLink(
+  botUsername: string | null | undefined,
+  code: string
+): string | null {
+  const cleanUser = String(botUsername ?? '')
+    .trim()
+    .replace(/^@+/, '');
+  const cleanCode = String(code ?? '').trim().toUpperCase();
+  if (!cleanUser || !cleanCode) return null;
+  return `https://t.me/${encodeURIComponent(cleanUser)}?start=link_${encodeURIComponent(cleanCode)}`;
+}
+
+export function buildUnlinkedTelegramHelpMessage(): string {
+  return [
+    'Olá! Sou a Inara, assistente da sua casa 🏠',
+    '',
+    'Sua conta do Telegram ainda não está vinculada ao Hub.',
+    'Para conectar em 1 toque:',
+    '1. Abra o Hub em Inara → Ajustes',
+    '2. Toque em "Gerar código" e depois em "Abrir no Telegram e vincular"',
+    '   (ou copie e envie aqui: /vincular CODIGO)',
+  ].join('\n');
+}
+
 export function verifyTelegramSecretToken(
   received: string | null | undefined,
   expected: string | null | undefined
 ): boolean {
-  if (!received || !expected) return false;
+  const cleanReceived = received?.trim();
+  const cleanExpected = expected?.trim();
+  if (!cleanReceived || !cleanExpected) return false;
   const enc = new TextEncoder();
-  const a = enc.encode(received);
-  const b = enc.encode(expected);
+  const a = enc.encode(cleanReceived);
+  const b = enc.encode(cleanExpected);
   const maxLen = Math.max(a.length, b.length);
   let diff = a.length ^ b.length;
   for (let i = 0; i < maxLen; i += 1) {
@@ -84,27 +159,34 @@ export async function dedupeTelegramUpdate(
     update_id: number;
     message?: { from?: { id: number }; chat?: { id: number } };
     callback_query?: { from?: { id: number }; message?: { chat?: { id: number } } };
-  }
+  },
+  onDbError?: (err: unknown) => Promise<void> | void
 ): Promise<boolean> {
   const tgUserId =
     update.message?.from?.id ?? update.callback_query?.from?.id ?? null;
   const chatId =
     update.message?.chat?.id ?? update.callback_query?.message?.chat?.id ?? null;
 
-  const res = await db
-    .prepare(
-      `INSERT OR IGNORE INTO inara_tg_updates (update_id, telegram_user_id, chat_id, received_at)
-       VALUES (?, ?, ?, ?)`
-    )
-    .bind(
-      update.update_id,
-      tgUserId !== null ? String(tgUserId) : null,
-      chatId !== null ? String(chatId) : null,
-      new Date().toISOString()
-    )
-    .run();
+  try {
+    const res = await db
+      .prepare(
+        `INSERT OR IGNORE INTO inara_tg_updates (update_id, telegram_user_id, chat_id, received_at)
+         VALUES (?, ?, ?, ?)`
+      )
+      .bind(
+        update.update_id,
+        tgUserId !== null ? String(tgUserId) : null,
+        chatId !== null ? String(chatId) : null,
+        new Date().toISOString()
+      )
+      .run();
 
-  return Number(res.meta?.changes ?? 0) > 0;
+    return Number(res.meta?.changes ?? 0) > 0;
+  } catch (err) {
+    await onDbError?.(err);
+    // Do not drop updates if dedupe table write fails transiently.
+    return true;
+  }
 }
 
 export async function resolvePendingActionAtomic(

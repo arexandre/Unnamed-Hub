@@ -15,12 +15,23 @@ import { loadHouseholdAvailability } from '../db/calendarService';
 import { loadUserAllowedModules } from '../db/policiesService';
 import { getLogicalDate } from '../time';
 import { formatSaoPauloHhmm } from '../timeWindows';
+import { fetchWeatherForCity } from '../avenca/weather';
+import { getWorkerEnv } from '../db/d1';
+import {
+  loadAutoTaskRules,
+  loadCachedTelegramBotMeta,
+  loadHouseWeatherCity,
+  materializeDueAutoTasks,
+  saveCachedTelegramBotMeta,
+} from './autoTasks';
+import { computeHouseScore } from './houseScore';
 import {
   createHouseExpense,
   createInaraTaskV2,
   createTelegramLinkCode,
   getLatestDailyJournal,
   getOrInitHouseSettings,
+  listDailyJournals,
   listHouseExpensesAndSettlement,
   listInaraTasksV2,
   listResidentStats,
@@ -33,6 +44,8 @@ import {
 } from './inaraRepo';
 import type { BoardStatus } from './roundRobin';
 import { parseCurrencyToCents } from './settlement';
+import { getTelegramMe } from './telegramClient';
+import { buildTelegramDeepLink } from './telegramGuards';
 
 export type InaraV2Mode = 'full' | 'resident';
 
@@ -103,6 +116,16 @@ export async function handleInaraV2OverviewGet(
   const todayIso = getLogicalDate(now);
   const nowHhmm = formatSaoPauloHhmm(now);
 
+  const weatherCity = await loadHouseWeatherCity(auth.db);
+  const weather = await fetchWeatherForCity({ city: weatherCity }).catch(() => null);
+  const rainPct = weather?.precipitationProbabilityPct ?? 0;
+
+  // Safe idempotent lazy materialization of today's due auto-tasks
+  await materializeDueAutoTasks(auth.db, todayIso, {
+    actorUserId: auth.user.id,
+    rainProbabilityPct: rainPct,
+  }).catch(() => null);
+
   const [
     tasks,
     shoppingRows,
@@ -113,7 +136,12 @@ export async function handleInaraV2OverviewGet(
     shortcuts,
     routines,
     dailyJournal,
+    dailyJournals,
     householdAvailability,
+    autoTaskRules,
+    botMeta,
+    recurringBillsRes,
+    pendingHouseholdTxRes,
   ] = await Promise.all([
     listInaraTasksV2(auth.db, { includeArchived: false }),
     auth.db
@@ -168,8 +196,77 @@ export async function handleInaraV2OverviewGet(
     listShortcuts(auth.db),
     listRoutines(auth.db),
     getLatestDailyJournal(auth.db),
+    listDailyJournals(auth.db, 14),
     loadHouseholdAvailability(auth.db, todayIso, nowHhmm).catch(() => []),
+    loadAutoTaskRules(auth.db),
+    loadCachedTelegramBotMeta(auth.db),
+    mode === 'full'
+      ? auth.db
+          .prepare(
+            `SELECT id, title, category, amount_cents, due_day, split_count
+               FROM finance_recurring_bills
+              WHERE user_id = ? AND is_household = 1 AND is_active = 1
+              ORDER BY due_day ASC
+              LIMIT 20`
+          )
+          .bind(auth.user.id)
+          .all<{
+            id: string;
+            title: string;
+            category: string;
+            amount_cents: number;
+            due_day: number;
+            split_count: number;
+          }>()
+          .catch(() => ({ results: [] }))
+      : Promise.resolve({ results: [] }),
+    mode === 'full'
+      ? auth.db
+          .prepare(
+            `SELECT id, title, category, amount_cents, tx_date, status
+               FROM finance_transactions
+              WHERE user_id = ? AND is_household = 1 AND deleted_at IS NULL AND status = 'pending'
+              ORDER BY tx_date ASC
+              LIMIT 15`
+          )
+          .bind(auth.user.id)
+          .all<{
+            id: string;
+            title: string;
+            category: string;
+            amount_cents: number;
+            tx_date: string;
+            status: string;
+          }>()
+          .catch(() => ({ results: [] }))
+      : Promise.resolve({ results: [] }),
   ]);
+
+  const mappedShopping = (shoppingRows.results ?? []).map((r) => ({
+    id: r.id,
+    name: r.name,
+    category: r.category,
+    quantity: r.quantity ?? '',
+    isChecked: r.is_checked === 1,
+    isRecurring: r.is_recurring === 1,
+    urgency: r.urgency ?? 'Normal',
+    estimatedPriceCents: Number(r.estimated_price_cents ?? 0),
+    notes: r.meta_notes ?? '',
+    deadlineDate: r.deadline_date ?? null,
+    updatedAt: r.updated_at,
+  }));
+
+  const houseScore = computeHouseScore({
+    todayIso,
+    tasks: tasks.map((t) => ({ boardStatus: t.boardStatus, dueDate: t.dueDate })),
+    autoTaskRules,
+    shopping: mappedShopping.map((s) => ({
+      isChecked: s.isChecked,
+      urgency: s.urgency,
+    })),
+    totalPendingExpensesCents: expenseData.settlement.totalPendingCents,
+    pendingExpensesCount: expenseData.expenses.filter((e) => e.status === 'pending').length,
+  });
 
   return NextResponse.json({
     ok: true,
@@ -179,19 +276,7 @@ export async function handleInaraV2OverviewGet(
       role: auth.user.role,
     },
     tasks,
-    shopping: (shoppingRows.results ?? []).map((r) => ({
-      id: r.id,
-      name: r.name,
-      category: r.category,
-      quantity: r.quantity ?? '',
-      isChecked: r.is_checked === 1,
-      isRecurring: r.is_recurring === 1,
-      urgency: r.urgency ?? 'Normal',
-      estimatedPriceCents: Number(r.estimated_price_cents ?? 0),
-      notes: r.meta_notes ?? '',
-      deadlineDate: r.deadline_date ?? null,
-      updatedAt: r.updated_at,
-    })),
+    shopping: mappedShopping,
     notes: (notesRows.results ?? []).map((n) => ({
       id: n.id,
       title: n.title ?? '',
@@ -209,6 +294,30 @@ export async function handleInaraV2OverviewGet(
     shortcuts,
     routines,
     dailyJournal,
+    dailyJournals,
+    houseScore,
+    weatherCity,
+    weather,
+    autoTaskRules,
+    telegramBotUsername: botMeta?.username ?? null,
+    householdBills: {
+      recurring: (recurringBillsRes.results ?? []).map((b) => ({
+        id: b.id,
+        title: b.title,
+        category: b.category,
+        amountCents: Number(b.amount_cents ?? 0),
+        dueDay: Number(b.due_day ?? 1),
+        splitCount: Number(b.split_count ?? 1),
+      })),
+      pendingTransactions: (pendingHouseholdTxRes.results ?? []).map((tx) => ({
+        id: tx.id,
+        title: tx.title,
+        category: tx.category,
+        amountCents: Number(tx.amount_cents ?? 0),
+        txDate: tx.tx_date,
+        status: tx.status,
+      })),
+    },
     householdAvailability: householdAvailability.map((a) => ({
       userId: a.userId,
       displayName: a.displayName,
@@ -304,7 +413,29 @@ export async function handleInaraTelegramLinkPost(
   if (!auth.ok) return auth.response;
 
   const link = await createTelegramLinkCode(auth.db, auth.user.id);
-  return NextResponse.json({ ok: true, ...link });
+  let botUsername = (await loadCachedTelegramBotMeta(auth.db))?.username ?? null;
+
+  if (!botUsername) {
+    const env = await getWorkerEnv();
+    const botToken =
+      typeof env.TELEGRAM_BOT_TOKEN === 'string' && env.TELEGRAM_BOT_TOKEN.trim()
+        ? env.TELEGRAM_BOT_TOKEN.trim()
+        : process.env.TELEGRAM_BOT_TOKEN?.trim();
+    if (botToken) {
+      const me = await getTelegramMe({ token: botToken, db: auth.db }).catch(() => null);
+      if (me?.ok && me.bot.username) {
+        botUsername = me.bot.username;
+        await saveCachedTelegramBotMeta(
+          auth.db,
+          { username: me.bot.username, firstName: me.bot.firstName || 'Inara' },
+          auth.user.id
+        ).catch(() => null);
+      }
+    }
+  }
+
+  const deepLink = buildTelegramDeepLink(botUsername, link.code);
+  return NextResponse.json({ ok: true, ...link, botUsername, deepLink });
 }
 
 export {

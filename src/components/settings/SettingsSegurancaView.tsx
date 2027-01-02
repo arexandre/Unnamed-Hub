@@ -47,6 +47,22 @@ interface TelegramBotLogRow {
 interface TelegramDebugStatus {
   botTokenConfigured: boolean;
   webhookSecretConfigured: boolean;
+  botUsername?: string | null;
+  botName?: string | null;
+  expectedWebhookUrl?: string;
+  webhookMatchesOrigin?: boolean;
+  webhookUrl?: string | null;
+  hasCustomCertificate?: boolean;
+  pendingUpdateCount?: number;
+  lastErrorDate?: number | null;
+  lastErrorMessage?: string | null;
+  ipAddress?: string | null;
+  telegramApiError?: string | null;
+  linkedResidents?: Array<{
+    userId: string;
+    displayName: string;
+    telegramUsername: string;
+  }>;
   logs: TelegramBotLogRow[];
 }
 
@@ -60,6 +76,8 @@ export function SettingsSegurancaView() {
   const [tgLevelFilter, setTgLevelFilter] = useState('');
   const [tgCategoryFilter, setTgCategoryFilter] = useState('');
   const [tgRegistering, setTgRegistering] = useState(false);
+  const [tgTestUserId, setTgTestUserId] = useState('');
+  const [tgTestingSend, setTgTestingSend] = useState(false);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [tone, setTone] = useState<'ok' | 'err'>('ok');
@@ -406,7 +424,7 @@ export function SettingsSegurancaView() {
         <Card>
           <div className={styles.cardBody}>
             <SectionHeader
-              title="Inara Telegram Bot v2 (Debug & Webhook)"
+              title="Inara Telegram Bot v3 (Diagnóstico ao vivo & Webhook)"
               action={
                 <Button
                   size="sm"
@@ -425,6 +443,7 @@ export function SettingsSegurancaView() {
                       };
                       if (res.ok && d.ok) {
                         show(`Webhook registrado: ${d.webhookUrl}`);
+                        await loadTgStatus(tgLevelFilter, tgCategoryFilter);
                       } else {
                         show(d.error ?? 'Falha ao registrar webhook.', 'err');
                       }
@@ -451,6 +470,88 @@ export function SettingsSegurancaView() {
                   {tgStatus?.webhookSecretConfigured ? 'Configurada' : 'Ausente'}
                 </span>
               </div>
+              <div className={styles.diagBox}>
+                <span className={styles.diagLabel}>Bot (getMe)</span>
+                <span className={styles.diagValue}>
+                  {tgStatus?.botUsername
+                    ? `@${tgStatus.botUsername} (${tgStatus.botName || 'Inara'})`
+                    : tgStatus?.telegramApiError
+                      ? `Erro: ${tgStatus.telegramApiError}`
+                      : '—'}
+                </span>
+              </div>
+              <div className={styles.diagBox}>
+                <span className={styles.diagLabel}>Webhook URL</span>
+                <span className={styles.diagValue}>
+                  {tgStatus?.webhookUrl
+                    ? `${tgStatus.webhookMatchesOrigin ? '✅ Bate com produção' : '⚠️ URL diferente'} · ${tgStatus.webhookUrl}`
+                    : 'Não registrado'}
+                </span>
+              </div>
+              <div className={styles.diagBox}>
+                <span className={styles.diagLabel}>Updates pendentes / IP</span>
+                <span className={styles.diagValue}>
+                  {tgStatus?.pendingUpdateCount ?? 0} pendente(s)
+                  {tgStatus?.ipAddress ? ` · IP ${tgStatus.ipAddress}` : ''}
+                </span>
+              </div>
+              <div className={styles.diagBox}>
+                <span className={styles.diagLabel}>Último erro do Telegram</span>
+                <span className={styles.diagValue}>
+                  {tgStatus?.lastErrorMessage
+                    ? `${tgStatus.lastErrorMessage}${
+                        tgStatus.lastErrorDate
+                          ? ` (${new Date(tgStatus.lastErrorDate * 1000).toLocaleString('pt-BR')})`
+                          : ''
+                      }`
+                    : 'Nenhum erro reportado'}
+                </span>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 12 }}>
+              <select
+                value={tgTestUserId}
+                onChange={(e) => setTgTestUserId(e.target.value)}
+                aria-label="Morador para teste de envio"
+              >
+                <option value="">Primeiro morador vinculado</option>
+                {(tgStatus?.linkedResidents ?? []).map((r) => (
+                  <option key={r.userId} value={r.userId}>
+                    {r.displayName} {r.telegramUsername ? `(${r.telegramUsername})` : ''}
+                  </option>
+                ))}
+              </select>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={tgTestingSend || (tgStatus?.linkedResidents?.length ?? 0) === 0}
+                onClick={async () => {
+                  setTgTestingSend(true);
+                  try {
+                    const res = await fetch('/api/admin/inara/telegram/test-message', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ userId: tgTestUserId || undefined }),
+                    });
+                    const d = (await res.json()) as {
+                      ok?: boolean;
+                      sentTo?: string;
+                      error?: string;
+                    };
+                    if (res.ok && d.ok) {
+                      show(`Mensagem de teste enviada para ${d.sentTo}!`);
+                      await loadTgStatus(tgLevelFilter, tgCategoryFilter);
+                    } else {
+                      show(d.error ?? 'Falha ao enviar mensagem de teste.', 'err');
+                    }
+                  } finally {
+                    setTgTestingSend(false);
+                  }
+                }}
+              >
+                {tgTestingSend ? 'Enviando teste...' : 'Testar envio no Telegram'}
+              </Button>
             </div>
 
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>

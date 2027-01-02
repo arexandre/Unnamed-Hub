@@ -1,5 +1,5 @@
-import { InaraView } from '@/modules/inara/InaraView';
+import { redirect } from 'next/navigation';
 
-export default function InaraAcertoPage() {
-  return <InaraView initialTab="settlement" />;
+export default function InaraAcertoRedirectPage() {
+  redirect('/inara/financas');
 }
