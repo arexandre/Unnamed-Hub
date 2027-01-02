@@ -12,17 +12,23 @@ import type { D1AvencaLog, D1AvencaStep } from '../sprint4/types';
 import {
   DEFAULT_FACE_ZONES,
   type ActivePlayerStepState,
+  type AssessmentKind,
+  type AvencaAssessment,
   type AvencaContextEntry,
+  type AvencaDailyMission,
   type AvencaMedication,
   type AvencaPlaylist,
   type AvencaProductFull,
   type AvencaProfileState,
+  type AvencaSharedConnection,
   type AvencaSosCrisis,
+  type AvencaSosLog,
   type AvencaVitalityLog,
   type BodyZone,
   type CyclePhase,
   type EventPrepState,
   type FaceZonesMap,
+  type GuardianAssessmentReport,
   type HormonalProfile,
   type HotShowerSensitivity,
   type PaoMonths,
@@ -68,6 +74,7 @@ interface ProfileRow {
   face_zones_json: string;
   event_prep_json: string;
   last_quick_checkin_json: string;
+  master_anamnesis_json: string;
   active_player_step_json: string;
   read_notification_ids_json: string;
   updated_at: string;
@@ -119,6 +126,7 @@ export async function ensureAvencaProfile(
       faceZones: { ...DEFAULT_FACE_ZONES },
       eventPrep: {},
       lastQuickCheckin: {},
+      masterAnamnesis: {},
       activePlayerStep: {},
       readNotificationIds: [],
       updatedAt: nowIso,
@@ -153,6 +161,7 @@ export async function ensureAvencaProfile(
     faceZones: { ...DEFAULT_FACE_ZONES, ...parsedZones },
     eventPrep: safeJsonParse<EventPrepState>(row.event_prep_json, {}),
     lastQuickCheckin: safeJsonParse<QuickCheckinSnapshot>(row.last_quick_checkin_json, {}),
+    masterAnamnesis: safeJsonParse<Record<string, unknown>>(row.master_anamnesis_json, {}),
     activePlayerStep: safeJsonParse<ActivePlayerStepState>(row.active_player_step_json, {}),
     readNotificationIds: safeJsonParse<string[]>(row.read_notification_ids_json, []),
     updatedAt: row.updated_at,
@@ -619,7 +628,8 @@ export async function loadUserMedications(
 
 export async function loadRecentVitalityAndContext(
   db: D1Database,
-  userId: string
+  userId: string,
+  vitalityLimit = 30
 ): Promise<{
   vitalityLogs: AvencaVitalityLog[];
   contextEntries: AvencaContextEntry[];
@@ -631,9 +641,9 @@ export async function loadRecentVitalityAndContext(
            FROM avenca_vitality_logs
           WHERE user_id = ? AND deleted_at IS NULL
           ORDER BY created_at DESC
-          LIMIT 30`
+          LIMIT ?`
       )
-      .bind(userId)
+      .bind(userId, vitalityLimit)
       .all<{
         id: string;
         user_id: string;
@@ -645,11 +655,11 @@ export async function loadRecentVitalityAndContext(
       }>(),
     db
       .prepare(
-        `SELECT id, user_id, raw_text, stress_level, extracted_tags_json, biological_insight, created_at
+        `SELECT id, user_id, raw_text, stress_level, extracted_tags_json, biological_insight, metrics_json, pulse_payload_json, created_at
            FROM avenca_context_entries
           WHERE user_id = ?
           ORDER BY created_at DESC
-          LIMIT 10`
+          LIMIT 20`
       )
       .bind(userId)
       .all<{
@@ -659,6 +669,8 @@ export async function loadRecentVitalityAndContext(
         stress_level: number;
         extracted_tags_json: string;
         biological_insight: string;
+        metrics_json: string;
+        pulse_payload_json: string;
         created_at: string;
       }>(),
   ]);
@@ -680,7 +692,259 @@ export async function loadRecentVitalityAndContext(
       stressLevel: Number(r.stress_level ?? 3),
       extractedTags: safeJsonParse<string[]>(r.extracted_tags_json, []),
       biologicalInsight: r.biological_insight ?? '',
+      metrics: safeJsonParse<Record<string, unknown>>(r.metrics_json, {}),
+      pulsePayload: safeJsonParse<Record<string, unknown>>(r.pulse_payload_json, {}),
       createdAt: r.created_at,
     })),
   };
+}
+
+export async function loadUserAssessments(
+  db: D1Database,
+  userId: string
+): Promise<AvencaAssessment[]> {
+  const res = await db
+    .prepare(
+      `SELECT id, user_id, kind, title, summary, metrics_json, guardian_report_json,
+              accepted_cultivation_pact, submitted_at, created_at
+         FROM avenca_assessments
+        WHERE user_id = ?
+        ORDER BY submitted_at DESC, created_at DESC
+        LIMIT 50`
+    )
+    .bind(userId)
+    .all<{
+      id: string;
+      user_id: string;
+      kind: AssessmentKind;
+      title: string;
+      summary: string;
+      metrics_json: string;
+      guardian_report_json: string;
+      accepted_cultivation_pact: number;
+      submitted_at: string;
+      created_at: string;
+    }>();
+
+  return (res.results ?? []).map((r) => ({
+    id: r.id,
+    userId: r.user_id,
+    kind: r.kind,
+    title: r.title,
+    summary: r.summary ?? '',
+    metrics: safeJsonParse<Record<string, unknown>>(r.metrics_json, {}),
+    guardianReport: safeJsonParse<GuardianAssessmentReport>(r.guardian_report_json, {
+      diagnosticoBarreira: '',
+      planoAcao7Dias: [],
+      alertasQuimicos: [],
+    }),
+    acceptedCultivationPact: r.accepted_cultivation_pact === 1,
+    submittedAt: r.submitted_at,
+    createdAt: r.created_at,
+  }));
+}
+
+export async function loadDailyMissions(
+  db: D1Database,
+  userId: string,
+  missionDate: string
+): Promise<AvencaDailyMission[]> {
+  const res = await db
+    .prepare(
+      `SELECT id, user_id, mission_key, title, points, icon, completed, mission_date, completed_at, created_at
+         FROM avenca_daily_missions
+        WHERE user_id = ? AND mission_date = ?
+        ORDER BY created_at ASC`
+    )
+    .bind(userId, missionDate)
+    .all<{
+      id: string;
+      user_id: string;
+      mission_key: string;
+      title: string;
+      points: number;
+      icon: 'sun' | 'droplets' | 'moon';
+      completed: number;
+      mission_date: string;
+      completed_at: string | null;
+      created_at: string;
+    }>();
+
+  return (res.results ?? []).map((r) => ({
+    id: r.id,
+    userId: r.user_id,
+    missionKey: r.mission_key,
+    title: r.title,
+    points: Number(r.points ?? 10),
+    icon: r.icon ?? 'sun',
+    completed: r.completed === 1,
+    missionDate: r.mission_date,
+    completedAt: r.completed_at,
+    createdAt: r.created_at,
+  }));
+}
+
+export async function syncWellnessMissionsToDb(
+  db: D1Database,
+  userId: string,
+  missionDate: string,
+  missions: ReadonlyArray<{
+    missionKey: string;
+    title: string;
+    points: number;
+    icon: 'sun' | 'droplets' | 'moon';
+    completed: boolean;
+  }>
+): Promise<AvencaDailyMission[]> {
+  const nowIso = new Date().toISOString();
+  const existing = await loadDailyMissions(db, userId, missionDate);
+  const existingByKey = new Map(existing.map((m) => [m.missionKey, m]));
+
+  for (const m of missions) {
+    const prev = existingByKey.get(m.missionKey);
+    const shouldComplete = m.completed || Boolean(prev?.completed);
+    const completedAt = shouldComplete ? prev?.completedAt ?? nowIso : null;
+    if (!prev) {
+      await db
+        .prepare(
+          `INSERT OR IGNORE INTO avenca_daily_missions
+             (id, user_id, mission_key, title, points, icon, completed, mission_date, completed_at, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .bind(
+          createId('avm'),
+          userId,
+          m.missionKey,
+          m.title,
+          m.points,
+          m.icon,
+          shouldComplete ? 1 : 0,
+          missionDate,
+          completedAt,
+          nowIso
+        )
+        .run();
+    } else if (shouldComplete && !prev.completed) {
+      await db
+        .prepare(
+          `UPDATE avenca_daily_missions
+              SET completed = 1, completed_at = ?
+            WHERE id = ? AND user_id = ?`
+        )
+        .bind(nowIso, prev.id, userId)
+        .run();
+      await recordVitalityLog(db, {
+        userId,
+        actionType: 'daily_mission',
+        points: m.points,
+        loggedDate: missionDate,
+        createdAt: nowIso,
+      });
+      await db
+        .prepare(
+          `UPDATE avenca_profiles
+              SET plant_points = plant_points + ?, updated_at = ?
+            WHERE user_id = ?`
+        )
+        .bind(m.points, nowIso, userId)
+        .run();
+    }
+  }
+
+  return loadDailyMissions(db, userId, missionDate);
+}
+
+export async function loadSosLogsPaginated(
+  db: D1Database,
+  userId: string,
+  page = 1,
+  limit = 10
+): Promise<{ logs: AvencaSosLog[]; total: number; page: number; totalPages: number }> {
+  const safeLimit = Math.max(1, Math.min(50, limit));
+  const safePage = Math.max(1, page);
+  const offset = (safePage - 1) * safeLimit;
+
+  const [countRow, rowsRes] = await Promise.all([
+    db
+      .prepare('SELECT COUNT(*) AS total FROM avenca_sos_logs WHERE user_id = ?')
+      .bind(userId)
+      .first<{ total: number }>(),
+    db
+      .prepare(
+        `SELECT id, crisis_id, user_id, target_zone, severity, symptoms_json, what_happened,
+                duration_label, note, clinical_payload_json, created_at
+           FROM avenca_sos_logs
+          WHERE user_id = ?
+          ORDER BY created_at DESC
+          LIMIT ? OFFSET ?`
+      )
+      .bind(userId, safeLimit, offset)
+      .all<{
+        id: string;
+        crisis_id: string | null;
+        user_id: string;
+        target_zone: 'face' | 'body';
+        severity: number;
+        symptoms_json: string;
+        what_happened: string;
+        duration_label: string;
+        note: string;
+        clinical_payload_json: string;
+        created_at: string;
+      }>(),
+  ]);
+
+  const total = Number(countRow?.total ?? 0);
+  const totalPages = Math.max(1, Math.ceil(total / safeLimit));
+
+  const logs: AvencaSosLog[] = (rowsRes.results ?? []).map((r) => ({
+    id: r.id,
+    crisisId: r.crisis_id,
+    userId: r.user_id,
+    targetZone: r.target_zone,
+    severity: Number(r.severity ?? 1),
+    symptoms: safeJsonParse<string[]>(r.symptoms_json, []),
+    whatHappened: r.what_happened ?? '',
+    durationLabel: r.duration_label ?? '',
+    note: r.note ?? '',
+    clinicalPayload: safeJsonParse<Record<string, unknown>>(r.clinical_payload_json, {}),
+    createdAt: r.created_at,
+  }));
+
+  return { logs, total, page: safePage, totalPages };
+}
+
+export async function loadSharedConnections(
+  db: D1Database,
+  userId: string
+): Promise<AvencaSharedConnection[]> {
+  const res = await db
+    .prepare(
+      `SELECT id, user_id, friend_user_id, friend_name, friend_skin_type, notes, status, created_at
+         FROM avenca_shared_connections
+        WHERE user_id = ? AND status != 'revoked'
+        ORDER BY created_at DESC`
+    )
+    .bind(userId)
+    .all<{
+      id: string;
+      user_id: string;
+      friend_user_id: string | null;
+      friend_name: string;
+      friend_skin_type: SkinType;
+      notes: string;
+      status: 'pending' | 'accepted' | 'revoked';
+      created_at: string;
+    }>();
+
+  return (res.results ?? []).map((r) => ({
+    id: r.id,
+    userId: r.user_id,
+    friendUserId: r.friend_user_id,
+    friendName: r.friend_name,
+    friendSkinType: r.friend_skin_type ?? 'mista',
+    notes: r.notes ?? '',
+    status: r.status ?? 'accepted',
+    createdAt: r.created_at,
+  }));
 }
