@@ -13,6 +13,7 @@ import { Input, Select } from '@/components/ui/Input';
 import { ProgressBar } from '@/components/ui/ProgressBar';
 import { Sheet } from '@/components/ui/Sheet';
 import styles from './Goals.module.scss';
+import { HubLoadingScreen } from '@/components/ui/HubLoadingScreen';
 
 type StatusFilter = 'active' | 'completed' | 'archived' | 'all';
 type ModuleFilter = 'all' | GoalModuleKey;
@@ -252,9 +253,7 @@ export function GoalsView() {
         {error ? <p className={styles.errorText}>{error}</p> : null}
 
         {loading ? (
-          <Card>
-            <p className={styles.goalMeta}>Carregando metas...</p>
-          </Card>
+          <HubLoadingScreen variant="panel" label="Carregando metas..." onRetry={() => void loadGoals()} />
         ) : filtered.length === 0 ? (
           <EmptyState
             title="Nenhuma meta neste filtro"

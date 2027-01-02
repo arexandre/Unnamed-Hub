@@ -11,7 +11,7 @@ const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-core-test-'));
 async function main() {
   try {
     execSync(
-      `npx tsc src/core/types.ts src/core/time.ts src/core/streak.ts src/core/modules/registry.ts src/core/finances/money.ts src/core/ai/config.ts src/core/auth/types.ts src/core/auth/policies.ts src/core/auth/permissions.ts src/core/auth/secrets.ts src/core/auth/session.ts src/core/auth/pinHash.ts src/core/auth/d1AuthRules.ts src/core/appearance/googleFonts.ts src/core/appearance/presets.ts src/core/timeWindows.ts src/core/cron/schedule.ts src/core/settings/catalog.ts src/core/settings/cascade.ts src/core/sprint2/progress.ts src/core/sprint2/academia.ts src/core/sprint2/leitura.ts src/core/sprint2/companero.ts src/core/sprint3/inara.ts src/core/sprint3/calendar.ts src/core/sprint4/avenca.ts src/core/avenca/types.ts src/core/avenca/navigation.ts src/core/avenca/activesCompendium.ts src/core/avenca/interactionMatrix.ts src/core/avenca/clinicalEngine.ts src/core/avenca/clinicalTriage.ts src/core/avenca/assessmentsEngine.ts src/core/avenca/weather.ts src/core/avenca/statsEngine.ts src/core/avenca/labNotifications.ts src/core/avenca/productCatalog.ts src/core/avenca/purchaseAdvisor.ts src/core/avenca/contextualTips.ts src/core/rules/moduleRules.ts src/core/calendar/recurrence.ts src/core/calendar/availabilityEngine.ts src/core/calendar/ics.ts --outDir "${outDir}" --module commonjs --target ES2022 --moduleResolution node --esModuleInterop --strict --skipLibCheck`,
+      `npx tsc src/core/types.ts src/core/time.ts src/core/streak.ts src/core/modules/registry.ts src/core/finances/money.ts src/core/ai/config.ts src/core/auth/types.ts src/core/auth/policies.ts src/core/auth/permissions.ts src/core/auth/secrets.ts src/core/auth/session.ts src/core/auth/pinHash.ts src/core/auth/d1AuthRules.ts src/core/appearance/googleFonts.ts src/core/appearance/presets.ts src/core/appearance/bootScript.ts src/core/ui/loadingTiming.ts src/core/timeWindows.ts src/core/cron/schedule.ts src/core/settings/catalog.ts src/core/settings/cascade.ts src/core/sprint2/progress.ts src/core/sprint2/academia.ts src/core/sprint2/leitura.ts src/core/sprint2/companero.ts src/core/sprint3/inara.ts src/core/sprint3/calendar.ts src/core/sprint4/avenca.ts src/core/avenca/types.ts src/core/avenca/navigation.ts src/core/avenca/activesCompendium.ts src/core/avenca/interactionMatrix.ts src/core/avenca/clinicalEngine.ts src/core/avenca/clinicalTriage.ts src/core/avenca/assessmentsEngine.ts src/core/avenca/weather.ts src/core/avenca/statsEngine.ts src/core/avenca/labNotifications.ts src/core/avenca/productCatalog.ts src/core/avenca/purchaseAdvisor.ts src/core/avenca/contextualTips.ts src/core/rules/moduleRules.ts src/core/calendar/recurrence.ts src/core/calendar/availabilityEngine.ts src/core/calendar/ics.ts --outDir "${outDir}" --module commonjs --target ES2022 --moduleResolution node --esModuleInterop --strict --skipLibCheck`,
       { stdio: 'inherit' }
     );
 
@@ -1889,7 +1889,44 @@ async function main() {
     assert.equal(findActiveModuleByPathname('/apps'), null);
     assert.equal(findActiveModuleByPathname('/'), null);
 
-    console.log('CORE_TESTS_PASSED (48 suites)');
+    // Loading screen timing + boot script
+    const {
+      resolveLoadingDelay,
+      isLoadingSlow,
+      sanitizeHexColor,
+      LOADING_SLOW_AFTER_MS,
+    } = require(path.join(outDir, 'ui', 'loadingTiming.js'));
+    assert.equal(resolveLoadingDelay('fullscreen'), 0);
+    assert.equal(resolveLoadingDelay('panel'), 150);
+    assert.equal(resolveLoadingDelay('panel', 0), 0);
+    assert.equal(resolveLoadingDelay('fullscreen', 300), 300);
+    assert.equal(resolveLoadingDelay('panel', -5), 150);
+    assert.equal(LOADING_SLOW_AFTER_MS, 9000);
+    assert.equal(isLoadingSlow(8999), false);
+    assert.equal(isLoadingSlow(9000), true);
+    assert.equal(sanitizeHexColor('#FAF2E3'), '#FAF2E3');
+    assert.equal(sanitizeHexColor('red; background:url(x)'), null);
+    assert.equal(sanitizeHexColor(42), null);
+
+    const vm = require('node:vm');
+    const { buildAppearanceBootScript } = require(path.join(outDir, 'appearance', 'bootScript.js'));
+    const { APPEARANCE_CACHE_KEY } = require(path.join(outDir, 'appearance', 'presets.js'));
+    function runBoot(cacheValue) {
+      const props = {};
+      const ctx = {
+        localStorage: { getItem: (k) => (k === APPEARANCE_CACHE_KEY ? cacheValue : null) },
+        document: { documentElement: { style: { setProperty: (k, v) => (props[k] = v) } } },
+      };
+      vm.runInNewContext(buildAppearanceBootScript(), ctx);
+      return props;
+    }
+    assert.equal(runBoot(JSON.stringify({ palettePreset: 'botanical', customColors: {} }))['--bg-canvas'], '#F4F5EE');
+    assert.equal(runBoot(JSON.stringify({ palettePreset: 'botanical', customColors: { bgCanvas: '#112233' } }))['--bg-canvas'], '#112233');
+    assert.equal(runBoot(JSON.stringify({ customColors: { bgCanvas: 'url(javascript:1)' } }))['--bg-canvas'], undefined);
+    assert.deepEqual(runBoot('{not json'), {});
+    assert.deepEqual(runBoot(null), {});
+
+    console.log('CORE_TESTS_PASSED (49 suites)');
   } finally {
     fs.rmSync(outDir, { recursive: true, force: true });
   }

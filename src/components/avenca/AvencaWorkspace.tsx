@@ -68,6 +68,7 @@ import { ProductBottle } from './ProductBottle';
 import { ProfilePanel } from './profile/ProfilePanel';
 import { AvencaSosPanel } from './sos/AvencaSosPanel';
 import styles from './Avenca.module.scss';
+import { HubLoadingScreen } from '@/components/ui/HubLoadingScreen';
 
 const PULSE_TRIGGERS = [
   'Banho muito quente',
@@ -530,7 +531,7 @@ export function AvencaWorkspace({
         ) : null}
 
         {loading && !data ? (
-          <p className={styles.statusNote}>Carregando Avenca...</p>
+          <HubLoadingScreen variant="panel" label="Abrindo Avenca..." onRetry={() => void loadData()} />
         ) : activeSubview === 'sos' && profile ? (
           <AvencaSosPanel
             profile={profile}

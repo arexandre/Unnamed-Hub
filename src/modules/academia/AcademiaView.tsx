@@ -20,6 +20,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Input, Textarea } from '@/components/ui/Input';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import styles from './Academia.module.scss';
+import { HubLoadingScreen } from '@/components/ui/HubLoadingScreen';
 
 function slotLabel(slot: WorkoutSlotKey): string {
   return WORKOUT_SLOTS.find((s) => s.key === slot)?.label ?? slot;
@@ -307,9 +308,7 @@ export function AcademiaView() {
         {error ? <p className={styles.errorText}>{error}</p> : null}
 
         {loading && !data ? (
-          <Card>
-            <p className={styles.meta}>Carregando dados da Academia...</p>
-          </Card>
+          <HubLoadingScreen variant="panel" label="Carregando Academia..." onRetry={() => void loadData()} />
         ) : tab === 'dia' ? (
           <div className={styles.grid}>
             <div className={styles.column}>

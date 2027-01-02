@@ -13,6 +13,7 @@ import { SectionHeader } from '@/components/ui/SectionHeader';
 import { Sheet } from '@/components/ui/Sheet';
 import { Toggle } from '@/components/ui/Toggle';
 import styles from './AiCenterView.module.scss';
+import { HubLoadingScreen } from '@/components/ui/HubLoadingScreen';
 
 type AiTab = 'suggestions' | 'schedule' | 'memory';
 
@@ -231,7 +232,7 @@ function AdminAiMonitorPanel() {
         {errorMsg ? <p className={styles.errorBanner}>{errorMsg}</p> : null}
 
         {loading && !data ? (
-          <EmptyState title="Carregando métricas..." description="Lendo status e logs de uso da IA." />
+          <HubLoadingScreen variant="panel" label="Carregando métricas..." onRetry={() => void loadAdminAi()} />
         ) : data ? (
           <>
             <div className={styles.kpiGrid}>

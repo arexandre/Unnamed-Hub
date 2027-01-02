@@ -17,6 +17,7 @@ import { ProgressBar } from '@/components/ui/ProgressBar';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { Sheet } from '@/components/ui/Sheet';
 import styles from './Leitura.module.scss';
+import { HubLoadingScreen } from '@/components/ui/HubLoadingScreen';
 
 type ShelfTab = 'reading' | 'want' | 'done';
 
@@ -509,9 +510,7 @@ export function LeituraView() {
             </div>
 
             {loading && !data ? (
-              <Card>
-                <p className={styles.meta}>Carregando estante...</p>
-              </Card>
+              <HubLoadingScreen variant="panel" label="Carregando estante..." onRetry={() => void loadData()} />
             ) : shelfList.length === 0 ? (
               <EmptyState
                 title="Estante vazia nesta aba"

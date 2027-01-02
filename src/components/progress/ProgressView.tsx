@@ -14,6 +14,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { ProgressBar } from '@/components/ui/ProgressBar';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import styles from './ProgressView.module.scss';
+import { HubLoadingScreen } from '@/components/ui/HubLoadingScreen';
 
 const GOAL_MODULE_LABELS: Record<GoalModuleKey, string> = {
   academia: 'Academia',
@@ -63,11 +64,13 @@ export function ProgressView() {
   if (!progressLoaded && !progressData) {
     return (
       <>
-        <PageHeader title="Progresso" subtitle="Carregando histórico real do D1..." />
+        <PageHeader title="Progresso" subtitle="Ofensiva, 7/30 dias e metas" />
         <div className={styles.page}>
-          <Card>
-            <p className={styles.metricSub}>Sincronizando ofensiva, escudos e metas...</p>
-          </Card>
+          <HubLoadingScreen
+            variant="panel"
+            label="Carregando progresso..."
+            onRetry={() => void refreshProgress()}
+          />
         </div>
       </>
     );
