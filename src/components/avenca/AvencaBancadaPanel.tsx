@@ -12,7 +12,6 @@ import {
   Search,
   ShoppingBag,
   Sparkles,
-  Star,
   Trash2,
 } from 'lucide-react';
 import {
@@ -31,7 +30,6 @@ import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Input, Textarea } from '@/components/ui/Input';
 import { Sheet } from '@/components/ui/Sheet';
-import { Toggle } from '@/components/ui/Toggle';
 import { AddProductSheet } from './AddProductSheet';
 import { ProductBottle } from './ProductBottle';
 import { PurchaseAdvisorSheet } from './PurchaseAdvisorSheet';
@@ -62,7 +60,6 @@ export function AvencaBancadaPanel({
 }: AvencaBancadaPanelProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [zoneFilter, setZoneFilter] = useState<BancadaFilter>('all');
-  const [onlyShared, setOnlyShared] = useState(false);
 
   const [productSheetOpen, setProductSheetOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<AvencaProductFull | null>(null);
@@ -91,7 +88,6 @@ export function AvencaBancadaPanel({
           return false;
         }
       }
-      if (onlyShared && !p.isShared) return false;
       if (!q) return true;
       return (
         p.name.toLowerCase().includes(q) ||
@@ -100,7 +96,7 @@ export function AvencaBancadaPanel({
         p.keyActives.some((k) => k.toLowerCase().includes(q))
       );
     });
-  }, [products, searchQuery, zoneFilter, onlyShared]);
+  }, [products, searchQuery, zoneFilter]);
 
   async function handleRestock(productId: string) {
     try {
@@ -115,21 +111,6 @@ export function AvencaBancadaPanel({
       }
     } catch {
       onNotify('Erro ao renovar estoque.', 'alert');
-    }
-  }
-
-  async function handleToggleHolyGrail(p: AvencaProductFull) {
-    try {
-      const res = await fetch(`/api/avenca/products/${encodeURIComponent(p.id)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ isHolyGrail: !p.isHolyGrail }),
-      });
-      if (res.ok) {
-        await onRefresh();
-      }
-    } catch {
-      onNotify('Erro ao atualizar favorito.', 'alert');
     }
   }
 
@@ -276,12 +257,6 @@ export function AvencaBancadaPanel({
               </button>
             ))}
           </div>
-
-          <Toggle
-            checked={onlyShared}
-            onChange={setOnlyShared}
-            label="Mostrar apenas Compartilhados"
-          />
         </div>
       </Card>
 
@@ -412,16 +387,6 @@ export function AvencaBancadaPanel({
                   <div className={styles.productActions}>
                     {!p.quarantined ? (
                       <>
-                        <button
-                          type="button"
-                          className={`${styles.miniBtn} ${
-                            p.isHolyGrail ? styles.miniBtnHoly : ''
-                          }`}
-                          onClick={() => void handleToggleHolyGrail(p)}
-                        >
-                          <Star size={12} aria-hidden="true" />
-                          <span>{p.isHolyGrail ? 'Holy Grail' : 'Favoritar'}</span>
-                        </button>
                         <button
                           type="button"
                           className={`${styles.miniBtn} ${

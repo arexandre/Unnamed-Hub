@@ -164,7 +164,7 @@ export const HUB_MODULES_REGISTRY: readonly HubModuleRegistryEntry[] = [
       { key: 'sos', label: 'SOS', href: '/avenca/sos', iconKey: 'shield_alert', primary: true },
       { key: 'perfil', label: 'Perfil', href: '/avenca/perfil', iconKey: 'user' },
       { key: 'estatisticas', label: 'Estatísticas', href: '/avenca/estatisticas', iconKey: 'bar_chart' },
-      { key: 'amigos', label: 'Amigos', href: '/avenca/amigos', iconKey: 'users' },
+      { key: 'ajustes', label: 'Ajustes', href: '/avenca/ajustes', iconKey: 'settings' },
     ],
     quickActions: [
       {

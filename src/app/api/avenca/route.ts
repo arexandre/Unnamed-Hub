@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requirePersonalAuth } from '@/core/auth/serverAuth';
 import { evaluateWellnessMissions } from '@/core/avenca/assessmentsEngine';
-import { getGuardianPersona } from '@/core/avenca/clinicalEngine';
+import { resolveSolarGuardian } from '@/core/avenca/clinicalEngine';
 import {
   ensureAvencaProfile,
   loadActiveSosCrisis,
@@ -13,6 +13,8 @@ import {
   loadUserProductsFull,
   syncWellnessMissionsToDb,
 } from '@/core/avenca/d1Store';
+import type { AvencaSolarInfo } from '@/core/avenca/types';
+import { fetchWeatherForCity } from '@/core/avenca/weather';
 import { buildAvencaAdherenceGrid, getLogicalWeekday } from '@/core/sprint4/avenca';
 import { getLogicalDate } from '@/core/time';
 
@@ -25,8 +27,6 @@ export async function GET(request: Request) {
   const { user, db } = auth;
   const now = new Date();
   const logicalToday = getLogicalDate(now);
-  const persona = getGuardianPersona(now);
-  const currentShift = persona.shift;
   const todayWeekday = getLogicalWeekday(logicalToday);
 
   const [
@@ -48,6 +48,28 @@ export async function GET(request: Request) {
     loadRecentVitalityAndContext(db, user.id),
     loadUserAssessments(db, user.id),
   ]);
+
+  const weather = profile.city.trim()
+    ? await fetchWeatherForCity({
+        city: profile.city,
+        travelMode: profile.travelMode,
+        travelScenario: profile.travelScenario,
+      })
+    : null;
+  const solarRes = resolveSolarGuardian(now, weather?.sunriseIso, weather?.sunsetIso);
+  const currentShift = solarRes.shift;
+  const solar: AvencaSolarInfo = {
+    guardian: solarRes.guardian,
+    shift: solarRes.shift,
+    isDaytime: solarRes.isDaytime,
+    sunriseHhmm: solarRes.sunriseHhmm,
+    sunsetHhmm: solarRes.sunsetHhmm,
+    nextTransitionType: solarRes.nextTransitionType,
+    nextTransitionHhmm: solarRes.nextTransitionHhmm,
+    nextTransitionLabel: solarRes.nextTransitionLabel,
+    source: solarRes.source,
+    city: weather?.city || profile.city || '',
+  };
 
   const effectiveSpfToday = profile.spfDate === logicalToday ? profile.spfCountToday : 0;
 
@@ -92,6 +114,7 @@ export async function GET(request: Request) {
     ok: true,
     logicalToday,
     currentShift,
+    solar,
     todayWeekday,
     profile: {
       ...profile,

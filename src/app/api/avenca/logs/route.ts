@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { requirePersonalAuth } from '@/core/auth/serverAuth';
 import {
   computeAssistedRoutineVitality,
-  getGuardianPersona,
+  resolveSolarGuardian,
   VITALITY_POINTS,
 } from '@/core/avenca/clinicalEngine';
 import { ensureAvencaProfile, recordVitalityLog } from '@/core/avenca/d1Store';
@@ -41,7 +41,7 @@ export async function POST(request: Request) {
   const shift: AvencaShift =
     body.shift === 'manha' || body.shift === 'noite'
       ? body.shift
-      : getGuardianPersona(now).shift;
+      : resolveSolarGuardian(now).shift;
   const mode: 'assisted' | 'unassisted' =
     body.mode === 'unassisted' ? 'unassisted' : 'assisted';
   const completedStepIds = Array.isArray(body.completedStepIds)

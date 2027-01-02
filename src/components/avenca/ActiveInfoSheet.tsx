@@ -1,17 +1,16 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { FlaskConical, Search, Sparkles } from 'lucide-react';
+import { FlaskConical, Sparkles } from 'lucide-react';
 import {
   ACTIVES_COMPENDIUM,
-  ACTIVES_LIST,
   findActiveIngredient,
   type ActiveCompatibilityContext,
   type ActiveIngredientId,
 } from '@/core/avenca/activesCompendium';
 import { evaluateActivesPair } from '@/core/avenca/interactionMatrix';
-import { Input, Select } from '@/components/ui/Input';
 import { Sheet } from '@/components/ui/Sheet';
+import { ActiveIngredientPicker } from './ActiveIngredientPicker';
 import styles from './Avenca.module.scss';
 
 export interface ActiveInfoSheetProps {
@@ -27,7 +26,6 @@ export function ActiveInfoSheet({
   initialActiveId,
   profileContext = { skinType: 'mista' },
 }: ActiveInfoSheetProps) {
-  const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<ActiveIngredientId>('niacinamida');
   const [pairA, setPairA] = useState<ActiveIngredientId>('retinol');
   const [pairB, setPairB] = useState<ActiveIngredientId>('acido_glicolico');
@@ -41,50 +39,26 @@ export function ActiveInfoSheet({
     }
   }, [open, initialActiveId]);
 
-  const filteredActives = useMemo(() => {
-    const clean = query.trim().toLowerCase();
-    if (!clean) return ACTIVES_LIST;
-    return ACTIVES_LIST.filter(
-      (a) =>
-        a.name.toLowerCase().includes(clean) ||
-        a.category.toLowerCase().includes(clean) ||
-        a.aliases.some((al) => al.toLowerCase().includes(clean))
-    );
-  }, [query]);
-
-  const active = ACTIVES_COMPENDIUM[selectedId] ?? ACTIVES_LIST[0];
+  const active = ACTIVES_COMPENDIUM[selectedId] ?? ACTIVES_COMPENDIUM.niacinamida;
   const pairEvaluation = useMemo(() => evaluateActivesPair(pairA, pairB), [pairA, pairB]);
 
   return (
-    <Sheet open={open} onClose={onClose} title="Compêndio Farmacológico (16 Ativos)">
+    <Sheet open={open} onClose={onClose} title="Compêndio de Ativos">
       <div className={styles.stack}>
-        <div className={styles.rowGap2}>
-          <Search size={15} strokeWidth={1.75} aria-hidden="true" />
-          <div style={{ flex: 1 }}>
-            <Input
-              id="active-search"
-              placeholder="Buscar ativo (ex.: retinol, niacinamida, azelaico...)"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          </div>
-        </div>
-
-        <div className={styles.chipStrip}>
-          {filteredActives.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={`${styles.chip} ${active.id === item.id ? styles.chipActive : ''}`}
-              onClick={() => {
-                setSelectedId(item.id);
-                setPairA(item.id);
-              }}
-            >
-              {item.name}
-            </button>
-          ))}
-        </div>
+        <ActiveIngredientPicker
+          id="active-lookup"
+          label="Buscar ativo"
+          mode="single"
+          selectedIds={[selectedId]}
+          placeholder="Buscar por nome, apelido ou função..."
+          onChange={(nextIds) => {
+            const first = nextIds[0] as ActiveIngredientId | undefined;
+            if (first && ACTIVES_COMPENDIUM[first]) {
+              setSelectedId(first);
+              setPairA(first);
+            }
+          }}
+        />
 
         <div className={styles.heroCard}>
           <div className={styles.rowBetween}>
@@ -100,7 +74,11 @@ export function ActiveInfoSheet({
                   : styles.badgeOk
               }
             >
-              Nível {active.intensityLevel}
+              {active.intensityLevel === 3
+                ? 'Forte'
+                : active.intensityLevel === 2
+                ? 'Moderado'
+                : 'Suave'}
               {active.photosensitive ? ' · Fotossensível' : ''}
             </span>
           </div>
@@ -148,30 +126,30 @@ export function ActiveInfoSheet({
           </div>
 
           <div className={styles.matrixPairGrid}>
-            <Select
+            <ActiveIngredientPicker
               id="matrix-a"
               label="Ativo A"
-              value={pairA}
-              onChange={(e) => setPairA(e.target.value as ActiveIngredientId)}
-            >
-              {ACTIVES_LIST.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
-                </option>
-              ))}
-            </Select>
-            <Select
+              mode="single"
+              compact
+              selectedIds={[pairA]}
+              placeholder="Escolher ativo A..."
+              onChange={(nextIds) => {
+                const first = nextIds[0] as ActiveIngredientId | undefined;
+                if (first && ACTIVES_COMPENDIUM[first]) setPairA(first);
+              }}
+            />
+            <ActiveIngredientPicker
               id="matrix-b"
               label="Ativo B"
-              value={pairB}
-              onChange={(e) => setPairB(e.target.value as ActiveIngredientId)}
-            >
-              {ACTIVES_LIST.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
-                </option>
-              ))}
-            </Select>
+              mode="single"
+              compact
+              selectedIds={[pairB]}
+              placeholder="Escolher ativo B..."
+              onChange={(nextIds) => {
+                const first = nextIds[0] as ActiveIngredientId | undefined;
+                if (first && ACTIVES_COMPENDIUM[first]) setPairB(first);
+              }}
+            />
           </div>
 
           <div

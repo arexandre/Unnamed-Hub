@@ -26,7 +26,7 @@ export type AvencaSubview =
   | 'sos'
   | 'perfil'
   | 'estatisticas'
-  | 'amigos';
+  | 'ajustes';
 
 export type SkinType = 'mista' | 'oleosa' | 'seca' | 'sensivel' | 'normal';
 
@@ -303,10 +303,24 @@ export interface AvencaSharedConnection {
   createdAt: string;
 }
 
+export interface AvencaSolarInfo {
+  guardian: 'Araci' | 'Jaci';
+  shift: import('../sprint4/avenca').AvencaShift;
+  isDaytime: boolean;
+  sunriseHhmm: string;
+  sunsetHhmm: string;
+  nextTransitionType: 'sunrise' | 'sunset';
+  nextTransitionHhmm: string;
+  nextTransitionLabel: string;
+  source: 'solar' | 'fallback';
+  city: string;
+}
+
 export interface AvencaOverviewFullResponse {
   ok: true;
   logicalToday: string;
   currentShift: import('../sprint4/avenca').AvencaShift;
+  solar?: AvencaSolarInfo;
   todayWeekday: number;
   profile: AvencaProfileState;
   products: AvencaProductFull[];

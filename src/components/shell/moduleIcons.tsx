@@ -12,6 +12,7 @@ import {
   Package,
   Play,
   Plus,
+  Settings,
   ShieldAlert,
   ShoppingCart,
   Sparkles,
@@ -199,6 +200,8 @@ export function ModuleSubIcon({
       return <ChefHat {...props} />;
     case 'message_square':
       return <MessageSquare {...props} />;
+    case 'settings':
+      return <Settings {...props} />;
     default:
       return <Sparkles {...props} />;
   }

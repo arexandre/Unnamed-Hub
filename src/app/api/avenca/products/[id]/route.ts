@@ -1,13 +1,18 @@
 import { NextResponse } from 'next/server';
 import { requirePersonalAuth } from '@/core/auth/serverAuth';
 import { ACTIVES_COMPENDIUM, findActiveIngredient } from '@/core/avenca/activesCompendium';
-import { loadUserProductsFull, upsertProductMeta } from '@/core/avenca/d1Store';
+import {
+  loadUserProductsFull,
+  setProductShapeOverride,
+  upsertProductMeta,
+} from '@/core/avenca/d1Store';
 import { runAvencaGeminiCall } from '@/core/avenca/hubAdapter';
 import type { BodyZone, PaoMonths, UsagePeriod } from '@/core/avenca/types';
 import {
   AVENCA_BOTTLE_STYLES,
   AVENCA_BOTTLE_TONES,
   AVENCA_CATEGORIES,
+  toD1BottleStyle,
   type AvencaBottleStyle,
   type AvencaBottleTone,
   type AvencaProductCategory,
@@ -188,7 +193,7 @@ export async function PATCH(
       name,
       brand,
       category,
-      bottleStyle,
+      toD1BottleStyle(bottleStyle),
       bottleTone,
       status,
       openedAt,
@@ -199,6 +204,8 @@ export async function PATCH(
       auth.user.id
     )
     .run();
+
+  await setProductShapeOverride(auth.db, auth.user.id, id, bottleStyle);
 
   const keyActives = Array.isArray(body.keyActives)
     ? body.keyActives.filter((a): a is string => typeof a === 'string' && a.trim().length > 0).slice(0, 8)
@@ -340,6 +347,7 @@ export async function DELETE(
     .prepare('DELETE FROM avenca_products WHERE id = ? AND user_id = ?')
     .bind(id, auth.user.id)
     .run();
+  await setProductShapeOverride(auth.db, auth.user.id, id, null);
 
   return NextResponse.json({ ok: true });
 }

@@ -34,12 +34,14 @@ import {
   getGuardianPersona,
   getPlantStage,
   PLANT_STAGE_META,
+  resolveSolarGuardian,
   SPF_MAX_DAILY,
 } from '@/core/avenca/clinicalEngine';
 import { buildLabNotifications } from '@/core/avenca/labNotifications';
 import { avencaHref } from '@/core/avenca/navigation';
 import type {
   AvencaOverviewFullResponse,
+  AvencaSolarInfo,
   AvencaSubview,
   PlantStage as PlantStageKey,
 } from '@/core/avenca/types';
@@ -59,12 +61,13 @@ import { Input, Select, Textarea } from '@/components/ui/Input';
 import { Sheet } from '@/components/ui/Sheet';
 import { ActiveInfoSheet } from './ActiveInfoSheet';
 import { AvencaBancadaPanel } from './AvencaBancadaPanel';
-import { AvencaFriendsPanel } from './AvencaFriendsPanel';
 import { AvencaPlaylistsPanel } from './AvencaPlaylistsPanel';
 import { AvencaRoutinePlayer } from './AvencaRoutinePlayer';
+import { AvencaSettingsPanel } from './AvencaSettingsPanel';
 import { AvencaStatsPanel } from './AvencaStatsPanel';
 import { PlantStage } from './PlantStage';
 import { ProductBottle } from './ProductBottle';
+import { ProductPicker } from './ProductPicker';
 import { ProfilePanel } from './profile/ProfilePanel';
 import { AvencaSosPanel } from './sos/AvencaSosPanel';
 import styles from './Avenca.module.scss';
@@ -91,11 +94,17 @@ export function AvencaWorkspace({
   initialOpenPlayer = false,
 }: AvencaWorkspaceProps) {
   const router = useRouter();
-  const { dataVersion, notifyDataChanged, refreshProgress, showUndoToast } = useSession();
+  const {
+    dataVersion,
+    notifyDataChanged,
+    refreshProgress,
+    showUndoToast,
+    settingsValues,
+  } = useSession();
 
   const [data, setData] = useState<AvencaOverviewFullResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [shift, setShift] = useState<AvencaShift>(() => getGuardianPersona(new Date()).shift);
+  const [peekShift, setPeekShift] = useState<AvencaShift | null>(null);
   const [feedback, setFeedback] = useState('');
   const [feedbackTone, setFeedbackTone] = useState<'ok' | 'alert'>('ok');
 
@@ -107,6 +116,7 @@ export function AvencaWorkspace({
   const [plantSheetOpen, setPlantSheetOpen] = useState(false);
   const [pulseSheetOpen, setPulseSheetOpen] = useState(false);
   const [turnsSheetOpen, setTurnsSheetOpen] = useState(false);
+  const [queueSheetOpen, setQueueSheetOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
 
   // Pulse form
@@ -118,10 +128,15 @@ export function AvencaWorkspace({
   const [pulseBusy, setPulseBusy] = useState(false);
 
   // Routine steps manager drawer
+  const [stepShift, setStepShift] = useState<AvencaShift>('manha');
   const [stepProductId, setStepProductId] = useState('');
   const [stepDays, setStepDays] = useState<number[]>([...ALL_WEEKDAYS]);
   const [stepWait, setStepWait] = useState('0');
   const [stepInstruction, setStepInstruction] = useState('');
+
+  // Custom daily queue sheet (+ Hoje)
+  const [queueDraftIds, setQueueDraftIds] = useState<string[]>([]);
+  const [savingQueue, setSavingQueue] = useState(false);
 
   const [busyAction, setBusyAction] = useState(false);
 
@@ -164,7 +179,29 @@ export function AvencaWorkspace({
     }
   }, [activeSubview]);
 
-  const persona = useMemo(() => getGuardianPersona(new Date()), []);
+  const solarInfo: AvencaSolarInfo = useMemo(() => {
+    if (data?.solar) return data.solar;
+    const fallback = resolveSolarGuardian(new Date());
+    return {
+      guardian: fallback.guardian,
+      shift: fallback.shift,
+      isDaytime: fallback.isDaytime,
+      sunriseHhmm: fallback.sunriseHhmm,
+      sunsetHhmm: fallback.sunsetHhmm,
+      nextTransitionType: fallback.nextTransitionType,
+      nextTransitionHhmm: fallback.nextTransitionHhmm,
+      nextTransitionLabel: fallback.nextTransitionLabel,
+      source: fallback.source,
+      city: data?.profile?.city ?? '',
+    };
+  }, [data?.solar, data?.profile?.city]);
+
+  const shift: AvencaShift = peekShift ?? solarInfo.shift;
+  const otherShift: AvencaShift = shift === 'manha' ? 'noite' : 'manha';
+  const persona = useMemo(
+    () => getGuardianPersona(new Date(), solarInfo.isDaytime ? 9 : 21),
+    [solarInfo.isDaytime]
+  );
   const profile = data?.profile ?? null;
   const products = data?.products ?? [];
   const playlists = data?.playlists ?? [];
@@ -382,7 +419,7 @@ export function AvencaWorkspace({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           productId: stepProductId,
-          shift,
+          shift: stepShift,
           daysOfWeek: stepDays,
           waitSeconds: Math.max(0, Math.round(Number(stepWait) || 0)),
           instruction: stepInstruction.trim(),
@@ -396,6 +433,29 @@ export function AvencaWorkspace({
       }
     } catch {
       show('Erro ao salvar etapa.', 'alert');
+    }
+  }
+
+  async function handleSaveTodayQueue() {
+    if (savingQueue) return;
+    setSavingQueue(true);
+    try {
+      const res = await fetch('/api/avenca/profile', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ todayCustomProductIds: queueDraftIds }),
+      });
+      if (res.ok) {
+        setQueueSheetOpen(false);
+        show('Fila de hoje atualizada.');
+        await loadData();
+      } else {
+        show('Erro ao salvar fila de hoje.', 'alert');
+      }
+    } catch {
+      show('Sem conexão ao salvar fila de hoje.', 'alert');
+    } finally {
+      setSavingQueue(false);
     }
   }
 
@@ -423,9 +483,9 @@ export function AvencaWorkspace({
   const shiftStepsAll = useMemo(
     () =>
       (data?.steps ?? [])
-        .filter((s) => s.shift === shift)
+        .filter((s) => s.shift === stepShift)
         .sort((a, b) => a.stepOrder - b.stepOrder),
-    [data?.steps, shift]
+    [data?.steps, stepShift]
   );
 
   const pendingForms = useMemo(() => {
@@ -437,6 +497,9 @@ export function AvencaWorkspace({
     );
   }, [profile, data?.assessments, data?.logicalToday]);
 
+  const labAlertsEnabled = settingsValues['avenca.lab_alerts_enabled'] !== false;
+  const paoAlertsEnabled = settingsValues['avenca.pao_alerts_enabled'] !== false;
+
   const labNotifications = useMemo(() => {
     if (!profile) {
       return { allNotices: [], unreadNotices: [], unreadCount: 0 };
@@ -446,9 +509,18 @@ export function AvencaWorkspace({
       products,
       pendingForms,
       data?.activeSosCrisis ?? null,
-      data?.logicalToday ?? '2027-01-01'
+      data?.logicalToday ?? '2027-01-01',
+      { enableLabAlerts: labAlertsEnabled, enablePaoAlerts: paoAlertsEnabled }
     );
-  }, [profile, products, pendingForms, data?.activeSosCrisis, data?.logicalToday]);
+  }, [
+    profile,
+    products,
+    pendingForms,
+    data?.activeSosCrisis,
+    data?.logicalToday,
+    labAlertsEnabled,
+    paoAlertsEnabled,
+  ]);
 
   async function handleMarkReadNotification(noticeId: string) {
     try {
@@ -487,14 +559,16 @@ export function AvencaWorkspace({
     <ModuleGuard moduleId="avenca">
       <PageHeader
         title="Avenca"
-        subtitle={`${persona.name} · ${persona.focus}`}
+        subtitle={`${solarInfo.guardian} · ${solarInfo.nextTransitionLabel}${
+          solarInfo.city ? ` (${solarInfo.city})` : ''
+        }`}
         backHref="/"
         right={
           <div className={styles.rowGap2}>
             <button
               type="button"
               className={styles.bellBtn}
-              aria-label="Avisos do Laboratório"
+              aria-label="Avisos da Avenca"
               onClick={() => setNotifOpen(true)}
             >
               <Bell size={16} strokeWidth={1.9} aria-hidden="true" />
@@ -502,9 +576,9 @@ export function AvencaWorkspace({
                 <span className={styles.bellBadge}>{labNotifications.unreadCount}</span>
               ) : null}
             </button>
-            <Link href="/ajustes/regras?tab=avenca">
+            <Link href={avencaHref(basePath, 'ajustes')}>
               <Button size="sm" variant="ghost">
-                Regras
+                Ajustes
               </Button>
             </Link>
             <Button
@@ -535,6 +609,7 @@ export function AvencaWorkspace({
         ) : activeSubview === 'sos' && profile ? (
           <AvencaSosPanel
             profile={profile}
+            products={products}
             activeSosCrisis={data?.activeSosCrisis ?? null}
             logicalToday={data?.logicalToday ?? '2027-01-01'}
             onRefresh={loadData}
@@ -543,6 +618,7 @@ export function AvencaWorkspace({
         ) : activeSubview === 'perfil' && profile ? (
           <ProfilePanel
             profile={profile}
+            solar={solarInfo}
             medications={data?.medications ?? []}
             contextEntries={data?.contextEntries ?? []}
             assessments={data?.assessments ?? []}
@@ -552,10 +628,11 @@ export function AvencaWorkspace({
           />
         ) : activeSubview === 'estatisticas' && profile ? (
           <AvencaStatsPanel onNotify={show} />
-        ) : activeSubview === 'amigos' && profile ? (
-          <AvencaFriendsPanel
-            allProducts={products}
-            onRefresh={loadData}
+        ) : activeSubview === 'ajustes' && profile ? (
+          <AvencaSettingsPanel
+            profile={profile}
+            solar={solarInfo}
+            onProfileUpdated={loadData}
             onNotify={show}
           />
         ) : activeSubview === 'bancada' && profile ? (
@@ -590,7 +667,7 @@ export function AvencaWorkspace({
         ) : profile && routineSession ? (
           <div className={styles.layoutGrid}>
             <div className={styles.stack}>
-              {/* Hero Vivo com Planta 5 Estágios + Guardiã */}
+              {/* Hero Vivo com Planta 5 Estágios + Ciclo Solar Automático */}
               <section className={styles.heroCard} aria-label="Estado da Avenca">
                 <div className={styles.heroTop}>
                   <button
@@ -599,7 +676,7 @@ export function AvencaWorkspace({
                     onClick={() => setPlantSheetOpen(true)}
                     aria-label="Ver estágios e vitalidade da planta"
                   >
-                    <PlantStage stage={plantStageKey} watering={watering} size={82} />
+                    <PlantStage stage={plantStageKey} watering={watering} size={80} />
                     <span className={styles.plantCaption}>
                       {PLANT_STAGE_META[plantStageKey].label}
                     </span>
@@ -608,19 +685,18 @@ export function AvencaWorkspace({
                   <div className={styles.heroCopy}>
                     <span
                       className={`${styles.personaBadge} ${
-                        persona.id === 'jaci' ? styles.personaBadgeNight : ''
+                        !solarInfo.isDaytime ? styles.personaBadgeNight : ''
                       }`}
                     >
-                      {persona.id === 'araci' ? <Sun size={12} /> : <Moon size={12} />}
-                      <span>{persona.title}</span>
+                      {solarInfo.isDaytime ? <Sun size={12} /> : <Moon size={12} />}
+                      <span>
+                        {solarInfo.guardian} · {solarInfo.nextTransitionLabel}
+                      </span>
                     </span>
                     <h2 className={styles.heroTitle}>{persona.greeting}</h2>
                     <div className={styles.vitalityMetrics}>
                       <span className={styles.metricPill}>
-                        {profile.plantPoints} pts vitalidade
-                      </span>
-                      <span className={styles.metricPill}>
-                        {profile.plantGrowthDays}d crescimento
+                        {profile.plantPoints} pts
                       </span>
                       <span className={styles.metricPill}>
                         {profile.plantStreakDays}d ritmo
@@ -640,10 +716,22 @@ export function AvencaWorkspace({
                   </div>
                 ) : null}
 
-                <Button variant="primary" fullWidth onClick={() => setPlayerOpen(true)}>
-                  <Play size={16} strokeWidth={2} aria-hidden="true" />
-                  <span>Iniciar Rotina Guiada ({routineSession.items.length} passos)</span>
-                </Button>
+                <div className={styles.rowGap2} style={{ flexWrap: 'wrap' }}>
+                  <Button variant="primary" style={{ flex: 1, minWidth: 180 }} onClick={() => setPlayerOpen(true)}>
+                    <Play size={16} strokeWidth={2} aria-hidden="true" />
+                    <span>Iniciar Lavabo ({routineSession.items.length})</span>
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    disabled={Boolean(data?.todayLogs[solarInfo.shift]) || busyAction}
+                    onClick={() => void handleUnassistedCheckin(solarInfo.shift)}
+                  >
+                    <Check size={15} strokeWidth={2} aria-hidden="true" />
+                    <span>
+                      {data?.todayLogs[solarInfo.shift] ? 'Feito hoje' : 'Check-in rápido'}
+                    </span>
+                  </Button>
+                </div>
               </section>
 
               {pendingForms.length > 0 ? (
@@ -651,8 +739,7 @@ export function AvencaWorkspace({
                   <CalendarClock size={16} strokeWidth={1.75} aria-hidden="true" />
                   <div className={styles.rowBetween} style={{ flex: 1 }}>
                     <span>
-                      <strong>{pendingForms[0].title}</strong> pendente ({pendingForms.length} no
-                      total)
+                      <strong>{pendingForms[0].title}</strong> pendente
                     </span>
                     <Link
                       href={avencaHref(basePath, 'perfil', {
@@ -667,44 +754,8 @@ export function AvencaWorkspace({
                 </div>
               ) : null}
 
-              {/* Check-in 1 toque + Reforço FPS + Pulso Rápido */}
+              {/* Ações secundárias discretas */}
               <div className={styles.quickActionsGrid}>
-                <button
-                  type="button"
-                  className={`${styles.quickTile} ${
-                    data?.todayLogs.manha ? styles.quickTileDone : ''
-                  }`}
-                  disabled={Boolean(data?.todayLogs.manha) || busyAction}
-                  onClick={() => void handleUnassistedCheckin('manha')}
-                >
-                  <span className={styles.quickTileTitle}>
-                    {data?.todayLogs.manha ? '✓ Manhã concluída' : 'Check-in Manhã (1 toque)'}
-                  </span>
-                  <span className={styles.quickTileMeta}>
-                    {data?.todayLogs.manha
-                      ? 'Presença registrada hoje'
-                      : 'Desassistido · +12 pts vitalidade'}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  className={`${styles.quickTile} ${
-                    data?.todayLogs.noite ? styles.quickTileDone : ''
-                  }`}
-                  disabled={Boolean(data?.todayLogs.noite) || busyAction}
-                  onClick={() => void handleUnassistedCheckin('noite')}
-                >
-                  <span className={styles.quickTileTitle}>
-                    {data?.todayLogs.noite ? '✓ Noite concluída' : 'Check-in Noite (1 toque)'}
-                  </span>
-                  <span className={styles.quickTileMeta}>
-                    {data?.todayLogs.noite
-                      ? 'Presença registrada hoje'
-                      : 'Desassistido · +12 pts vitalidade'}
-                  </span>
-                </button>
-
                 <button
                   type="button"
                   className={`${styles.quickTile} ${
@@ -718,8 +769,8 @@ export function AvencaWorkspace({
                   </span>
                   <span className={styles.quickTileMeta}>
                     {profile.spfCountToday >= SPF_MAX_DAILY
-                      ? 'Escudo solar completo hoje'
-                      : '+15 pts vitalidade por reaplicação'}
+                      ? 'Completo hoje'
+                      : '+15 pts por reaplicação'}
                   </span>
                 </button>
 
@@ -734,82 +785,97 @@ export function AvencaWorkspace({
                 >
                   <span className={styles.quickTileTitle}>
                     <Activity size={13} style={{ display: 'inline', marginRight: 4 }} />
-                    Pulso Rápido do Dia
+                    Pulso rápido
                   </span>
                   <span className={styles.quickTileMeta}>
                     {profile.lastQuickCheckin?.loggedDate === data?.logicalToday
                       ? `Hoje: ${profile.lastQuickCheckin.sensoryState}`
-                      : 'Estado sensorial + gatilhos 24h'}
+                      : 'Como sua pele está hoje'}
                   </span>
+                </button>
+
+                <button
+                  type="button"
+                  className={`${styles.quickTile} ${
+                    data?.todayLogs[solarInfo.shift === 'manha' ? 'noite' : 'manha']
+                      ? styles.quickTileDone
+                      : ''
+                  }`}
+                  disabled={
+                    Boolean(data?.todayLogs[solarInfo.shift === 'manha' ? 'noite' : 'manha']) ||
+                    busyAction
+                  }
+                  onClick={() =>
+                    void handleUnassistedCheckin(solarInfo.shift === 'manha' ? 'noite' : 'manha')
+                  }
+                >
+                  <span className={styles.quickTileTitle}>
+                    {data?.todayLogs[solarInfo.shift === 'manha' ? 'noite' : 'manha']
+                      ? `✓ ${solarInfo.shift === 'manha' ? 'Noite' : 'Manhã'} feita`
+                      : `Marcar ${solarInfo.shift === 'manha' ? 'Noite' : 'Manhã'}`}
+                  </span>
+                  <span className={styles.quickTileMeta}>Check-in do outro período</span>
                 </button>
               </div>
 
-              {/* Rotina do Turno */}
+              {/* Rotina do Turno Solar */}
               <Card compact>
                 <div className={styles.stack}>
                   <div className={styles.rowBetween}>
                     <div>
-                      <strong className={styles.stepTitle}>Rotina do Turno</strong>
+                      <strong className={styles.stepTitle}>
+                        Rotina da {shift === 'manha' ? 'Manhã' : 'Noite'}
+                      </strong>
                       <p className={styles.stepMeta}>
-                        Fonte: {routineSession.sourceLabel} · Ordem fisiológica automática
+                        {peekShift
+                          ? 'Visualizando o outro período.'
+                          : `Automática pelo sol · ${solarInfo.nextTransitionLabel}`}
                       </p>
                     </div>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => setTurnsSheetOpen(true)}
-                    >
-                      <Settings2 size={14} aria-hidden="true" />
-                      <span>Gerenciar Turnos</span>
-                    </Button>
-                  </div>
-
-                  <div className={styles.segmented} role="tablist" aria-label="Turno">
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={shift === 'manha'}
-                      className={`${styles.segBtn} ${shift === 'manha' ? styles.segActive : ''}`}
-                      onClick={() => setShift('manha')}
-                    >
-                      Manhã · Araci {data?.todayLogs.manha ? '✓' : ''}
-                    </button>
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={shift === 'noite'}
-                      className={`${styles.segBtn} ${shift === 'noite' ? styles.segActive : ''}`}
-                      onClick={() => setShift('noite')}
-                    >
-                      Noite · Jaci {data?.todayLogs.noite ? '✓' : ''}
-                    </button>
+                    <div className={styles.rowGap2}>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          setQueueDraftIds(profile.todayCustomProductIds);
+                          setQueueSheetOpen(true);
+                        }}
+                      >
+                        <Plus size={14} aria-hidden="true" />
+                        <span>Fila + Hoje</span>
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          setStepShift(shift);
+                          setTurnsSheetOpen(true);
+                        }}
+                      >
+                        <Settings2 size={14} aria-hidden="true" />
+                        <span>Turnos</span>
+                      </Button>
+                    </div>
                   </div>
 
                   <div className={styles.rowBetween}>
-                    <div style={{ flex: 1, minWidth: 180 }}>
-                      <Select
-                        id="active-playlist-select"
-                        label="Playlist ativa no lavabo"
-                        value={profile.activePlaylistId ?? ''}
-                        onChange={(e) =>
-                          void handleSelectPlaylist(e.target.value ? e.target.value : null)
-                        }
-                      >
-                        <option value="">Automático (Fila + Hoje / Turnos / Bancada)</option>
-                        {playlists.map((pl) => (
-                          <option key={pl.id} value={pl.id}>
-                            {pl.name} ({pl.productIds.length} itens)
-                          </option>
-                        ))}
-                      </Select>
-                    </div>
+                    <button
+                      type="button"
+                      className={styles.chip}
+                      onClick={() =>
+                        setPeekShift((prev) => (prev === null ? otherShift : null))
+                      }
+                    >
+                      {peekShift
+                        ? `Voltar para ${solarInfo.shift === 'manha' ? 'Manhã' : 'Noite'} (solar)`
+                        : `Ver rotina da ${otherShift === 'manha' ? 'Manhã' : 'Noite'}`}
+                    </button>
 
                     <button
                       type="button"
                       className={`${styles.chip} ${
                         routineSession.postShaveLockActive ? styles.chipActive : ''
                       }`}
-                      style={{ marginTop: 18 }}
                       onClick={() => void handleToggleShavedToday()}
                     >
                       <Scissors size={13} aria-hidden="true" />
@@ -820,6 +886,22 @@ export function AvencaWorkspace({
                       </span>
                     </button>
                   </div>
+
+                  <Select
+                    id="active-playlist-select"
+                    label="Playlist ativa no lavabo"
+                    value={profile.activePlaylistId ?? ''}
+                    onChange={(e) =>
+                      void handleSelectPlaylist(e.target.value ? e.target.value : null)
+                    }
+                  >
+                    <option value="">Automático (Fila + Hoje / Turnos / Bancada)</option>
+                    {playlists.map((pl) => (
+                      <option key={pl.id} value={pl.id}>
+                        {pl.name} ({pl.productIds.length} itens)
+                      </option>
+                    ))}
+                  </Select>
 
                   {routineSession.items.length === 0 ? (
                     <EmptyState
@@ -1171,26 +1253,71 @@ export function AvencaWorkspace({
         </form>
       </Sheet>
 
+      {/* Drawer Rápido Fila do Dia (+ Hoje) */}
+      <Sheet
+        open={queueSheetOpen}
+        onClose={() => setQueueSheetOpen(false)}
+        title="Fila personalizada (+ Hoje)"
+      >
+        <div className={styles.stack}>
+          <ProductPicker
+            id="today-queue-picker"
+            label="Escolha os produtos para usar hoje"
+            products={eligibleBenchProducts}
+            selectedIds={queueDraftIds}
+            onChange={setQueueDraftIds}
+            reorderable
+            emptyMessage="Cadastre produtos na Bancada para montar sua fila."
+          />
+          <Button
+            variant="primary"
+            fullWidth
+            disabled={savingQueue}
+            onClick={() => void handleSaveTodayQueue()}
+          >
+            {savingQueue ? 'Salvando...' : 'Salvar fila de hoje'}
+          </Button>
+        </div>
+      </Sheet>
+
       {/* Drawer Rápido Gerenciar Turnos (compatível com avenca_routine_steps) */}
       <Sheet
         open={turnsSheetOpen}
         onClose={() => setTurnsSheetOpen(false)}
-        title={`Gerenciar Turnos · ${shift === 'manha' ? 'Manhã' : 'Noite'}`}
+        title={`Gerenciar Turnos · ${stepShift === 'manha' ? 'Manhã' : 'Noite'}`}
       >
         <div className={styles.stack}>
+          <div className={styles.segmented} role="tablist" aria-label="Período para editar">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={stepShift === 'manha'}
+              className={`${styles.segBtn} ${stepShift === 'manha' ? styles.segActive : ''}`}
+              onClick={() => setStepShift('manha')}
+            >
+              Manhã
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={stepShift === 'noite'}
+              className={`${styles.segBtn} ${stepShift === 'noite' ? styles.segActive : ''}`}
+              onClick={() => setStepShift('noite')}
+            >
+              Noite
+            </button>
+          </div>
+
           <form onSubmit={(e) => void handleAddRoutineStep(e)} className={styles.stack}>
-            <Select
+            <ProductPicker
               id="step-prod"
               label="Produto da Bancada"
-              value={stepProductId}
-              onChange={(e) => setStepProductId(e.target.value)}
-            >
-              {eligibleBenchProducts.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </Select>
+              products={eligibleBenchProducts}
+              selectedIds={stepProductId ? [stepProductId] : []}
+              singleSelect
+              maxListHeight={168}
+              onChange={(nextIds) => setStepProductId(nextIds[0] ?? '')}
+            />
 
             <div>
               <span className={styles.fieldLabel}>Dias da semana</span>
@@ -1238,9 +1365,9 @@ export function AvencaWorkspace({
               />
             </div>
 
-            <Button type="submit" variant="primary" fullWidth>
+            <Button type="submit" variant="primary" fullWidth disabled={!stepProductId}>
               <Plus size={14} />
-              <span>Adicionar etapa em {shift === 'manha' ? 'Manhã' : 'Noite'}</span>
+              <span>Adicionar etapa em {stepShift === 'manha' ? 'Manhã' : 'Noite'}</span>
             </Button>
           </form>
 

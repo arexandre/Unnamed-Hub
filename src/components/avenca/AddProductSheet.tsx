@@ -1,10 +1,9 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { Moon, Search, Sun, X } from 'lucide-react';
+import { Moon, Search, Sun } from 'lucide-react';
 import {
   ACTIVES_COMPENDIUM,
-  ACTIVES_LIST,
   type ActiveIngredientId,
 } from '@/core/avenca/activesCompendium';
 import { deriveBottleToneFromHex } from '@/core/avenca/clinicalEngine';
@@ -28,6 +27,7 @@ import { Button } from '@/components/ui/Button';
 import { Input, Select, Textarea } from '@/components/ui/Input';
 import { Sheet } from '@/components/ui/Sheet';
 import { Toggle } from '@/components/ui/Toggle';
+import { ActiveIngredientPicker } from './ActiveIngredientPicker';
 import { ProductBottle } from './ProductBottle';
 import styles from './AddProductSheet.module.scss';
 
@@ -50,15 +50,24 @@ const BOTTLE_STYLE_SHORT_LABELS: Record<AvencaBottleStyle, string> = {
   tube: 'Bisnaga',
   jar: 'Pote',
   spray: 'Spray',
+  stick: 'Bastão',
+  other: 'Outros',
 };
 
-function normalizeSearch(value: string): string {
-  return (value ?? '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .trim();
-}
+const INTENSITY_META: Record<1 | 2 | 3, { title: string; description: string }> = {
+  1: {
+    title: 'Suave',
+    description: 'hidratação, limpeza gentil ou barreira',
+  },
+  2: {
+    title: 'Moderado',
+    description: 'ativos de tratamento do dia a dia',
+  },
+  3: {
+    title: 'Forte',
+    description: 'ácidos esfoliantes, retinol ou alto potencial irritativo',
+  },
+};
 
 function normalizeTurnsFromProduct(periods: readonly UsagePeriod[]): Array<'day' | 'night'> {
   const out = new Set<'day' | 'night'>();
@@ -111,10 +120,6 @@ export function AddProductSheet({
   >([]);
   const [obfSearching, setObfSearching] = useState(false);
 
-  // Actives search
-  const [activeQuery, setActiveQuery] = useState('');
-  const [activeFocused, setActiveFocused] = useState(false);
-
   // Product fields
   const [name, setName] = useState('');
   const [brand, setBrand] = useState('');
@@ -124,15 +129,14 @@ export function AddProductSheet({
   const [volume, setVolume] = useState('30ml');
   const [bodyZone, setBodyZone] = useState<BodyZone>('face');
   const [keyActives, setKeyActives] = useState<string[]>([]);
-  const [intensityMode, setIntensityMode] = useState<'1' | '2' | '3' | 'ai'>('1');
+  const [intensityLevel, setIntensityLevel] = useState<1 | 2 | 3>(1);
+  const [intensityPendingAi, setIntensityPendingAi] = useState(false);
   const [waitTimeSeconds, setWaitTimeSeconds] = useState('0');
   const [turns, setTurns] = useState<Array<'day' | 'night'>>(['day', 'night']);
   const [paoMonths, setPaoMonths] = useState<PaoMonths>(12);
   const [openedAt, setOpenedAt] = useState(logicalToday);
   const [expiresAt, setExpiresAt] = useState('');
   const [inRoutine, setInRoutine] = useState(true);
-  const [isHolyGrail, setIsHolyGrail] = useState(false);
-  const [isShared, setIsShared] = useState(false);
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -141,8 +145,6 @@ export function AddProductSheet({
     setCatalogQuery('');
     setCatalogFocused(false);
     setSelectedCatalogName(null);
-    setActiveQuery('');
-    setActiveFocused(false);
 
     if (editingProduct) {
       setName(editingProduct.name);
@@ -153,19 +155,14 @@ export function AddProductSheet({
       setVolume(editingProduct.volume || '30ml');
       setBodyZone(editingProduct.bodyZone);
       setKeyActives(editingProduct.keyActives);
-      setIntensityMode(
-        editingProduct.intensityPendingAi
-          ? 'ai'
-          : (String(editingProduct.intensityLevel) as '1' | '2' | '3')
-      );
+      setIntensityLevel(editingProduct.intensityLevel);
+      setIntensityPendingAi(Boolean(editingProduct.intensityPendingAi));
       setWaitTimeSeconds(String(editingProduct.waitTimeSeconds));
       setTurns(normalizeTurnsFromProduct(editingProduct.usagePeriod));
       setPaoMonths(editingProduct.paoMonths);
       setOpenedAt(editingProduct.openedAt ?? logicalToday);
       setExpiresAt(editingProduct.expiresAt ?? '');
       setInRoutine(editingProduct.inRoutine);
-      setIsHolyGrail(editingProduct.isHolyGrail);
-      setIsShared(editingProduct.isShared);
       setNotes(editingProduct.notes);
     } else {
       setName('');
@@ -176,15 +173,14 @@ export function AddProductSheet({
       setVolume('30ml');
       setBodyZone('face');
       setKeyActives([]);
-      setIntensityMode('1');
+      setIntensityLevel(1);
+      setIntensityPendingAi(false);
       setWaitTimeSeconds('0');
       setTurns(['day', 'night']);
       setPaoMonths(12);
       setOpenedAt(logicalToday);
       setExpiresAt('');
       setInRoutine(true);
-      setIsHolyGrail(false);
-      setIsShared(false);
       setNotes('');
     }
   }, [open, editingProduct, logicalToday]);
@@ -199,17 +195,6 @@ export function AddProductSheet({
     return searchProductCatalog(catalogQuery).slice(0, 6);
   }, [catalogQuery, catalogFocused]);
 
-  const activeSuggestions = useMemo(() => {
-    const q = normalizeSearch(activeQuery);
-    if (!q && !activeFocused) return [];
-    return ACTIVES_LIST.filter((act) => {
-      if (keyActives.includes(act.id)) return false;
-      if (!q) return true;
-      const hay = normalizeSearch(`${act.name} ${act.id} ${act.aliases.join(' ')}`);
-      return hay.includes(q);
-    }).slice(0, 5);
-  }, [activeQuery, activeFocused, keyActives]);
-
   function applyCatalogPreset(entry: CatalogProductEntry) {
     setName(entry.name);
     setBrand(entry.brand);
@@ -219,7 +204,8 @@ export function AddProductSheet({
     setBottleStyle(entry.bottleStyle);
     setAccentColor(entry.accentColor);
     setKeyActives([...entry.keyActives]);
-    setIntensityMode(String(entry.intensityLevel) as '1' | '2' | '3');
+    setIntensityLevel(entry.intensityLevel);
+    setIntensityPendingAi(false);
     setTurns([...entry.turns]);
     setPaoMonths(entry.paoMonths);
     setWaitTimeSeconds(String(entry.waitTimeSeconds));
@@ -239,20 +225,11 @@ export function AddProductSheet({
     setBottleStyle('dropper');
     setAccentColor('#1248C8');
     setKeyActives([]);
-    setIntensityMode('1');
+    setIntensityLevel(1);
+    setIntensityPendingAi(false);
     setTurns(['day', 'night']);
     setPaoMonths(12);
     setWaitTimeSeconds('0');
-  }
-
-  function addActive(id: string) {
-    setKeyActives((prev) => (prev.includes(id) ? prev : [...prev, id].slice(0, 6)));
-    setActiveQuery('');
-    setActiveFocused(false);
-  }
-
-  function removeActive(id: string) {
-    setKeyActives((prev) => prev.filter((x) => x !== id));
   }
 
   function toggleTurn(turn: 'day' | 'night') {
@@ -279,16 +256,14 @@ export function AddProductSheet({
         volume: volume.trim() || '30ml',
         bodyZone,
         keyActives,
-        intensityLevel: intensityMode === 'ai' ? 1 : Number(intensityMode),
-        intensityPendingAi: intensityMode === 'ai',
+        intensityLevel: intensityPendingAi ? 1 : intensityLevel,
+        intensityPendingAi,
         waitTimeSeconds: Math.max(0, Math.round(Number(waitTimeSeconds) || 0)),
         usagePeriod: turns,
         paoMonths,
         openedAt: openedAt || null,
         expiresAt: expiresAt || null,
         inRoutine,
-        isHolyGrail,
-        isShared,
         notes: notes.trim(),
       };
       const res = await fetch(url, {
@@ -527,7 +502,7 @@ export function AddProductSheet({
         {/* Seletor visual de Formato do Frasco */}
         <div className={styles.fieldBlock}>
           <span className={styles.fieldLabel}>Formato do frasco</span>
-          <div className={styles.styleGrid5} role="radiogroup" aria-label="Formato do frasco">
+          <div className={styles.styleGrid7} role="radiogroup" aria-label="Formato do frasco">
             {AVENCA_BOTTLE_STYLES.map((st) => {
               const selected = bottleStyle === st.key;
               return (
@@ -604,87 +579,78 @@ export function AddProductSheet({
           </Select>
         </div>
 
-        {/* Princípios Ativos com busca compacta + chips selecionados */}
-        <div className={styles.fieldBlock}>
-          <span className={styles.fieldLabel}>Princípios ativos</span>
-          <Input
-            id="avp-active-search"
-            placeholder="Buscar ativo (ex.: niacinamida, retinol, glicólico...)"
-            value={activeQuery}
-            onFocus={() => setActiveFocused(true)}
-            onChange={(e) => setActiveQuery(e.target.value)}
-          />
-          {activeSuggestions.length > 0 ? (
-            <div className={styles.dropdownList} role="listbox" aria-label="Sugestões de ativos">
-              {activeSuggestions.map((act) => (
-                <button
-                  key={act.id}
-                  type="button"
-                  role="option"
-                  aria-selected={false}
-                  className={styles.dropdownItem}
-                  onClick={() => addActive(act.id)}
-                >
-                  <span className={styles.dropdownTitle}>
-                    <Search size={12} style={{ display: 'inline', marginRight: 5 }} />
-                    {act.name}
-                  </span>
-                  <span className={styles.dropdownMeta}>
-                    {act.category} · Nível {act.intensityLevel}
-                  </span>
-                </button>
-              ))}
-            </div>
-          ) : null}
+        <ActiveIngredientPicker
+          id="avp-active-search"
+          label="Princípios ativos"
+          selectedIds={keyActives}
+          maxItems={6}
+          helperText="Nenhum ativo marcado ainda (busque acima para adicionar)."
+          onChange={setKeyActives}
+        />
 
-          {keyActives.length > 0 ? (
-            <div className={styles.selectedChips}>
-              {keyActives.map((id) => {
-                const label =
-                  ACTIVES_COMPENDIUM[id as ActiveIngredientId]?.name ?? id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    className={styles.selectedChip}
-                    onClick={() => removeActive(id)}
-                    aria-label={`Remover ${label}`}
-                  >
-                    <span>{label}</span>
-                    <X size={13} aria-hidden="true" />
-                  </button>
-                );
-              })}
-            </div>
-          ) : (
-            <span className={styles.fieldHint}>
-              Nenhum ativo marcado ainda (busque acima para adicionar).
+        {/* Slider intuitivo de intensidade */}
+        <div className={styles.intensityCard}>
+          <div className={styles.intensityHeader}>
+            <label htmlFor="avp-intensity-slider" className={styles.fieldLabel}>
+              Nível de agressão / intensidade na pele
+            </label>
+            <span
+              className={`${styles.intensityValue} ${
+                intensityPendingAi
+                  ? styles.intensityLevel1
+                  : intensityLevel === 3
+                  ? styles.intensityLevel3
+                  : intensityLevel === 2
+                  ? styles.intensityLevel2
+                  : styles.intensityLevel1
+              }`}
+            >
+              {intensityPendingAi ? 'IA vai avaliar' : `${intensityLevel} · ${INTENSITY_META[intensityLevel].title}`}
             </span>
-          )}
+          </div>
+          <input
+            id="avp-intensity-slider"
+            type="range"
+            min={1}
+            max={3}
+            step={1}
+            disabled={intensityPendingAi}
+            className={styles.intensitySlider}
+            value={intensityLevel}
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              setIntensityLevel(v === 3 ? 3 : v === 2 ? 2 : 1);
+            }}
+          />
+          <div className={styles.intensityScaleLabels}>
+            <span>1 · Suave</span>
+            <span>2 · Moderado</span>
+            <span>3 · Forte</span>
+          </div>
+          <span className={styles.fieldHint}>
+            {intensityPendingAi
+              ? 'Vamos estimar pelos ativos e revisar automaticamente ao salvar.'
+              : `${INTENSITY_META[intensityLevel].title}: ${INTENSITY_META[intensityLevel].description}.`}
+          </span>
+          <label className={styles.intensityCheck}>
+            <input
+              type="checkbox"
+              checked={intensityPendingAi}
+              onChange={(e) => setIntensityPendingAi(e.target.checked)}
+            />
+            <span>Não sei (deixar a IA avaliar depois)</span>
+          </label>
         </div>
 
-        <div className={styles.grid2}>
-          <Select
-            id="avp-intensity"
-            label="Intensidade"
-            value={intensityMode}
-            onChange={(e) => setIntensityMode(e.target.value as '1' | '2' | '3' | 'ai')}
-          >
-            <option value="1">Nível 1 · Suave / Barreira</option>
-            <option value="2">Nível 2 · Moderado</option>
-            <option value="3">Nível 3 · Forte / Renovador</option>
-            <option value="ai">Não sei (Consultar IA)</option>
-          </Select>
-          <Input
-            id="avp-wait"
-            type="number"
-            min={0}
-            max={1800}
-            label="Pausa absorção (seg)"
-            value={waitTimeSeconds}
-            onChange={(e) => setWaitTimeSeconds(e.target.value)}
-          />
-        </div>
+        <Input
+          id="avp-wait"
+          type="number"
+          min={0}
+          max={1800}
+          label="Pausa absorção (seg)"
+          value={waitTimeSeconds}
+          onChange={(e) => setWaitTimeSeconds(e.target.value)}
+        />
 
         {/* Turnos de uso simplificados: Dia / Noite */}
         <div className={styles.fieldBlock}>
@@ -737,16 +703,6 @@ export function AddProductSheet({
           onChange={setInRoutine}
           label="Ativo na rotina padrão"
           description="Inclui o frasco automaticamente no turno quando nenhuma playlist estiver travada."
-        />
-        <Toggle
-          checked={isHolyGrail}
-          onChange={setIsHolyGrail}
-          label="Favorito (Holy Grail)"
-        />
-        <Toggle
-          checked={isShared}
-          onChange={setIsShared}
-          label="Compartilhado com amigos"
         />
 
         <Textarea

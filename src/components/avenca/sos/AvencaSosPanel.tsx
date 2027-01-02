@@ -4,19 +4,21 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Calendar,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
-  FileText,
+  ChevronUp,
+  Droplets,
+  Flame,
+  Scissors,
   ShieldAlert,
   Sparkles,
+  Sun,
 } from 'lucide-react';
-import { isPostShaveLockActive } from '@/core/avenca/clinicalEngine';
-import {
-  CRISIS_TYPES,
-  evaluateEventPrep,
-  type CrisisTypeId,
-} from '@/core/avenca/clinicalTriage';
+import { isPostShaveLockActive, isStrongOrAcidProduct } from '@/core/avenca/clinicalEngine';
+import { evaluateEventPrep, type CrisisTypeId } from '@/core/avenca/clinicalTriage';
 import type {
+  AvencaProductFull,
   AvencaProfileState,
   AvencaSosCrisis,
   AvencaSosLog,
@@ -26,24 +28,92 @@ import type {
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { Input, Select, Textarea } from '@/components/ui/Input';
+import { Input, Textarea } from '@/components/ui/Input';
 import { Sheet } from '@/components/ui/Sheet';
 import { Toggle } from '@/components/ui/Toggle';
 import { InteractiveFaceMap } from './InteractiveFaceMap';
-import { ClinicalBodySvg, ClinicalFaceSvg } from './SosIllustrations';
 import styles from '../Avenca.module.scss';
 
-const SYMPTOM_OPTIONS = [
-  'Ardência ao aplicar',
-  'Vermelhidão visível',
-  'Descamação / repuxamento',
-  'Coceira / prurido',
-  'Bolhinhas / foliculite',
-  'Calor local',
+interface QuickSosOption {
+  id: CrisisTypeId;
+  title: string;
+  description: string;
+  icon: 'sparkles' | 'flame' | 'droplets' | 'sun' | 'scissors' | 'alert';
+}
+
+const QUICK_SOS_OPTIONS: readonly QuickSosOption[] = [
+  {
+    id: 'acne_foliculite',
+    title: 'Espinhas / Cravos',
+    description: 'Cravos, espinhas inflamadas ou foliculite.',
+    icon: 'sparkles',
+  },
+  {
+    id: 'barreira_sensibilizada',
+    title: 'Pele irritada ou ardendo',
+    description: 'Pinicação, sensibilidade ao aplicar ou desconforto.',
+    icon: 'flame',
+  },
+  {
+    id: 'ressecamento_severo',
+    title: 'Ressecamento / descamando',
+    description: 'Repuxamento, pele áspera ou descamando.',
+    icon: 'droplets',
+  },
+  {
+    id: 'queimadura_solar',
+    title: 'Vermelhidão / excesso de sol',
+    description: 'Calor local, ardência ou pós-sol forte.',
+    icon: 'sun',
+  },
+  {
+    id: 'irritacao_pos_lamina',
+    title: 'Irritação pós-lâmina',
+    description: 'Atrito após barba ou depilação.',
+    icon: 'scissors',
+  },
+  {
+    id: 'reacao_alergica',
+    title: 'Outro incômodo',
+    description: 'Coceira, reação inesperada ou outro desconforto.',
+    icon: 'alert',
+  },
 ];
+
+const SEVERITY_CHOICES: readonly { value: number; label: string }[] = [
+  { value: 2, label: 'Leve' },
+  { value: 3, label: 'Moderada' },
+  { value: 5, label: 'Forte' },
+];
+
+function formatSeverityLabel(value: number): string {
+  if (value >= 4) return 'Forte';
+  if (value <= 2) return 'Leve';
+  return 'Moderada';
+}
+
+function SosIcon({ kind }: { kind: QuickSosOption['icon'] }) {
+  const props = { size: 18, strokeWidth: 1.8, 'aria-hidden': true as const };
+  switch (kind) {
+    case 'sparkles':
+      return <Sparkles {...props} />;
+    case 'flame':
+      return <Flame {...props} />;
+    case 'droplets':
+      return <Droplets {...props} />;
+    case 'sun':
+      return <Sun {...props} />;
+    case 'scissors':
+      return <Scissors {...props} />;
+    case 'alert':
+    default:
+      return <ShieldAlert {...props} />;
+  }
+}
 
 export interface AvencaSosPanelProps {
   profile: AvencaProfileState;
+  products?: AvencaProductFull[];
   activeSosCrisis: AvencaSosCrisis | null;
   logicalToday: string;
   onRefresh: () => Promise<void>;
@@ -52,6 +122,7 @@ export interface AvencaSosPanelProps {
 
 export function AvencaSosPanel({
   profile,
+  products = [],
   activeSosCrisis,
   logicalToday,
   onRefresh,
@@ -60,21 +131,18 @@ export function AvencaSosPanel({
   const [sosLogs, setSosLogs] = useState<AvencaSosLog[]>([]);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
-  const [totalLogs, setTotalLogs] = useState(0);
   const [loadingLogs, setLoadingLogs] = useState(true);
 
-  // Triage Modal
-  const [triageOpen, setTriageOpen] = useState(false);
-  const [targetZone, setTargetZone] = useState<'face' | 'body'>('face');
-  const [crisisTypeId, setCrisisTypeId] = useState<CrisisTypeId>('barreira_sensibilizada');
-  const [severity, setSeverity] = useState(3);
-  const [symptoms, setSymptoms] = useState<string[]>([]);
-  const [whatHappened, setWhatHappened] = useState('');
-  const [durationLabel, setDurationLabel] = useState('Hoje');
+  // Quick 1-2 tap activation
+  const [selectedOption, setSelectedOption] = useState<QuickSosOption | null>(null);
+  const [severity, setSeverity] = useState<number>(3);
   const [note, setNote] = useState('');
-  const [triageBusy, setTriageBusy] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
-  // Event Prep Modal
+  // Optional collapsed Face Map
+  const [faceMapOpen, setFaceMapOpen] = useState(false);
+
+  // Simplified Event Prep modal
   const [eventOpen, setEventOpen] = useState(false);
   const [evActive, setEvActive] = useState(Boolean(profile.eventPrep?.active));
   const [evTitle, setEvTitle] = useState(profile.eventPrep?.eventTitle ?? '');
@@ -82,13 +150,10 @@ export function AvencaSosPanel({
   const [evFocus, setEvFocus] = useState(profile.eventPrep?.focusNote ?? '');
   const [evBusy, setEvBusy] = useState(false);
 
-  // OS Detail Modal
-  const [selectedLog, setSelectedLog] = useState<AvencaSosLog | null>(null);
-
   const loadSosHistory = useCallback(async (targetPage: number) => {
     setLoadingLogs(true);
     try {
-      const res = await fetch(`/api/avenca/sos?page=${targetPage}&limit=10`, {
+      const res = await fetch(`/api/avenca/sos?page=${targetPage}&limit=6`, {
         cache: 'no-store',
       });
       const json = (await res.json()) as {
@@ -96,13 +161,11 @@ export function AvencaSosPanel({
         logs?: AvencaSosLog[];
         page?: number;
         totalPages?: number;
-        total?: number;
       };
       if (res.ok && json.ok) {
         setSosLogs(json.logs ?? []);
         setPage(json.page ?? targetPage);
         setTotalPages(json.totalPages ?? 1);
-        setTotalLogs(json.total ?? 0);
       }
     } finally {
       setLoadingLogs(false);
@@ -113,68 +176,73 @@ export function AvencaSosPanel({
     void loadSosHistory(1);
   }, [loadSosHistory]);
 
+  const pausedProducts = useMemo(
+    () =>
+      products.filter(
+        (p) => p.status !== 'archived' && !p.quarantined && isStrongOrAcidProduct(p)
+      ),
+    [products]
+  );
+
   const eventEval = useMemo(
     () => evaluateEventPrep(profile.eventPrep, logicalToday),
     [profile.eventPrep, logicalToday]
   );
+
+  const eventCountdownText = useMemo(() => {
+    if (!eventEval.active || eventEval.daysUntil === null) {
+      return 'Agende um evento para pausar ácidos automaticamente nos últimos 5 dias.';
+    }
+    if (eventEval.daysUntil < 0) {
+      return `${eventEval.eventTitle} já passou.`;
+    }
+    if (eventEval.daysUntil === 0) {
+      return `${eventEval.eventTitle} é hoje.`;
+    }
+    if (eventEval.daysUntil === 1) {
+      return `Falta 1 dia para ${eventEval.eventTitle}.`;
+    }
+    return `Faltam ${eventEval.daysUntil} dias para ${eventEval.eventTitle}.`;
+  }, [eventEval]);
 
   const postShaveLockActive = useMemo(
     () => isPostShaveLockActive(profile.faceZones, profile.shavedAt),
     [profile.faceZones, profile.shavedAt]
   );
 
-  // Tira-Teima severity numbers
-  const peakSeverity = useMemo(() => {
-    if (sosLogs.length === 0) return activeSosCrisis ? 4 : 0;
-    return Math.max(...sosLogs.map((l) => l.severity));
-  }, [sosLogs, activeSosCrisis]);
-
-  const currentSeverity = useMemo(() => {
-    if (!activeSosCrisis) return 0;
-    const latest = sosLogs[0];
-    return latest ? latest.severity : 3;
-  }, [activeSosCrisis, sosLogs]);
-
-  const visibleCrisisTypes = useMemo(
-    () => CRISIS_TYPES.filter((c) => c.zones.includes(targetZone)),
-    [targetZone]
-  );
-
-  async function handleSubmitTriage(e: React.FormEvent) {
+  async function handleActivateCareMode(e: React.FormEvent) {
     e.preventDefault();
-    if (triageBusy) return;
-    setTriageBusy(true);
+    if (!selectedOption || submitting) return;
+    setSubmitting(true);
     try {
-      const crisisDef = CRISIS_TYPES.find((c) => c.id === crisisTypeId);
       const res = await fetch('/api/avenca/sos', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          targetZone,
-          crisisTypeId,
-          reason: crisisDef?.label ?? 'Barreira sensibilizada',
+          targetZone: 'face',
+          crisisTypeId: selectedOption.id,
+          reason: selectedOption.title,
           severity,
-          symptoms,
-          whatHappened: whatHappened.trim(),
-          durationLabel: durationLabel.trim(),
+          symptoms: [selectedOption.title],
+          whatHappened: note.trim(),
+          durationLabel: 'Hoje',
           note: note.trim(),
           activateSos: true,
         }),
       });
       if (!res.ok) {
-        onNotify('Erro ao registrar Triagem SOS.', 'alert');
+        onNotify('Erro ao ativar modo cuidado.', 'alert');
         return;
       }
-      setTriageOpen(false);
-      setWhatHappened('');
+      setSelectedOption(null);
       setNote('');
-      setSymptoms([]);
-      onNotify('Modo SOS ativado com Blindagem Clínica imediata.');
+      setSeverity(3);
+      onNotify('Modo cuidado ativado. Ativos fortes foram pausados hoje.');
       await Promise.all([onRefresh(), loadSosHistory(1)]);
     } catch {
-      onNotify('Sem conexão ao registrar Triagem SOS.', 'alert');
+      onNotify('Sem conexão ao ativar modo cuidado.', 'alert');
     } finally {
-      setTriageBusy(false);
+      setSubmitting(false);
     }
   }
 
@@ -186,11 +254,11 @@ export function AvencaSosPanel({
         body: JSON.stringify({ action: 'resolve' }),
       });
       if (res.ok) {
-        onNotify('Modo SOS encerrado. Ativos liberados gradualmente.');
+        onNotify('Modo cuidado encerrado. Seus produtos voltaram à rotina normal.');
         await onRefresh();
       }
     } catch {
-      onNotify('Erro ao encerrar Modo SOS.', 'alert');
+      onNotify('Erro ao encerrar modo cuidado.', 'alert');
     }
   }
 
@@ -207,7 +275,7 @@ export function AvencaSosPanel({
         await onRefresh();
       }
     } catch {
-      onNotify('Erro ao atualizar zona facial.', 'alert');
+      onNotify('Erro ao atualizar região do rosto.', 'alert');
     }
   }
 
@@ -221,8 +289,8 @@ export function AvencaSosPanel({
       if (res.ok) {
         onNotify(
           !postShaveLockActive
-            ? 'Zonal Lock Pós-Lâmina (24h) ativado.'
-            : 'Zonal Lock Pós-Lâmina liberado.'
+            ? 'Proteção pós-lâmina (24h) ativada.'
+            : 'Proteção pós-lâmina encerrada.'
         );
         await onRefresh();
       }
@@ -250,11 +318,11 @@ export function AvencaSosPanel({
       });
       if (res.ok) {
         setEventOpen(false);
-        onNotify(evActive ? 'Preparação para Evento salva.' : 'Preparação para Evento desativada.');
+        onNotify(evActive ? 'Preparação para evento salva.' : 'Preparação para evento removida.');
         await onRefresh();
       }
     } catch {
-      onNotify('Erro ao salvar Preparação para Evento.', 'alert');
+      onNotify('Erro ao salvar evento.', 'alert');
     } finally {
       setEvBusy(false);
     }
@@ -262,45 +330,85 @@ export function AvencaSosPanel({
 
   return (
     <div className={styles.stack}>
-      {/* Active SOS Banner */}
+      {/* Single clear active care banner */}
       {activeSosCrisis ? (
         <div className={`${styles.guardBanner} ${styles.guardBannerAlert}`}>
           <ShieldAlert size={18} strokeWidth={2} aria-hidden="true" />
-          <div className={styles.stack} style={{ flex: 1 }}>
-            <strong>
-              Modo SOS Ativo ({activeSosCrisis.targetZone === 'body' ? 'Corpo' : 'Rosto'}) · Dia{' '}
-              {activeSosCrisis.dayCurrent}/{activeSosCrisis.dayTotal}
-            </strong>
-            <span>{activeSosCrisis.reason}</span>
+          <div className={styles.stack} style={{ flex: 1, gap: 6 }}>
+            <strong>Modo cuidado ativo · {activeSosCrisis.reason}</strong>
+            <span className={styles.stepMeta}>
+              {pausedProducts.length > 0
+                ? `Pausados hoje para proteger sua pele: ${pausedProducts
+                    .map((p) => p.name)
+                    .slice(0, 4)
+                    .join(', ')}${pausedProducts.length > 4 ? ` e mais ${pausedProducts.length - 4}` : ''}.`
+                : 'Ácidos e ativos fortes estão pausados hoje. Priorize limpeza suave, hidratação e protetor solar.'}
+            </span>
             <div className={styles.rowGap2}>
-              <Button size="sm" variant="secondary" onClick={() => setTriageOpen(true)}>
-                Atualizar sintoma
-              </Button>
               <Button size="sm" variant="primary" onClick={() => void handleResolveSos()}>
                 <CheckCircle2 size={14} />
-                <span>Encerrar SOS</span>
+                <span>Encerrar modo cuidado</span>
               </Button>
             </div>
           </div>
         </div>
-      ) : (
-        <Card compact>
-          <div className={styles.rowBetween}>
-            <div className={styles.stepCopy}>
-              <strong className={styles.stepTitle}>Barreira em Estado Normal</strong>
-              <span className={styles.stepMeta}>
-                Sentiu ardência, reação ou pós-sol forte? Abra a Triagem Rápida.
-              </span>
-            </div>
-            <Button size="sm" variant="primary" onClick={() => setTriageOpen(true)}>
-              <ShieldAlert size={14} />
-              <span>Triagem SOS</span>
-            </Button>
-          </div>
-        </Card>
-      )}
+      ) : null}
 
-      {/* Event Prep Banner */}
+      {/* 6 Everyday Problem Cards */}
+      <Card compact>
+        <div className={styles.stack}>
+          <div>
+            <strong className={styles.stepTitle}>O que está acontecendo com sua pele?</strong>
+            <p className={styles.stepMeta}>
+              Toque em uma opção para pausar ativos fortes e deixar sua rotina mais suave.
+            </p>
+          </div>
+
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+              gap: 'var(--space-2)',
+            }}
+          >
+            {QUICK_SOS_OPTIONS.map((opt) => {
+              const selected = selectedOption?.id === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedOption(opt);
+                    setSeverity(3);
+                    setNote('');
+                  }}
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'flex-start',
+                    gap: 6,
+                    padding: 'var(--space-3)',
+                    borderRadius: 'var(--radius-md)',
+                    border: `var(--border-width) solid ${
+                      selected ? 'var(--brand-primary)' : 'var(--border)'
+                    }`,
+                    backgroundColor: selected ? 'var(--brand-primary-soft)' : 'var(--bg-subtle)',
+                    color: 'var(--text-primary)',
+                    textAlign: 'left',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <SosIcon kind={opt.icon} />
+                  <strong style={{ fontSize: 'var(--text-sm)' }}>{opt.title}</strong>
+                  <span className={styles.stepMeta}>{opt.description}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </Card>
+
+      {/* Simplified Event Prep Card */}
       <Card compact>
         <div className={styles.rowBetween}>
           <div className={styles.stepCopy}>
@@ -308,7 +416,12 @@ export function AvencaSosPanel({
               <Calendar size={14} style={{ display: 'inline', marginRight: 6 }} />
               Preparação para Evento
             </span>
-            <span className={styles.stepMeta}>{eventEval.statusLabel}</span>
+            <span className={styles.stepMeta}>{eventCountdownText}</span>
+            {eventEval.clinicalShieldActive ? (
+              <span className={styles.badgeWarn}>
+                Últimos 5 dias: ácidos e ativos fortes pausados para evitar descamação.
+              </span>
+            ) : null}
             {eventEval.focusNote ? (
               <span className={styles.stepNote}>{eventEval.focusNote}</span>
             ) : null}
@@ -324,82 +437,49 @@ export function AvencaSosPanel({
               setEventOpen(true);
             }}
           >
-            {eventEval.active ? 'Editar Evento' : 'Agendar Evento'}
+            {eventEval.active ? 'Editar' : 'Agendar'}
           </Button>
         </div>
       </Card>
 
-      <div className={styles.layoutGrid}>
-        {/* Interactive Face Map */}
-        <Card compact>
-          <div className={styles.stack}>
-            <div>
-              <strong className={styles.stepTitle}>Mapa Facial Interativo (7 Zonas)</strong>
-              <p className={styles.stepMeta}>
-                Toque ou use Tab + Enter nas zonas para alternar Estável · Pós-lâmina · Foliculite · Ressecada.
-              </p>
-            </div>
+      {/* Optional Collapsed Face Map */}
+      <Card compact>
+        <div className={styles.stack}>
+          <button
+            type="button"
+            className={styles.rowBetween}
+            style={{ width: '100%', textAlign: 'left', cursor: 'pointer' }}
+            onClick={() => setFaceMapOpen((prev) => !prev)}
+            aria-expanded={faceMapOpen}
+          >
+            <strong className={styles.stepTitle}>
+              Marcar regiões específicas do rosto (opcional)
+            </strong>
+            {faceMapOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+          </button>
+
+          {faceMapOpen ? (
             <InteractiveFaceMap
               faceZones={profile.faceZones}
               postShaveLockActive={postShaveLockActive}
               onUpdateZone={handleUpdateZone}
               onToggleShavedToday={handleToggleShavedToday}
             />
-          </div>
-        </Card>
+          ) : null}
+        </div>
+      </Card>
 
-        {/* Tira-Teima Comparator */}
-        <Card compact>
-          <div className={styles.stack}>
-            <div>
-              <strong className={styles.stepTitle}>Comparador &ldquo;Tira-Teima&rdquo;</strong>
-              <p className={styles.stepMeta}>
-                Evolução visual entre o pico de crise registrado e o estado de hoje.
-              </p>
-            </div>
-            <div className={styles.comparatorGrid}>
-              <div className={styles.comparatorPane}>
-                <span className={styles.badgeAlert}>Pico da crise ({peakSeverity}/5)</span>
-                {(activeSosCrisis?.targetZone ?? sosLogs[0]?.targetZone) === 'body' ? (
-                  <ClinicalBodySvg severity={peakSeverity} size={86} />
-                ) : (
-                  <ClinicalFaceSvg severity={peakSeverity} size={86} />
-                )}
-              </div>
-              <div className={styles.comparatorPane}>
-                <span className={currentSeverity === 0 ? styles.badgeOk : styles.badgeWarn}>
-                  Hoje ({currentSeverity}/5)
-                </span>
-                {(activeSosCrisis?.targetZone ?? sosLogs[0]?.targetZone) === 'body' ? (
-                  <ClinicalBodySvg severity={currentSeverity} size={86} />
-                ) : (
-                  <ClinicalFaceSvg severity={currentSeverity} size={86} />
-                )}
-              </div>
-            </div>
-          </div>
-        </Card>
-      </div>
-
-      {/* Paginated OS History (10 per page) */}
+      {/* Compact History */}
       <Card compact>
         <div className={styles.stack}>
-          <div className={styles.rowBetween}>
-            <div>
-              <strong className={styles.stepTitle}>Histórico de OS (Ocorrências SOS)</strong>
-              <p className={styles.stepMeta}>{totalLogs} registro(s) clínico(s)</p>
-            </div>
-            <Button size="sm" variant="secondary" onClick={() => setTriageOpen(true)}>
-              + Nova Triagem
-            </Button>
-          </div>
+          <strong className={styles.stepTitle}>Histórico recente</strong>
 
           {loadingLogs ? (
-            <p className={styles.statusNote}>Carregando histórico SOS...</p>
+            <p className={styles.statusNote}>Carregando...</p>
           ) : sosLogs.length === 0 ? (
             <EmptyState
-              title="Nenhuma ocorrência SOS registrada"
-              description="Quando registrar uma crise na Triagem Rápida, o resumo clínico ficará salvo aqui."
+              title="Nenhum cuidado registrado"
+              description="Quando ativar um cuidado acima, ele ficará salvo aqui de forma simples."
             />
           ) : (
             <>
@@ -408,20 +488,13 @@ export function AvencaSosPanel({
                   <div key={log.id} className={styles.turnoRow}>
                     <div className={styles.stepCopy}>
                       <span className={styles.stepTitle}>
-                        {log.targetZone === 'body' ? 'Corpo' : 'Rosto'} · Severidade {log.severity}/5
+                        {log.symptoms[0] || 'Cuidado de pele'} · {formatSeverityLabel(log.severity)}
                       </span>
                       <span className={styles.stepMeta}>
-                        {log.createdAt.slice(0, 10)} · {log.durationLabel || 'Registro pontual'}
-                        {log.symptoms.length > 0 ? ` · ${log.symptoms.slice(0, 2).join(', ')}` : ''}
+                        {log.createdAt.slice(0, 10)}
+                        {log.note ? ` · ${log.note}` : ''}
                       </span>
-                      {log.whatHappened ? (
-                        <span className={styles.stepNote}>{log.whatHappened}</span>
-                      ) : null}
                     </div>
-                    <Button size="sm" variant="ghost" onClick={() => setSelectedLog(log)}>
-                      <FileText size={14} />
-                      <span>Detalhes</span>
-                    </Button>
                   </div>
                 ))}
               </div>
@@ -438,7 +511,7 @@ export function AvencaSosPanel({
                     <span>Anterior</span>
                   </Button>
                   <span className={styles.stepMeta}>
-                    Página {page} de {totalPages}
+                    {page} / {totalPages}
                   </span>
                   <Button
                     size="sm"
@@ -456,108 +529,48 @@ export function AvencaSosPanel({
         </div>
       </Card>
 
-      {/* Triagem Rápida Modal */}
-      <Sheet open={triageOpen} onClose={() => setTriageOpen(false)} title="Triagem Rápida SOS">
-        <form onSubmit={(e) => void handleSubmitTriage(e)} className={styles.stack}>
-          <div className={styles.segmented}>
-            <button
-              type="button"
-              className={`${styles.segBtn} ${targetZone === 'face' ? styles.segActive : ''}`}
-              onClick={() => setTargetZone('face')}
-            >
-              Rosto
-            </button>
-            <button
-              type="button"
-              className={`${styles.segBtn} ${targetZone === 'body' ? styles.segActive : ''}`}
-              onClick={() => setTargetZone('body')}
-            >
-              Corpo
-            </button>
-          </div>
-
-          <Select
-            id="sos-type"
-            label="Tipo de crise (7 protocolos)"
-            value={crisisTypeId}
-            onChange={(e) => setCrisisTypeId(e.target.value as CrisisTypeId)}
-          >
-            {visibleCrisisTypes.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.label}
-              </option>
-            ))}
-          </Select>
+      {/* 1-2 Tap Confirm Sheet */}
+      <Sheet
+        open={selectedOption !== null}
+        onClose={() => setSelectedOption(null)}
+        title={selectedOption?.title ?? 'Ativar modo cuidado'}
+      >
+        <form onSubmit={(e) => void handleActivateCareMode(e)} className={styles.stack}>
+          <p className={styles.stepMeta}>{selectedOption?.description}</p>
 
           <div>
-            <span className={styles.fieldLabel}>Severidade ({severity}/5)</span>
-            <div className={styles.chipStrip}>
-              {[1, 2, 3, 4, 5].map((lvl) => (
+            <span className={styles.fieldLabel}>Intensidade</span>
+            <div className={styles.segmented} role="radiogroup" aria-label="Intensidade">
+              {SEVERITY_CHOICES.map((ch) => (
                 <button
-                  key={lvl}
+                  key={ch.value}
                   type="button"
-                  className={`${styles.dayChip} ${severity === lvl ? styles.dayChipActive : ''}`}
-                  onClick={() => setSeverity(lvl)}
+                  role="radio"
+                  aria-checked={severity === ch.value}
+                  className={`${styles.segBtn} ${severity === ch.value ? styles.segActive : ''}`}
+                  onClick={() => setSeverity(ch.value)}
                 >
-                  {lvl}
+                  {ch.label}
                 </button>
               ))}
             </div>
           </div>
 
-          <div>
-            <span className={styles.fieldLabel}>Sintomas observados</span>
-            <div className={styles.chipStrip}>
-              {SYMPTOM_OPTIONS.map((sym) => {
-                const active = symptoms.includes(sym);
-                return (
-                  <button
-                    key={sym}
-                    type="button"
-                    className={`${styles.chip} ${active ? styles.chipActive : ''}`}
-                    onClick={() =>
-                      setSymptoms((prev) =>
-                        prev.includes(sym) ? prev.filter((x) => x !== sym) : [...prev, sym]
-                      )
-                    }
-                  >
-                    {sym}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <Input
-            id="sos-duration"
-            label="Duração"
-            placeholder="Ex.: Começou ontem à noite"
-            value={durationLabel}
-            onChange={(e) => setDurationLabel(e.target.value)}
-          />
-
-          <Input
-            id="sos-what"
-            label="O que aconteceu?"
-            placeholder="Ex.: Apliquei ácido após banho muito quente"
-            value={whatHappened}
-            onChange={(e) => setWhatHappened(e.target.value)}
-          />
-
           <Textarea
-            id="sos-note"
-            label="Relato adicional (opc.)"
+            id="sos-quick-note"
+            label="Observação (opcional)"
+            placeholder="Ex.: Começou depois do banho ou de um produto novo..."
             value={note}
             onChange={(e) => setNote(e.target.value)}
           />
 
-          <Button type="submit" variant="primary" fullWidth disabled={triageBusy}>
-            {triageBusy ? 'Ativando Blindagem...' : 'Registrar & Ativar Modo SOS'}
+          <Button type="submit" variant="primary" fullWidth disabled={submitting}>
+            {submitting ? 'Ativando...' : 'Ativar modo cuidado'}
           </Button>
         </form>
       </Sheet>
 
-      {/* Event Prep Modal */}
+      {/* Simplified Event Prep Sheet */}
       <Sheet
         open={eventOpen}
         onClose={() => setEventOpen(false)}
@@ -567,83 +580,36 @@ export function AvencaSosPanel({
           <Toggle
             checked={evActive}
             onChange={setEvActive}
-            label="Ativar contagem regressiva de Evento"
-            description="Quando faltar 5 dias ou menos, ativos Nível 3 são suspensos automaticamente."
+            label="Ativar contagem para evento"
+            description="Nos últimos 5 dias, ácidos e ativos fortes são pausados para evitar descamação."
           />
           <Input
             id="ev-title"
             label="Nome do evento"
-            placeholder="Ex.: Casamento, Viagem, Fotos"
+            placeholder="Ex.: Casamento, viagem, fotos"
             value={evTitle}
             onChange={(e) => setEvTitle(e.target.value)}
+            required={evActive}
           />
           <Input
             id="ev-date"
             type="date"
-            label="Data do evento"
+            label="Data"
             value={evDate}
             onChange={(e) => setEvDate(e.target.value)}
+            required={evActive}
           />
-          <Input
+          <Textarea
             id="ev-focus"
-            label="Foco (opc.)"
-            placeholder="Ex.: Pele calma e hidratada sem descamação"
+            label="Observação (opcional)"
+            placeholder="Ex.: Quero a pele bem hidratada e sem irritação."
             value={evFocus}
             onChange={(e) => setEvFocus(e.target.value)}
           />
           <Button type="submit" variant="primary" fullWidth disabled={evBusy}>
-            {evBusy ? 'Salvando...' : 'Salvar Evento'}
+            {evBusy ? 'Salvando...' : 'Salvar evento'}
           </Button>
         </form>
-      </Sheet>
-
-      {/* OS Clinical Detail Sheet */}
-      <Sheet
-        open={Boolean(selectedLog)}
-        onClose={() => setSelectedLog(null)}
-        title="Resumo Clínico da Ocorrência"
-      >
-        {selectedLog ? (
-          <div className={styles.stack}>
-            <div className={styles.rowBetween}>
-              <span className={styles.badgeAlert}>Severidade {selectedLog.severity}/5</span>
-              <span className={styles.badgeNeutral}>
-                {selectedLog.targetZone === 'body' ? 'Corpo' : 'Rosto'} ·{' '}
-                {selectedLog.createdAt.slice(0, 10)}
-              </span>
-            </div>
-            {selectedLog.whatHappened ? (
-              <p className={styles.statusNote}>
-                <strong>Gatilho:</strong> {selectedLog.whatHappened}
-              </p>
-            ) : null}
-            {selectedLog.symptoms.length > 0 ? (
-              <p className={styles.statusNote}>
-                <strong>Sintomas:</strong> {selectedLog.symptoms.join(', ')}
-              </p>
-            ) : null}
-            {typeof selectedLog.clinicalPayload?.guidance === 'string' ? (
-              <div className={`${styles.guardBanner} ${styles.guardBannerOk}`}>
-                <Sparkles size={15} />
-                <span>{selectedLog.clinicalPayload.guidance}</span>
-              </div>
-            ) : null}
-            {Array.isArray(selectedLog.clinicalPayload?.extractedTags) ? (
-              <div className={styles.chipStrip}>
-                {(selectedLog.clinicalPayload.extractedTags as string[]).map((tag) => (
-                  <span key={tag} className={styles.tagPill}>
-                    {tag}
-                  </span>
-                ))}
-              </div>
-            ) : null}
-            {selectedLog.note ? (
-              <p className={styles.statusNote}>
-                <strong>Relato:</strong> {selectedLog.note}
-              </p>
-            ) : null}
-          </div>
-        ) : null}
       </Sheet>
     </div>
   );

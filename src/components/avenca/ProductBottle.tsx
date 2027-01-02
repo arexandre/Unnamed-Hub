@@ -44,7 +44,7 @@ function resolvePixelWidth(scale?: 'sm' | 'md' | 'lg', size?: number): number {
 
 /**
  * Evolução do frasco SVG da Avenca:
- * - Suporta dropper, pump, jar, tube e spray
+ * - Suporta dropper, pump, jar, tube, spray, stick (Bastão) e other (Outros)
  * - Líquido dinâmico com menisco ondulado via computeBottleFillRatio
  * - Rótulo com clipPath limpo e cor customizável por CSS variable/prop
  */
@@ -80,6 +80,10 @@ export function ProductBottle({
       ? { top: 22, bottom: 44 }
       : style === 'tube'
       ? { top: 10, bottom: 38 }
+      : style === 'stick'
+      ? { top: 16, bottom: 39 }
+      : style === 'other'
+      ? { top: 17, bottom: 44 }
       : style === 'pump'
       ? { top: 20, bottom: 45 }
       : style === 'spray'
@@ -122,6 +126,14 @@ export function ProductBottle({
           <clipPath id={`body-${uid}`}>
             <rect x="10" y="18" width="20" height="27" rx="6" />
           </clipPath>
+        ) : style === 'stick' ? (
+          <clipPath id={`body-${uid}`}>
+            <rect x="12" y="16" width="16" height="23" rx="2.5" />
+          </clipPath>
+        ) : style === 'other' ? (
+          <clipPath id={`body-${uid}`}>
+            <rect x="10" y="17" width="20" height="27" rx="8" />
+          </clipPath>
         ) : (
           <clipPath id={`body-${uid}`}>
             <path d="M12 20c0-2 2-3 4-3h8c2 0 4 1 4 3v21a4 4 0 0 1-4 4H16a4 4 0 0 1-4-4V20Z" />
@@ -133,6 +145,10 @@ export function ProductBottle({
             <rect x="11.5" y="28" width="17" height="10" rx="2" />
           ) : style === 'tube' ? (
             <rect x="13.5" y="16" width="13" height="13" rx="2" />
+          ) : style === 'stick' ? (
+            <rect x="14" y="22" width="12" height="12" rx="2" />
+          ) : style === 'other' ? (
+            <rect x="12.5" y="25" width="15" height="12" rx="3" />
           ) : style === 'dropper' ? (
             <rect x="14" y="25.5" width="12" height="12" rx="2" />
           ) : (
@@ -185,6 +201,34 @@ export function ProductBottle({
           <rect x="10" y="18" width="20" height="27" rx="6" stroke={stroke} strokeWidth="1.5" />
           <rect x="12.5" y="26" width="15" height="12" rx="2" fill={labelFill} opacity="0.92" stroke={stroke} strokeWidth="0.6" />
         </>
+      ) : style === 'stick' ? (
+        <>
+          {/* Solid domed balm tip */}
+          <path d="M13.5 16v-3.5a6.5 6.5 0 0 1 13 0V16Z" fill={liquidColor} opacity="0.72" stroke={stroke} strokeWidth="1.4" />
+          {/* Twist-up cylindrical body */}
+          <rect x="12" y="16" width="16" height="23" rx="2.5" fill={glassFill} />
+          <g clipPath={`url(#body-${uid})`}>
+            <path d={wavePath} fill={liquidColor} opacity="0.88" />
+          </g>
+          <rect x="12" y="16" width="16" height="23" rx="2.5" stroke={stroke} strokeWidth="1.5" />
+          {/* Twist base dial */}
+          <rect x="12.5" y="39" width="15" height="5.5" rx="2" fill={stroke} />
+          <line x1="16" y1="40.2" x2="16" y2="43.2" stroke={glassFill} strokeWidth="1" opacity="0.55" />
+          <line x1="20" y1="40.2" x2="20" y2="43.2" stroke={glassFill} strokeWidth="1" opacity="0.55" />
+          <line x1="24" y1="40.2" x2="24" y2="43.2" stroke={glassFill} strokeWidth="1" opacity="0.55" />
+          <rect x="14" y="22" width="12" height="12" rx="2" fill={labelFill} opacity="0.92" stroke={stroke} strokeWidth="0.6" />
+        </>
+      ) : style === 'other' ? (
+        <>
+          {/* Minimal flat cap for universal container */}
+          <rect x="13" y="11" width="14" height="5.5" rx="2" fill={stroke} />
+          <rect x="10" y="17" width="20" height="27" rx="8" fill={glassFill} />
+          <g clipPath={`url(#body-${uid})`}>
+            <path d={wavePath} fill={liquidColor} opacity="0.88" />
+          </g>
+          <rect x="10" y="17" width="20" height="27" rx="8" stroke={stroke} strokeWidth="1.5" />
+          <rect x="12.5" y="25" width="15" height="12" rx="3" fill={labelFill} opacity="0.92" stroke={stroke} strokeWidth="0.6" />
+        </>
       ) : (
         <>
           <rect x="17" y="5" width="6" height="8" rx="3" fill={stroke} />
@@ -202,7 +246,7 @@ export function ProductBottle({
         {shortLabel ? (
           <text
             x="20"
-            y={style === 'tube' ? '24' : '33.5'}
+            y={style === 'tube' ? '24' : style === 'stick' ? '29.5' : style === 'other' ? '32.5' : '33.5'}
             textAnchor="middle"
             fontSize="4.2"
             fontWeight="700"
@@ -214,18 +258,18 @@ export function ProductBottle({
           <>
             <line
               x1="15.5"
-              y1={style === 'tube' ? '21' : '30.5'}
+              y1={style === 'tube' ? '21' : style === 'stick' ? '26.5' : style === 'other' ? '29.5' : '30.5'}
               x2="24.5"
-              y2={style === 'tube' ? '21' : '30.5'}
+              y2={style === 'tube' ? '21' : style === 'stick' ? '26.5' : style === 'other' ? '29.5' : '30.5'}
               stroke={stroke}
               strokeWidth="1.4"
               strokeLinecap="round"
             />
             <line
               x1="16.5"
-              y1={style === 'tube' ? '24.5' : '34'}
+              y1={style === 'tube' ? '24.5' : style === 'stick' ? '30' : style === 'other' ? '33' : '34'}
               x2="22.5"
-              y2={style === 'tube' ? '24.5' : '34'}
+              y2={style === 'tube' ? '24.5' : style === 'stick' ? '30' : style === 'other' ? '33' : '34'}
               stroke={stroke}
               strokeWidth="1.4"
               strokeLinecap="round"
