@@ -12,6 +12,7 @@ export const DISPLAY_FONT_OPTIONS: readonly string[] = [
 
 export const BODY_FONT_OPTIONS: readonly string[] = [
   'Plus Jakarta Sans',
+  'Gabarito',
   'DM Sans',
   'Inter',
   'Instrument Sans',
@@ -21,6 +22,7 @@ export const BODY_FONT_OPTIONS: readonly string[] = [
 
 const KNOWN_WEIGHT_SPECS: Record<string, string> = {
   'Plus Jakarta Sans': 'wght@400;500;600;700',
+  Gabarito: 'wght@400;500;600;700',
   'DM Sans': 'wght@400;500;600;700',
   Inter: 'wght@400;500;600;700',
   'Instrument Sans': 'wght@400;500;600;700',

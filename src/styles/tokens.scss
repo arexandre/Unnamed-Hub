@@ -185,3 +185,41 @@
   --accent-track: #E5DEC9;
 }
 
+[data-module-theme="inara"] {
+  --bg-canvas: #FFFBF7;
+  --bg-app: #FFFBF7;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #F7EFE5;
+  --bg-surface-subtle: #F7EFE5;
+  --bg-surface-hover: #EFE2D2;
+
+  --border: #EBD8C3;
+  --border-subtle: #EBD8C3;
+  --border-strong: #DCC2A6;
+  --border-focus: #D26F4C;
+
+  --brand-primary: #D26F4C;
+  --brand-primary-hover: #B85A39;
+  --brand-primary-soft: #FCF0EB;
+  --brand-primary-border: #F2C9BA;
+  --brand-primary-ink: #FFFFFF;
+
+  --accent-green: #5E6E45;
+  --accent-green-soft: #EDF2E6;
+  --accent-green-border: #C7D4B4;
+
+  --accent-red: #B84233;
+  --accent-red-soft: #FBEAE8;
+  --accent-red-border: #EBBAB4;
+
+  --accent-amber: #C98A32;
+  --accent-amber-soft: #FBF2E3;
+  --accent-amber-border: #E8C996;
+
+  --accent-primary: var(--brand-primary);
+  --accent-primary-hover: var(--brand-primary-hover);
+  --accent-soft: var(--brand-primary-soft);
+  --accent-track: #EBD8C3;
+}
+
+

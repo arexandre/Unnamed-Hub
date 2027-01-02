@@ -3,6 +3,7 @@ import {
   Activity,
   BarChart3,
   BookOpen,
+  Bot,
   CalendarDays,
   CheckCircle2,
   CheckSquare,
@@ -12,8 +13,11 @@ import {
   Layers,
   ListChecks,
   Play,
+  Plus,
   ShieldAlert,
+  ShoppingCart,
   Sparkles,
+  StickyNote,
   Sun,
   Target,
   User,
@@ -82,6 +86,18 @@ export function ModuleSubIcon({
       return <CheckCircle2 {...props} />;
     case 'activity':
       return <Activity {...props} />;
+    case 'home':
+      return <Home {...props} />;
+    case 'shopping_cart':
+      return <ShoppingCart {...props} />;
+    case 'wallet':
+      return <Wallet {...props} />;
+    case 'sticky_note':
+      return <StickyNote {...props} />;
+    case 'bot':
+      return <Bot {...props} />;
+    case 'plus':
+      return <Plus {...props} />;
     default:
       return <Sparkles {...props} />;
   }

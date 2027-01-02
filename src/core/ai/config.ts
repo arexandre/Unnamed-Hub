@@ -10,7 +10,9 @@ export type AiFeatureKey =
   | 'weekly_review'
   | 'custom_check'
   | 'heartbeat'
-  | 'avenca_advisor';
+  | 'avenca_advisor'
+  | 'inara_telegram'
+  | 'inara_journal';
 
 export const DEFAULT_INARA_SUGGESTION_TASK_STATUS = 'todo' as const;
 

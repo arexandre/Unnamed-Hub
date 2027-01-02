@@ -26,6 +26,7 @@ function isPublicPath(pathname: string): boolean {
     pathname === '/login' ||
     pathname === '/api/auth/login' ||
     pathname === '/api/auth/logout' ||
+    pathname === '/api/inara/telegram/webhook' ||
     pathname === '/robots.txt' ||
     pathname === '/manifest.webmanifest' ||
     pathname === '/favicon.ico' ||

@@ -11,7 +11,7 @@ const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-core-test-'));
 async function main() {
   try {
     execSync(
-      `npx tsc src/core/types.ts src/core/time.ts src/core/streak.ts src/core/modules/registry.ts src/core/finances/money.ts src/core/ai/config.ts src/core/auth/types.ts src/core/auth/policies.ts src/core/auth/permissions.ts src/core/auth/secrets.ts src/core/auth/session.ts src/core/auth/pinHash.ts src/core/auth/d1AuthRules.ts src/core/appearance/googleFonts.ts src/core/appearance/presets.ts src/core/appearance/bootScript.ts src/core/ui/loadingTiming.ts src/core/timeWindows.ts src/core/cron/schedule.ts src/core/settings/catalog.ts src/core/settings/cascade.ts src/core/sprint2/progress.ts src/core/sprint2/academia.ts src/core/sprint2/leitura.ts src/core/sprint2/companero.ts src/core/sprint3/inara.ts src/core/sprint3/calendar.ts src/core/sprint4/avenca.ts src/core/avenca/types.ts src/core/avenca/navigation.ts src/core/avenca/activesCompendium.ts src/core/avenca/interactionMatrix.ts src/core/avenca/clinicalEngine.ts src/core/avenca/clinicalTriage.ts src/core/avenca/assessmentsEngine.ts src/core/avenca/weather.ts src/core/avenca/statsEngine.ts src/core/avenca/labNotifications.ts src/core/avenca/productCatalog.ts src/core/avenca/purchaseAdvisor.ts src/core/avenca/contextualTips.ts src/core/rules/moduleRules.ts src/core/calendar/recurrence.ts src/core/calendar/availabilityEngine.ts src/core/calendar/ics.ts --outDir "${outDir}" --module commonjs --target ES2022 --moduleResolution node --esModuleInterop --strict --skipLibCheck`,
+      `npx tsc src/core/types.ts src/core/time.ts src/core/streak.ts src/core/modules/registry.ts src/core/finances/money.ts src/core/ai/config.ts src/core/auth/types.ts src/core/auth/policies.ts src/core/auth/permissions.ts src/core/auth/secrets.ts src/core/auth/session.ts src/core/auth/pinHash.ts src/core/auth/d1AuthRules.ts src/core/appearance/googleFonts.ts src/core/appearance/presets.ts src/core/appearance/bootScript.ts src/core/ui/loadingTiming.ts src/core/timeWindows.ts src/core/cron/schedule.ts src/core/settings/catalog.ts src/core/settings/cascade.ts src/core/sprint2/progress.ts src/core/sprint2/academia.ts src/core/sprint2/leitura.ts src/core/sprint2/companero.ts src/core/sprint3/inara.ts src/core/sprint3/calendar.ts src/core/sprint4/avenca.ts src/core/avenca/types.ts src/core/avenca/navigation.ts src/core/avenca/activesCompendium.ts src/core/avenca/interactionMatrix.ts src/core/avenca/clinicalEngine.ts src/core/avenca/clinicalTriage.ts src/core/avenca/assessmentsEngine.ts src/core/avenca/weather.ts src/core/avenca/statsEngine.ts src/core/avenca/labNotifications.ts src/core/avenca/productCatalog.ts src/core/avenca/purchaseAdvisor.ts src/core/avenca/contextualTips.ts src/core/rules/moduleRules.ts src/core/calendar/recurrence.ts src/core/calendar/availabilityEngine.ts src/core/calendar/ics.ts src/core/inara/roundRobin.ts src/core/inara/settlement.ts src/core/inara/holidays.ts src/core/inara/personaPrompt.ts src/core/inara/telegramClient.ts src/core/inara/telegramGuards.ts --outDir "${outDir}" --module commonjs --target ES2022 --moduleResolution node --esModuleInterop --strict --skipLibCheck`,
       { stdio: 'inherit' }
     );
 
@@ -1889,6 +1889,206 @@ async function main() {
     assert.equal(findActiveModuleByPathname('/apps'), null);
     assert.equal(findActiveModuleByPathname('/'), null);
 
+    // 49) Sprint 9A — Inara Round-Robin fairness, repetition penalty & away tie-breaker
+    const { selectFairResident } = require(path.join(outDir, 'inara', 'roundRobin.js'));
+    const rrNow = new Date('2027-01-02T12:00:00.000Z');
+    const rrPick = selectFairResident({
+      residents: [
+        { userId: 'u_ana', displayName: 'Ana', availabilityStatus: 'available' },
+        { userId: 'u_bia', displayName: 'Bia', availabilityStatus: 'available' },
+        { userId: 'u_leo', displayName: 'Leo', availabilityStatus: 'away' },
+      ],
+      recentTasks: [
+        {
+          id: 't1',
+          title: 'Lavar louça do jantar',
+          boardStatus: 'done',
+          weight: 2,
+          assignedToUserId: 'u_ana',
+          completedByUserId: 'u_ana',
+          createdAt: '2027-01-01T12:00:00.000Z',
+          completedAt: '2027-01-01T18:00:00.000Z',
+        },
+        {
+          id: 't2',
+          title: 'Limpar banheiro social',
+          boardStatus: 'todo',
+          weight: 3,
+          assignedToUserId: 'u_bia',
+          createdAt: '2027-01-01T10:00:00.000Z',
+        },
+      ],
+      candidateTitle: 'Lavar louça do almoço',
+      now: rrNow,
+    });
+    // Ana has 2*1 + 10 (shared 'lavar' + 'louca') = 12; Bia has 3*2 = 6; Leo is away (+100)
+    assert.equal(rrPick.selected?.userId, 'u_bia');
+
+    // 50) Sprint 9A — Inara Settlement exact cents, greedy plan & parseCurrencyToCents
+    const {
+      computeHouseSettlement,
+      parseCurrencyToCents,
+    } = require(path.join(outDir, 'inara', 'settlement.js'));
+    assert.equal(parseCurrencyToCents('R$ 1.250,50'), 125050);
+    assert.equal(parseCurrencyToCents('45,90'), 4590);
+    assert.equal(parseCurrencyToCents('120'), 12000);
+    const plan = computeHouseSettlement({
+      members: [
+        { userId: 'u1', displayName: 'Ana' },
+        { userId: 'u2', displayName: 'Bia' },
+        { userId: 'u3', displayName: 'Leo' },
+      ],
+      expenses: [
+        {
+          id: 'e1',
+          description: 'Mercado',
+          amountCents: 10000, // 3334 + 3333 + 3333
+          expenseType: 'collective',
+          paidByUserId: 'u1',
+          status: 'pending',
+        },
+      ],
+    });
+    assert.equal(plan.totalPendingCents, 10000);
+    assert.equal(
+      plan.balances.reduce((acc, b) => acc + b.netCents, 0),
+      0
+    );
+    assert.equal(plan.transfers.length, 2);
+
+    // 51) Sprint 9A — Telegram HTML escaping, chunking, personaPrompt & anti-raw-JSON guard
+    const {
+      escapeTelegramHtml,
+      chunkTelegramText,
+    } = require(path.join(outDir, 'inara', 'telegramClient.js'));
+    assert.equal(
+      escapeTelegramHtml('Oi @user_name <script>alert(1)</script> & cia'),
+      'Oi @user_name &lt;script&gt;alert(1)&lt;/script&gt; &amp; cia'
+    );
+    const longMsg = 'a '.repeat(2500);
+    const chunks = chunkTelegramText(longMsg, 4000);
+    assert.equal(chunks.length, 2);
+    assert.ok(chunks.every((c) => c.length <= 4000));
+
+    const {
+      buildInaraSystemPrompt,
+      parseInaraModelResponse,
+    } = require(path.join(outDir, 'inara', 'personaPrompt.js'));
+    for (const mode of ['acolhedora', 'sindica', 'relutante']) {
+      const prompt = buildInaraSystemPrompt({
+        personaMode: mode,
+        sarcasmLevel: 2,
+        houseAddress: 'Rua A, 10',
+        houseRules: 'Sem som alto após 22h',
+        customPersonaNotes: '',
+        senderName: 'Ana',
+        senderUserId: 'u1',
+        personalContext: '',
+        foodRestrictions: '',
+        residentsList: [{ userId: 'u1', displayName: 'Ana' }],
+        openTasks: [],
+        pendingShopping: [],
+        recentHistory: [],
+        todayIso: '2027-01-02',
+        nowHhmm: '10:00',
+      });
+      assert.ok(prompt.includes('CONTRATO DE RESPOSTA JSON ESTRITO'));
+    }
+    const brokenJsonParsed = parseInaraModelResponse('{"reply": {"nested": true}, "actions": []}');
+    assert.equal(brokenJsonParsed.parseError, true);
+    assert.ok(!brokenJsonParsed.reply.startsWith('{'));
+    const rawJsonString = parseInaraModelResponse('{"invalid_json": ');
+    assert.equal(rawJsonString.parseError, true);
+    assert.ok(!rawJsonString.reply.startsWith('{'));
+
+    // 52) Sprint 9A — Brazilian + Araguari-MG holidays
+    const { getHolidayForDate } = require(path.join(outDir, 'inara', 'holidays.js'));
+    assert.equal(getHolidayForDate('2027-08-06')?.scope, 'municipal');
+    assert.equal(getHolidayForDate('2027-08-28')?.scope, 'municipal');
+    assert.equal(getHolidayForDate('2027-03-26')?.name, 'Sexta-Feira Santa');
+
+    // 53) Sprint 9A — Atomic confirmation, update_id dedupe & proactive routine availability gate
+    const {
+      resolvePendingActionAtomic,
+      dedupeTelegramUpdate,
+      verifyTelegramSecretToken,
+      shouldSendProactiveToStatus,
+    } = require(path.join(outDir, 'inara', 'telegramGuards.js'));
+
+    assert.equal(verifyTelegramSecretToken('abc123', 'abc123'), true);
+    assert.equal(verifyTelegramSecretToken('abc123', 'abc124'), false);
+    assert.equal(shouldSendProactiveToStatus('ociosidade', 'sleeping'), false);
+    assert.equal(shouldSendProactiveToStatus('ociosidade', 'working'), false);
+    assert.equal(shouldSendProactiveToStatus('ociosidade', 'away'), false);
+    assert.equal(shouldSendProactiveToStatus('ociosidade', 'available'), true);
+    assert.equal(shouldSendProactiveToStatus('bom_dia', 'sleeping'), false);
+    assert.equal(shouldSendProactiveToStatus('bom_dia', 'available'), true);
+
+    const seenUpdates = new Set();
+    const pendingStore = new Map([
+      [
+        'ipa_1',
+        {
+          id: 'ipa_1',
+          user_id: 'u1',
+          telegram_user_id: '999',
+          intent: 'expense_create',
+          summary_text: 'Mercado R$ 50,00',
+          payload_json: '{"description":"Mercado","amountCents":5000}',
+          status: 'pending',
+          expires_at: '2099-01-01T00:00:00.000Z',
+        },
+      ],
+    ]);
+    const fakeDb = {
+      prepare(sql) {
+        return {
+          bind(...args) {
+            return {
+              async run() {
+                if (sql.includes('inara_tg_updates')) {
+                  const uid = args[0];
+                  if (seenUpdates.has(uid)) return { success: true, meta: { changes: 0 } };
+                  seenUpdates.add(uid);
+                  return { success: true, meta: { changes: 1 } };
+                }
+                if (sql.includes('UPDATE inara_pending_actions')) {
+                  const [decision, , actionId, tgUid] = args;
+                  const row = pendingStore.get(actionId);
+                  if (!row || row.status !== 'pending' || row.telegram_user_id !== tgUid) {
+                    return { success: true, meta: { changes: 0 } };
+                  }
+                  row.status = decision;
+                  return { success: true, meta: { changes: 1 } };
+                }
+                return { success: true, meta: { changes: 0 } };
+              },
+              async first() {
+                if (sql.includes('FROM inara_pending_actions')) {
+                  return pendingStore.get(args[0]) ?? null;
+                }
+                return null;
+              },
+            };
+          },
+        };
+      },
+    };
+    assert.equal(await dedupeTelegramUpdate(fakeDb, { update_id: 777 }), true);
+    assert.equal(await dedupeTelegramUpdate(fakeDb, { update_id: 777 }), false);
+    const firstClick = await resolvePendingActionAtomic(fakeDb, {
+      actionId: 'ipa_1',
+      decision: 'approved',
+      telegramUserId: '999',
+    });
+    assert.equal(firstClick.ok, true);
+    const doubleClick = await resolvePendingActionAtomic(fakeDb, {
+      actionId: 'ipa_1',
+      decision: 'approved',
+      telegramUserId: '999',
+    });
+    assert.equal(doubleClick.ok, false);
+
     // Loading screen timing + boot script
     const {
       resolveLoadingDelay,
@@ -1909,8 +2109,15 @@ async function main() {
     assert.equal(sanitizeHexColor(42), null);
 
     const vm = require('node:vm');
-    const { buildAppearanceBootScript } = require(path.join(outDir, 'appearance', 'bootScript.js'));
+    const {
+      buildAppearanceBootScript,
+      serializeInlineScriptValue,
+    } = require(path.join(outDir, 'appearance', 'bootScript.js'));
     const { APPEARANCE_CACHE_KEY } = require(path.join(outDir, 'appearance', 'presets.js'));
+    assert.equal(
+      serializeInlineScriptValue('</script><script>&\u2028'),
+      '"\\u003c/script\\u003e\\u003cscript\\u003e\\u0026\\u2028"'
+    );
     function runBoot(cacheValue) {
       const props = {};
       const ctx = {
@@ -1926,7 +2133,7 @@ async function main() {
     assert.deepEqual(runBoot('{not json'), {});
     assert.deepEqual(runBoot(null), {});
 
-    console.log('CORE_TESTS_PASSED (49 suites)');
+    console.log('CORE_TESTS_PASSED (54 suites)');
   } finally {
     fs.rmSync(outDir, { recursive: true, force: true });
   }

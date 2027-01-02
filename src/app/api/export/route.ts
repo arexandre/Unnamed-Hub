@@ -47,6 +47,15 @@ export async function GET(request: Request) {
     financeRecurringBills,
     financeBudgets,
     aiUsageSummary,
+    inaraTaskMeta,
+    inaraShoppingMeta,
+    inaraHouseSettings,
+    inaraResidentStats,
+    inaraShortcuts,
+    inaraHouseExpenses,
+    inaraDailyJournal,
+    inaraRoutines,
+    inaraChatHistory,
   ] = await Promise.all([
     resolveUserSettings(db, user.id),
     db.prepare('SELECT * FROM time_windows WHERE user_id = ? ORDER BY sort_order ASC').bind(user.id).all(),
@@ -95,11 +104,38 @@ export async function GET(request: Request) {
          FROM ai_usage_logs
         WHERE user_id = ?`
     ).bind(user.id).first().catch(() => ({ totalCalls: 0, promptTokens: 0, outputTokens: 0 })),
+    user.inHousehold
+      ? db.prepare('SELECT * FROM inara_task_meta ORDER BY seq_id ASC').all().catch(() => ({ results: [] }))
+      : Promise.resolve({ results: [] }),
+    user.inHousehold
+      ? db.prepare('SELECT * FROM inara_shopping_meta').all().catch(() => ({ results: [] }))
+      : Promise.resolve({ results: [] }),
+    user.inHousehold
+      ? db.prepare('SELECT id, persona_mode, sarcasm_level, idle_time_min, house_address, house_rules, custom_persona_notes, updated_at FROM inara_house_settings WHERE id = ?').bind('default').first().catch(() => null)
+      : Promise.resolve(null),
+    user.inHousehold
+      ? db.prepare('SELECT user_id, xp_total, telegram_username, personal_context, food_restrictions, updated_at FROM inara_resident_stats').all().catch(() => ({ results: [] }))
+      : Promise.resolve({ results: [] }),
+    user.inHousehold
+      ? db.prepare('SELECT id, command, title, response_text, is_active, updated_at FROM inara_shortcuts ORDER BY command ASC').all().catch(() => ({ results: [] }))
+      : Promise.resolve({ results: [] }),
+    user.inHousehold
+      ? db.prepare('SELECT * FROM inara_house_expenses ORDER BY expense_date DESC').all().catch(() => ({ results: [] }))
+      : Promise.resolve({ results: [] }),
+    user.inHousehold
+      ? db.prepare('SELECT * FROM inara_daily_journal ORDER BY journal_date DESC LIMIT 30').all().catch(() => ({ results: [] }))
+      : Promise.resolve({ results: [] }),
+    user.inHousehold
+      ? db.prepare('SELECT * FROM inara_routines ORDER BY routine_key ASC').all().catch(() => ({ results: [] }))
+      : Promise.resolve({ results: [] }),
+    user.inHousehold
+      ? db.prepare('SELECT id, channel, role, content, created_at FROM inara_chat_history WHERE user_id = ? ORDER BY created_at DESC LIMIT 100').bind(user.id).all().catch(() => ({ results: [] }))
+      : Promise.resolve({ results: [] }),
   ]);
 
   const payload = {
     exportedAt: new Date().toISOString(),
-    schemaVersion: 'sprint-8b',
+    schemaVersion: 'sprint-9a',
     user,
     userAppearance: userAppearance ?? null,
     userStreakRules: userStreakRules ?? null,
@@ -121,8 +157,17 @@ export async function GET(request: Request) {
     nutritionLogs: nutritionLogs.results ?? [],
     nutritionPresets: nutritionPresets.results ?? [],
     inaraTasks: inaraTasks.results ?? [],
+    inaraTaskMeta: inaraTaskMeta.results ?? [],
     inaraShoppingItems: inaraShoppingItems.results ?? [],
+    inaraShoppingMeta: inaraShoppingMeta.results ?? [],
     inaraNotes: inaraNotes.results ?? [],
+    inaraHouseSettings: inaraHouseSettings ?? null,
+    inaraResidentStats: inaraResidentStats.results ?? [],
+    inaraShortcuts: inaraShortcuts.results ?? [],
+    inaraHouseExpenses: inaraHouseExpenses.results ?? [],
+    inaraDailyJournal: inaraDailyJournal.results ?? [],
+    inaraRoutines: inaraRoutines.results ?? [],
+    inaraChatHistory: inaraChatHistory.results ?? [],
     calendarEvents: calendarEvents.results ?? [],
     ...avencaBundle,
     userAvailabilitySchedules: availabilitySchedules.results ?? [],
