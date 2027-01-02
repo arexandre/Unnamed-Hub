@@ -147,3 +147,41 @@
   --z-nav: 30;
   --z-sheet: 50;
 }
+
+[data-module-theme="avenca"] {
+  --bg-canvas: #F9F8F6;
+  --bg-app: #F9F8F6;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #EFEAE0;
+  --bg-surface-subtle: #EFEAE0;
+  --bg-surface-hover: #E5DEC9;
+
+  --border: #E2D9C8;
+  --border-subtle: #E2D9C8;
+  --border-strong: #CFC4AE;
+  --border-focus: #1A3626;
+
+  --brand-primary: #1A3626;
+  --brand-primary-hover: #2A543A;
+  --brand-primary-soft: #E5EFE9;
+  --brand-primary-border: #BED6C7;
+  --brand-primary-ink: #F9F8F6;
+
+  --accent-green: #2A543A;
+  --accent-green-soft: #E5EFE9;
+  --accent-green-border: #BED6C7;
+
+  --accent-red: #6E2633;
+  --accent-red-soft: #F7E8EB;
+  --accent-red-border: #E2BFC5;
+
+  --accent-amber: #C48B3B;
+  --accent-amber-soft: #FAF0DF;
+  --accent-amber-border: #E7CCA0;
+
+  --accent-primary: var(--brand-primary);
+  --accent-primary-hover: var(--brand-primary-hover);
+  --accent-soft: var(--brand-primary-soft);
+  --accent-track: #E5DEC9;
+}
+

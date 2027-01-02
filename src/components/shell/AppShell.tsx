@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
+  ArrowLeft,
   BarChart3,
   Bot,
   CalendarDays,
@@ -13,6 +14,7 @@ import {
   LayoutGrid,
   Lock,
   LogOut,
+  MoreHorizontal,
   Palette,
   Pill,
   Plus,
@@ -32,7 +34,7 @@ import {
   type FinanceTxType,
 } from '@/core/finances/money';
 import { useHub } from '@/core/HubProvider';
-import { HUB_MODULE_MAP } from '@/core/modules/registry';
+import { findActiveModuleByPathname, HUB_MODULE_MAP } from '@/core/modules/registry';
 import { useSession } from '@/core/SessionProvider';
 import { WORKOUT_SLOTS, WORKOUT_SPLITS, type WorkoutSlotKey } from '@/core/sprint2/academia';
 import { MEAL_SLOTS, type MealSlotKey } from '@/core/sprint2/companero';
@@ -42,7 +44,7 @@ import { detectAvencaShift, type AvencaShift } from '@/core/sprint4/avenca';
 import { BrandMark } from '@/components/ui/BrandMark';
 import { Sheet } from '@/components/ui/Sheet';
 import { Button } from '@/components/ui/Button';
-import { ModuleIcon } from './moduleIcons';
+import { ModuleIcon, ModuleSubIcon } from './moduleIcons';
 import styles from './AppShell.module.scss';
 
 type QuickPanel =
@@ -85,6 +87,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [quickPanel, setQuickPanel] = useState<QuickPanel>('menu');
   const [quickBusy, setQuickBusy] = useState(false);
   const [quickError, setQuickError] = useState('');
+  const [moduleMoreOpen, setModuleMoreOpen] = useState(false);
 
   // Quick Avenca mini-form
   const [avShift, setAvShift] = useState<AvencaShift>(() => detectAvencaShift(new Date()));
@@ -125,10 +128,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const isHome = pathname === '/';
   const isCalendario = pathname === HUB_MODULE_MAP.calendario.route;
-  const isApps = pathname === '/apps';
+  const isApps = pathname === '/apps' || pathname === '/modulos';
   const isProgresso = pathname === '/progresso' || pathname === HUB_MODULE_MAP.metas.route;
   const isIa = pathname === '/ia';
   const isAjustes = pathname.startsWith('/ajustes') || pathname === '/sistema';
+
+  const activeModule = isAdminMode ? null : findActiveModuleByPathname(pathname);
+  const activeSubNav = activeModule?.subNav && activeModule.subNav.length > 0 ? activeModule.subNav : null;
+  const primarySubNav = activeSubNav ? activeSubNav.filter((item) => item.primary) : [];
+  const secondarySubNav = activeSubNav ? activeSubNav.filter((item) => !item.primary) : [];
+  const isSubNavActive = (itemHref: string) => {
+    if (!activeModule) return false;
+    if (itemHref === activeModule.route) return pathname === itemHref;
+    return pathname === itemHref || pathname.startsWith(`${itemHref}/`);
+  };
 
   function openQuickSheet() {
     setQuickPanel('menu');
@@ -566,7 +579,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className={styles.viewport}>
+    <div className={styles.viewport} data-module-theme={activeModule?.themeKey}>
       <aside className={styles.sidebar} aria-label="Navegação lateral">
         <div className={styles.brandRow}>
           <span className={styles.brandMark} aria-hidden="true">
@@ -575,7 +588,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <span className={styles.brandName}>Hub</span>
         </div>
 
-        {isAdminMode ? (
+        {activeSubNav && activeModule ? (
+          <>
+            <Link href="/" className={styles.sideBackBtn}>
+              <ArrowLeft size={15} strokeWidth={2} aria-hidden="true" />
+              <span>Voltar ao Hub</span>
+            </Link>
+            <div className={styles.sideModuleBadge}>
+              <ModuleIcon id={activeModule.iconKey} size={17} />
+              <span>{activeModule.label}</span>
+            </div>
+          </>
+        ) : isAdminMode ? (
           <div className={styles.adminBanner} role="status">
             <strong>Modo Administrativo</strong> — troque para seu perfil pessoal para registrar hábitos e usar os módulos.
           </div>
@@ -654,6 +678,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </span>
               </Link>
             </>
+          ) : activeSubNav && activeModule ? (
+            <>
+              {activeSubNav.map((item) => {
+                const current = isSubNavActive(item.href);
+                return (
+                  <Link
+                    key={item.key}
+                    href={item.href}
+                    className={`${styles.sideNavItem} ${current ? styles.sideNavActive : ''}`}
+                    aria-current={current ? 'page' : undefined}
+                  >
+                    <span className={styles.sideNavLeft}>
+                      <ModuleSubIcon iconKey={item.iconKey} size={18} />
+                      <span>{item.label}</span>
+                    </span>
+                  </Link>
+                );
+              })}
+            </>
           ) : (
             <>
               <Link
@@ -687,7 +730,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               >
                 <span className={styles.sideNavLeft}>
                   <LayoutGrid size={18} strokeWidth={1.75} aria-hidden="true" />
-                  <span>Apps</span>
+                  <span>Módulos</span>
                 </span>
               </Link>
 
@@ -819,97 +862,143 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         ) : null}
 
         <div className={styles.navWrap}>
-          <nav className={styles.nav} aria-label="Navegação principal">
-            {isAdminMode ? (
-              <>
-                <Link
-                  href="/ajustes/admin"
-                  className={`${styles.navItem} ${pathname === '/ajustes/admin' ? styles.navActive : ''}`}
-                >
-                  <ShieldCheck size={20} strokeWidth={1.75} aria-hidden="true" />
-                  <span>Usuários</span>
-                </Link>
-                <Link
-                  href="/ia"
-                  className={`${styles.navItem} ${isIa ? styles.navActive : ''}`}
-                >
-                  <Bot size={20} strokeWidth={1.75} aria-hidden="true" />
-                  <span>IA</span>
-                </Link>
-                <Link
-                  href="/ajustes/dados"
-                  className={`${styles.navItem} ${pathname === '/ajustes/dados' ? styles.navActive : ''}`}
-                >
-                  <Database size={20} strokeWidth={1.75} aria-hidden="true" />
-                  <span>Dados</span>
-                </Link>
-                <Link
-                  href="/ajustes/aparencia"
-                  className={`${styles.navItem} ${pathname === '/ajustes/aparencia' ? styles.navActive : ''}`}
-                >
-                  <Palette size={20} strokeWidth={1.75} aria-hidden="true" />
-                  <span>Visual</span>
-                </Link>
-                <Link
-                  href="/ajustes/geral"
-                  className={`${styles.navItem} ${pathname === '/ajustes/geral' ? styles.navActive : ''}`}
-                >
-                  <UserCog size={20} strokeWidth={1.75} aria-hidden="true" />
-                  <span>Conta</span>
-                </Link>
-              </>
-            ) : (
-              <>
-                <Link
-                  href="/"
-                  className={`${styles.navItem} ${isHome ? styles.navActive : ''}`}
-                  aria-current={isHome ? 'page' : undefined}
-                >
-                  <Home size={20} strokeWidth={1.75} aria-hidden="true" />
-                  <span>Home</span>
-                </Link>
-
-                <Link
-                  href="/apps"
-                  className={`${styles.navItem} ${isApps ? styles.navActive : ''}`}
-                  aria-current={isApps ? 'page' : undefined}
-                >
-                  <LayoutGrid size={20} strokeWidth={1.75} aria-hidden="true" />
-                  <span>Apps</span>
-                </Link>
-
-                <div className={styles.fabCell}>
-                  <button
-                    type="button"
-                    className={styles.fabBtn}
-                    onClick={openQuickSheet}
-                    aria-label="Ação rápida"
-                    aria-expanded={quickOpen}
+          {activeSubNav && activeModule ? (
+            <nav
+              className={styles.nav}
+              style={{
+                gridTemplateColumns: `repeat(${
+                  1 +
+                  Math.min(4, primarySubNav.length) +
+                  (secondarySubNav.length > 0 ? 1 : 0)
+                }, minmax(0, 1fr))`,
+              }}
+              aria-label={`Navegação de ${activeModule.label}`}
+            >
+              <Link href="/" className={styles.navItem}>
+                <ArrowLeft size={19} strokeWidth={1.75} aria-hidden="true" />
+                <span>Hub</span>
+              </Link>
+              {primarySubNav.slice(0, 4).map((item) => {
+                const current = isSubNavActive(item.href);
+                return (
+                  <Link
+                    key={item.key}
+                    href={item.href}
+                    className={`${styles.navItem} ${current ? styles.navActive : ''}`}
+                    aria-current={current ? 'page' : undefined}
                   >
-                    <Plus size={22} strokeWidth={2} aria-hidden="true" />
-                  </button>
-                </div>
-
-                <Link
-                  href="/progresso"
-                  className={`${styles.navItem} ${isProgresso ? styles.navActive : ''}`}
-                  aria-current={isProgresso ? 'page' : undefined}
+                    <ModuleSubIcon iconKey={item.iconKey} size={19} />
+                    <span>{item.label}</span>
+                  </Link>
+                );
+              })}
+              {secondarySubNav.length > 0 ? (
+                <button
+                  type="button"
+                  className={`${styles.navItem} ${
+                    secondarySubNav.some((s) => isSubNavActive(s.href)) ? styles.navActive : ''
+                  }`}
+                  onClick={() => setModuleMoreOpen(true)}
+                  aria-expanded={moduleMoreOpen}
                 >
-                  <BarChart3 size={20} strokeWidth={1.75} aria-hidden="true" />
-                  <span>Progresso</span>
-                </Link>
+                  <MoreHorizontal size={19} strokeWidth={1.75} aria-hidden="true" />
+                  <span>Mais</span>
+                </button>
+              ) : null}
+            </nav>
+          ) : (
+            <nav className={styles.nav} aria-label="Navegação principal">
+              {isAdminMode ? (
+                <>
+                  <Link
+                    href="/ajustes/admin"
+                    className={`${styles.navItem} ${pathname === '/ajustes/admin' ? styles.navActive : ''}`}
+                  >
+                    <ShieldCheck size={20} strokeWidth={1.75} aria-hidden="true" />
+                    <span>Usuários</span>
+                  </Link>
+                  <Link
+                    href="/ia"
+                    className={`${styles.navItem} ${isIa ? styles.navActive : ''}`}
+                  >
+                    <Bot size={20} strokeWidth={1.75} aria-hidden="true" />
+                    <span>IA</span>
+                  </Link>
+                  <Link
+                    href="/ajustes/dados"
+                    className={`${styles.navItem} ${pathname === '/ajustes/dados' ? styles.navActive : ''}`}
+                  >
+                    <Database size={20} strokeWidth={1.75} aria-hidden="true" />
+                    <span>Dados</span>
+                  </Link>
+                  <Link
+                    href="/ajustes/aparencia"
+                    className={`${styles.navItem} ${pathname === '/ajustes/aparencia' ? styles.navActive : ''}`}
+                  >
+                    <Palette size={20} strokeWidth={1.75} aria-hidden="true" />
+                    <span>Visual</span>
+                  </Link>
+                  <Link
+                    href="/ajustes/geral"
+                    className={`${styles.navItem} ${pathname === '/ajustes/geral' ? styles.navActive : ''}`}
+                  >
+                    <UserCog size={20} strokeWidth={1.75} aria-hidden="true" />
+                    <span>Conta</span>
+                  </Link>
+                </>
+              ) : (
+                <>
+                  <Link
+                    href="/"
+                    className={`${styles.navItem} ${isHome ? styles.navActive : ''}`}
+                    aria-current={isHome ? 'page' : undefined}
+                  >
+                    <Home size={20} strokeWidth={1.75} aria-hidden="true" />
+                    <span>Home</span>
+                  </Link>
 
-                <Link
-                  href="/ajustes"
-                  className={`${styles.navItem} ${isAjustes ? styles.navActive : ''}`}
-                  aria-current={isAjustes ? 'page' : undefined}
-                >
-                  <Settings size={20} strokeWidth={1.75} aria-hidden="true" />
-                  <span>Ajustes</span>
-                </Link>
-              </>
-            )}
-          </nav>
+                  <Link
+                    href="/apps"
+                    className={`${styles.navItem} ${isApps ? styles.navActive : ''}`}
+                    aria-current={isApps ? 'page' : undefined}
+                  >
+                    <LayoutGrid size={20} strokeWidth={1.75} aria-hidden="true" />
+                    <span>Módulos</span>
+                  </Link>
+
+                  <div className={styles.fabCell}>
+                    <button
+                      type="button"
+                      className={styles.fabBtn}
+                      onClick={openQuickSheet}
+                      aria-label="Ação rápida"
+                      aria-expanded={quickOpen}
+                    >
+                      <Plus size={22} strokeWidth={2} aria-hidden="true" />
+                    </button>
+                  </div>
+
+                  <Link
+                    href="/progresso"
+                    className={`${styles.navItem} ${isProgresso ? styles.navActive : ''}`}
+                    aria-current={isProgresso ? 'page' : undefined}
+                  >
+                    <BarChart3 size={20} strokeWidth={1.75} aria-hidden="true" />
+                    <span>Progresso</span>
+                  </Link>
+
+                  <Link
+                    href="/ajustes"
+                    className={`${styles.navItem} ${isAjustes ? styles.navActive : ''}`}
+                    aria-current={isAjustes ? 'page' : undefined}
+                  >
+                    <Settings size={20} strokeWidth={1.75} aria-hidden="true" />
+                    <span>Ajustes</span>
+                  </Link>
+                </>
+              )}
+            </nav>
+          )}
         </div>
 
         <Sheet
@@ -1471,6 +1560,47 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               )}
             </div>
           )}
+        </Sheet>
+
+        <Sheet
+          open={Boolean(activeModule && secondarySubNav.length > 0 && moduleMoreOpen)}
+          onClose={() => setModuleMoreOpen(false)}
+          title={activeModule ? `${activeModule.label} · Mais` : 'Mais'}
+        >
+          {activeModule ? (
+            <div className={styles.quickForm}>
+              <div className={styles.quickList}>
+                {secondarySubNav.map((item) => {
+                  const current = isSubNavActive(item.href);
+                  return (
+                    <Link
+                      key={item.key}
+                      href={item.href}
+                      className={styles.quickRow}
+                      onClick={() => setModuleMoreOpen(false)}
+                    >
+                      <span className={styles.quickLeft}>
+                        <span className={styles.quickIconBox}>
+                          <ModuleSubIcon iconKey={item.iconKey} size={17} />
+                        </span>
+                        <span className={styles.quickLabel}>
+                          {item.label}
+                          {current ? ' (Atual)' : ''}
+                        </span>
+                      </span>
+                    </Link>
+                  );
+                })}
+              </div>
+
+              <Link href="/" onClick={() => setModuleMoreOpen(false)}>
+                <Button variant="secondary" fullWidth>
+                  <ArrowLeft size={15} strokeWidth={2} aria-hidden="true" />
+                  <span>Voltar ao Hub</span>
+                </Button>
+              </Link>
+            </div>
+          ) : null}
         </Sheet>
       </div>
     </div>

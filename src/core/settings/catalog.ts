@@ -220,11 +220,11 @@ export const SETTINGS_CATALOG: SettingCatalogItem[] = [
   {
     key: 'modules.order',
     folder: 'modulos',
-    title: 'Ordem dos Apps',
+    title: 'Ordem dos Módulos',
     description: 'Ordenação manual exibida no diretório /apps.',
     route: '/apps',
     defaultValue: DEFAULT_MODULE_ORDER,
-    synonyms: ['ordem', 'reordenar', 'apps', 'lista'],
+    synonyms: ['ordem', 'reordenar', 'apps', 'modulos', 'lista'],
   },
   {
     key: 'modules.highlight_current_window',
