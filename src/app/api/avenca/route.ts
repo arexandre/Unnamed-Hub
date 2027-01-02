@@ -1,15 +1,18 @@
 import { NextResponse } from 'next/server';
 import { requirePersonalAuth } from '@/core/auth/serverAuth';
+import { evaluateWellnessMissions } from '@/core/avenca/assessmentsEngine';
+import { getGuardianPersona } from '@/core/avenca/clinicalEngine';
 import {
   ensureAvencaProfile,
   loadActiveSosCrisis,
   loadRecentVitalityAndContext,
   loadStepsAndLogs,
+  loadUserAssessments,
   loadUserMedications,
   loadUserPlaylists,
   loadUserProductsFull,
+  syncWellnessMissionsToDb,
 } from '@/core/avenca/d1Store';
-import { getGuardianPersona } from '@/core/avenca/clinicalEngine';
 import { buildAvencaAdherenceGrid, getLogicalWeekday } from '@/core/sprint4/avenca';
 import { getLogicalDate } from '@/core/time';
 
@@ -34,6 +37,7 @@ export async function GET(request: Request) {
     activeSosCrisis,
     medications,
     { vitalityLogs, contextEntries },
+    assessments,
   ] = await Promise.all([
     ensureAvencaProfile(db, user.id),
     loadUserProductsFull(db, user.id),
@@ -42,15 +46,41 @@ export async function GET(request: Request) {
     loadActiveSosCrisis(db, user.id),
     loadUserMedications(db, user.id),
     loadRecentVitalityAndContext(db, user.id),
+    loadUserAssessments(db, user.id),
   ]);
 
-  // Reset spfCountToday visually when spfDate !== logicalToday
   const effectiveSpfToday = profile.spfDate === logicalToday ? profile.spfCountToday : 0;
 
   const todayManha =
     logs.find((l) => l.businessDate === logicalToday && l.shift === 'manha') ?? null;
   const todayNoite =
     logs.find((l) => l.businessDate === logicalToday && l.shift === 'noite') ?? null;
+
+  // Check today's latest context metrics for sleep/water wellness missions
+  const todayContext = contextEntries.find(
+    (c) => c.createdAt.slice(0, 10) === logicalToday
+  );
+  const sleepHours =
+    typeof todayContext?.metrics?.sleepHours === 'number'
+      ? todayContext.metrics.sleepHours
+      : null;
+  const waterLiters =
+    typeof todayContext?.metrics?.waterLiters === 'number'
+      ? todayContext.metrics.waterLiters
+      : null;
+
+  const missionEval = evaluateWellnessMissions({
+    sleepHours,
+    waterLiters,
+    spfCountToday: effectiveSpfToday,
+    routineDoneToday: Boolean(todayManha || todayNoite),
+  });
+  const dailyMissions = await syncWellnessMissionsToDb(
+    db,
+    user.id,
+    logicalToday,
+    missionEval
+  );
 
   const adherence30 = buildAvencaAdherenceGrid(
     logs.map((l) => ({ businessDate: l.businessDate, shift: l.shift })),
@@ -80,5 +110,7 @@ export async function GET(request: Request) {
     medications,
     vitalityLogs,
     contextEntries,
+    assessments,
+    dailyMissions,
   });
 }
