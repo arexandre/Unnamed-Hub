@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 import {
+  ADMIN_ACCOUNT_RESTRICTED_CODE,
+  ADMIN_ACCOUNT_RESTRICTED_MESSAGE,
   canAccessInaraFullApi,
   canAccessInaraResidentApi,
 } from '../auth/permissions';
@@ -23,6 +25,19 @@ export type InaraApiMode = 'full' | 'resident';
 async function authorize(request: Request, mode: InaraApiMode): Promise<RequireAuthResult> {
   const auth = await requireAuth(request, { allowRestricted: mode === 'resident' });
   if (!auth.ok) return auth;
+  if (auth.user.role === 'admin') {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        {
+          ok: false,
+          error: ADMIN_ACCOUNT_RESTRICTED_MESSAGE,
+          code: ADMIN_ACCOUNT_RESTRICTED_CODE,
+        },
+        { status: 403 }
+      ),
+    };
+  }
   const allowed =
     mode === 'resident'
       ? canAccessInaraResidentApi(auth.user)

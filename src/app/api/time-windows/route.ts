@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { requireAuth } from '@/core/auth/serverAuth';
+import { requirePersonalAuth } from '@/core/auth/serverAuth';
 import { createId } from '@/core/id';
 import { isValidHhmm, type TimeWindow } from '@/core/timeWindows';
 import type { ModuleId } from '@/core/types';
@@ -38,7 +38,7 @@ function mapRow(row: TimeWindowRow): TimeWindow {
 }
 
 export async function GET(request: Request) {
-  const auth = await requireAuth(request);
+  const auth = await requirePersonalAuth(request);
   if (!auth.ok) return auth.response;
 
   const res = await auth.db
@@ -58,7 +58,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const auth = await requireAuth(request);
+  const auth = await requirePersonalAuth(request);
   if (!auth.ok) return auth.response;
 
   let body: Record<string, unknown>;

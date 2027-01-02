@@ -11,7 +11,7 @@ export async function DELETE(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
-  const auth = await requireAuth(request, { allowRestricted: true });
+  const auth = await requireAuth(request, { allowRestricted: true, blockAdmin: true });
   if (!auth.ok) return auth.response;
 
   const { user, db } = auth;

@@ -2,50 +2,52 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { CalendarDays, Check, Shield } from 'lucide-react';
+import {
+  BookOpen,
+  CalendarDays,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Droplets,
+  Pill,
+  Shield,
+  Sparkles,
+  Star,
+  UtensilsCrossed,
+} from 'lucide-react';
 import { useAppearance } from '@/core/AppearanceProvider';
 import { useHub } from '@/core/HubProvider';
 import { useSession } from '@/core/SessionProvider';
 import { formatDynamicGreeting } from '@/core/appearance/googleFonts';
-import { getEnabledModules, MODULE_MAP } from '@/core/moduleRegistry';
-import { getAreaLabel } from '@/core/sprint3/inara';
-import { detectAvencaShift } from '@/core/sprint4/avenca';
-import { formatLogicalDatePtBr, formatShortDate, getCurrentTurn } from '@/core/time';
-import { formatSaoPauloHhmm, getActiveTimeWindow } from '@/core/timeWindows';
-import type { ModuleId } from '@/core/types';
-import { computeGoalProgress } from '@/modules/goals/logic';
+import { resolveNowBanner, type ExpectedDayItem } from '@/core/rules/moduleRules';
+import type { D1NutritionPreset } from '@/core/sprint2/types';
+import { formatLogicalDatePtBr, formatShortDate } from '@/core/time';
+import { formatSaoPauloHhmm } from '@/core/timeWindows';
 import { ModuleIcon } from '@/components/shell/moduleIcons';
 import { PageHeader } from '@/components/shell/PageHeader';
 import { BrandMark } from '@/components/ui/BrandMark';
+import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ProgressBar } from '@/components/ui/ProgressBar';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import styles from './TodayView.module.scss';
 
 export function TodayView() {
-  const {
-    state,
-    hydrated,
-    logicalToday,
-    realClock,
-    streak: localStreak,
-    completeAvencaTurn,
-    simulateLayersLesson,
-  } = useHub();
+  const { state, hydrated, logicalToday, realClock, streak: localStreak } = useHub();
   const {
     authUser,
-    timeWindows,
-    sendCheckin,
-    completedModuleTodayMap,
     progressData,
     notifyDataChanged,
     refreshProgress,
     showUndoToast,
+    sendCheckin,
   } = useSession();
-
   const { effectiveAppearance } = useAppearance();
+
   const streak = progressData?.streak ?? localStreak;
-  const canUseHousehold = authUser?.inHousehold === true || authUser?.role === 'admin';
+  const dayEval = progressData?.dayEvaluation;
+  const bonus = progressData?.bonusProgress;
+  const businessDate = progressData?.logicalToday ?? logicalToday;
   const greetingTitle =
     formatDynamicGreeting({
       displayName: authUser?.displayName ?? '',
@@ -53,10 +55,16 @@ export function TodayView() {
       greetingEnabled: effectiveAppearance.greetingEnabled,
     }) ?? 'Hub';
   const monogramChar = (effectiveAppearance.greetingName || authUser?.displayName || 'H').charAt(0);
+  const dateSubtitle = hydrated
+    ? formatLogicalDatePtBr(businessDate)
+    : 'Carregando dia...';
 
   const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const railRef = useRef<HTMLDivElement | null>(null);
   const [compactVisible, setCompactVisible] = useState(false);
-  const [selectedWindowId, setSelectedWindowId] = useState<string>('auto');
+  const [railExpanded, setRailExpanded] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [redeeming, setRedeeming] = useState(false);
 
   useEffect(() => {
     const node = sentinelRef.current;
@@ -71,91 +79,172 @@ export function TodayView() {
     return () => observer.disconnect();
   }, []);
 
-  const activeWindows = useMemo(
-    () =>
-      timeWindows
-        .filter((w) => w.isActive)
-        .sort((a, b) => a.sortOrder - b.sortOrder),
-    [timeWindows]
-  );
+  const currentHhmm = useMemo(() => formatSaoPauloHhmm(new Date()), [progressData?.logicalToday]);
 
-  const detectedWindow = useMemo(
-    () => getActiveTimeWindow(activeWindows, formatSaoPauloHhmm(new Date())),
-    [activeWindows]
-  );
+  const nowBanner = useMemo(() => {
+    if (!dayEval) return null;
+    return resolveNowBanner({
+      expectedItems: dayEval.expectedItems,
+      currentHhmm,
+      dayStatus: dayEval.status,
+    });
+  }, [dayEval, currentHhmm]);
 
-  const currentWindow =
-    selectedWindowId === 'all'
-      ? null
-      : selectedWindowId === 'auto'
-      ? detectedWindow
-      : activeWindows.find((w) => w.id === selectedWindowId) ?? detectedWindow;
+  function scrollRail(direction: 'left' | 'right') {
+    const el = railRef.current;
+    if (!el) return;
+    el.scrollBy({ left: direction === 'left' ? -220 : 220, behavior: 'smooth' });
+  }
 
-  const enabledModules = useMemo(
-    () => getEnabledModules(state.settings.enabledModules),
-    [state.settings.enabledModules]
-  );
-
-  const visibleModules = useMemo(() => {
-    if (selectedWindowId === 'all' || !currentWindow) return enabledModules;
-    const set = new Set<string>(currentWindow.moduleIds);
-    const filtered = enabledModules.filter((m) => set.has(m.id));
-    return filtered.length > 0 ? filtered : enabledModules;
-  }, [enabledModules, currentWindow, selectedWindowId]);
-
-  const dateSubtitle = hydrated
-    ? formatLogicalDatePtBr(progressData?.logicalToday ?? logicalToday)
-    : 'Carregando dia...';
-
-  const goalsSnapshot = useMemo(() => {
-    if (progressData) {
-      return progressData.activeGoals.slice(0, 3).map((g) => ({
-        id: g.id,
-        title: g.title,
-        current: g.currentValue,
-        target: g.targetValue,
-        unit: g.unit,
-      }));
-    }
-    return state.goals
-      .map((g) => computeGoalProgress(g, state.events, logicalToday))
-      .slice(0, 3)
-      .map((item) => ({
-        id: item.goal.id,
-        title: item.goal.title,
-        current: item.current,
-        target: item.target,
-        unit: item.goal.unit,
-      }));
-  }, [progressData, state.goals, state.events, logicalToday]);
-
-  const floorStatusLabel =
-    streak.todayPoints >= streak.dailyFullGoal
-      ? 'Dia completo'
-      : streak.todayPoints >= streak.dailyFloor
-      ? 'Piso atingido'
-      : null;
-
-  const inaraSummary = progressData?.todayModulesSummary.inara;
-
-  async function handleCompleteInaraTask(taskId: string, title: string) {
+  async function runExpectedItemAction(item: ExpectedDayItem) {
+    if (busyId) return;
+    setBusyId(item.id);
     try {
-      const res = await fetch(`/api/inara/tasks/${encodeURIComponent(taskId)}`, {
-        method: 'PATCH',
+      if (item.actionKind === 'creatina') {
+        const res = await fetch('/api/academia/creatine', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ businessDate }),
+        });
+        const json = (await res.json()) as {
+          ok: boolean;
+          eventId?: string;
+          clientEventId?: string;
+        };
+        if (res.ok && json.ok) {
+          if (json.clientEventId || json.eventId) {
+            showUndoToast({
+              clientEventId: json.clientEventId ?? json.eventId!,
+              label: 'Creatina registrada',
+              moduleId: 'academia',
+              queued: false,
+            });
+          }
+          notifyDataChanged();
+          void refreshProgress();
+        }
+        return;
+      }
+      if (item.actionKind === 'treino') {
+        const res = await fetch('/api/academia/workouts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            businessDate,
+            sessionSlot: item.sessionSlot ?? 'manha',
+            splitLabel: item.splitLabel ?? 'Full Body',
+          }),
+        });
+        const json = (await res.json()) as {
+          ok: boolean;
+          eventId?: string;
+          clientEventId?: string;
+        };
+        if (res.ok && json.ok) {
+          if (json.clientEventId || json.eventId) {
+            showUndoToast({
+              clientEventId: json.clientEventId ?? json.eventId!,
+              label: `${item.title} (${item.splitLabel ?? 'Treino'})`,
+              moduleId: 'academia',
+              queued: false,
+            });
+          }
+          notifyDataChanged();
+          void refreshProgress();
+        }
+        return;
+      }
+      if (item.actionKind === 'avenca_manha' || item.actionKind === 'avenca_noite') {
+        const shift = item.actionKind === 'avenca_manha' ? 'manha' : 'noite';
+        const res = await fetch('/api/avenca/logs', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ businessDate, shift, completedStepIds: [] }),
+        });
+        const json = (await res.json()) as {
+          ok: boolean;
+          eventId?: string;
+          clientEventId?: string;
+        };
+        if (res.ok && json.ok) {
+          if (json.clientEventId || json.eventId) {
+            showUndoToast({
+              clientEventId: json.clientEventId ?? json.eventId!,
+              label: item.title,
+              moduleId: 'avenca',
+              queued: false,
+            });
+          }
+          notifyDataChanged();
+          void refreshProgress();
+        }
+        return;
+      }
+      if (item.actionKind === 'agua') {
+        await handleQuickWater();
+        return;
+      }
+      if (item.actionKind === 'leitura') {
+        await handleQuickReading();
+        return;
+      }
+      if (item.actionKind === 'inara') {
+        const nextTask = progressData?.todayModulesSummary.inara?.todayTasks[0];
+        if (nextTask) {
+          const res = await fetch(`/api/inara/tasks/${encodeURIComponent(nextTask.id)}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ status: 'done' }),
+          });
+          const json = (await res.json()) as {
+            ok: boolean;
+            eventId?: string;
+            clientEventId?: string;
+          };
+          if (res.ok && json.ok) {
+            if (json.clientEventId || json.eventId) {
+              showUndoToast({
+                clientEventId: json.clientEventId ?? json.eventId!,
+                label: nextTask.title,
+                moduleId: 'inara',
+                queued: false,
+              });
+            }
+            notifyDataChanged();
+            void refreshProgress();
+          }
+        }
+      }
+    } catch {
+      await sendCheckin({
+        moduleId: item.moduleKey,
+        label: item.title,
+        points: item.points,
+        logicalDate: businessDate,
+      });
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleQuickWater() {
+    try {
+      const res = await fetch('/api/companero/logs', {
+        method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: 'done' }),
+        body: JSON.stringify({ logType: 'water', waterMl: 250, businessDate }),
       });
       const json = (await res.json()) as {
         ok: boolean;
-        eventId?: string | null;
-        clientEventId?: string | null;
+        eventId?: string;
+        clientEventId?: string;
       };
       if (res.ok && json.ok) {
         if (json.clientEventId || json.eventId) {
           showUndoToast({
             clientEventId: json.clientEventId ?? json.eventId!,
-            label: title,
-            moduleId: 'inara',
+            label: '+250 ml água',
+            moduleId: 'companero',
             queued: false,
           });
         }
@@ -163,272 +252,161 @@ export function TodayView() {
         void refreshProgress();
       }
     } catch {
-      // ignore transient error
+      await sendCheckin({
+        moduleId: 'companero',
+        label: '+250 ml água',
+        points: 1,
+        logicalDate: businessDate,
+      });
     }
   }
 
-  async function handleQuickRowAction(moduleId: ModuleId) {
-    const turn = getCurrentTurn();
-    const weight = state.settings.moduleWeights[moduleId] ?? 0;
-    const businessDate = progressData?.logicalToday ?? logicalToday;
-
-    switch (moduleId) {
-      case 'academia':
-        try {
-          const res = await fetch('/api/academia/workouts', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              businessDate,
-              sessionSlot: turn === 'manha' ? 'manha' : 'noite',
-              splitLabel: 'Superiores',
-            }),
+  async function handleQuickPreset(preset: D1NutritionPreset) {
+    if (busyId) return;
+    setBusyId(`preset_${preset.id}`);
+    try {
+      const res = await fetch('/api/companero/logs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          logType: 'meal',
+          presetId: preset.id,
+          mealSlot: preset.mealSlot,
+          title: preset.title,
+          kcal: preset.kcal,
+          proteinG: preset.proteinG,
+          businessDate,
+        }),
+      });
+      const json = (await res.json()) as {
+        ok: boolean;
+        eventId?: string;
+        clientEventId?: string;
+      };
+      if (res.ok && json.ok) {
+        if (json.clientEventId || json.eventId) {
+          showUndoToast({
+            clientEventId: json.clientEventId ?? json.eventId!,
+            label: preset.title,
+            moduleId: 'companero',
+            queued: false,
           });
-          const json = (await res.json()) as {
-            ok: boolean;
-            eventId?: string;
-            clientEventId?: string;
-          };
-          if (res.ok && json.ok) {
-            if (json.clientEventId || json.eventId) {
-              showUndoToast({
-                clientEventId: json.clientEventId ?? json.eventId!,
-                label: 'Treino registrado (Superiores)',
-                moduleId: 'academia',
-                queued: false,
-              });
-            }
-            notifyDataChanged();
-            void refreshProgress();
-            return;
-          }
-        } catch {
-          // Offline fallback below
         }
-        await sendCheckin({
-          moduleId,
-          label: 'Treino registrado',
-          points: weight,
-          logicalDate: businessDate,
-        });
-        break;
-      case 'leitura': {
-        const activeBookId = progressData?.todayModulesSummary.leitura.activeBookId;
-        if (activeBookId) {
-          try {
-            const res = await fetch('/api/leitura/sessions', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                bookId: activeBookId,
-                mode: 'pages_read',
-                value: 15,
-                businessDate,
-              }),
-            });
-            const json = (await res.json()) as {
-              ok: boolean;
-              eventId?: string;
-              clientEventId?: string;
-            };
-            if (res.ok && json.ok) {
-              if (json.clientEventId || json.eventId) {
-                showUndoToast({
-                  clientEventId: json.clientEventId ?? json.eventId!,
-                  label: 'Leitura (+15 págs)',
-                  moduleId: 'leitura',
-                  queued: false,
-                });
-              }
-              notifyDataChanged();
-              void refreshProgress();
-              return;
-            }
-          } catch {
-            // Offline fallback below
-          }
-        }
-        await sendCheckin({
-          moduleId,
+        notifyDataChanged();
+        void refreshProgress();
+      }
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleQuickReading() {
+    const activeBookId = progressData?.todayModulesSummary.leitura.activeBookId;
+    if (!activeBookId) return;
+    const res = await fetch('/api/leitura/sessions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        bookId: activeBookId,
+        mode: 'pages_read',
+        value: 15,
+        businessDate,
+      }),
+    });
+    const json = (await res.json()) as {
+      ok: boolean;
+      eventId?: string;
+      clientEventId?: string;
+    };
+    if (res.ok && json.ok) {
+      if (json.clientEventId || json.eventId) {
+        showUndoToast({
+          clientEventId: json.clientEventId ?? json.eventId!,
           label: 'Leitura (+15 págs)',
-          points: weight,
-          logicalDate: businessDate,
+          moduleId: 'leitura',
+          queued: false,
         });
-        break;
       }
-      case 'avenca': {
-        const avShift = detectAvencaShift(new Date());
-        const avLabel = `Avenca · ${avShift === 'manha' ? 'Manhã' : 'Noite'}`;
-        try {
-          const res = await fetch('/api/avenca/logs', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              businessDate,
-              shift: avShift,
-              completedStepIds: [],
-            }),
-          });
-          const json = (await res.json()) as {
-            ok: boolean;
-            eventId?: string;
-            clientEventId?: string;
-          };
-          if (res.ok && json.ok) {
-            if (json.clientEventId || json.eventId) {
-              showUndoToast({
-                clientEventId: json.clientEventId ?? json.eventId!,
-                label: avLabel,
-                moduleId: 'avenca',
-                queued: false,
-              });
-            }
-            notifyDataChanged();
-            void refreshProgress();
-            return;
-          }
-        } catch {
-          // Offline fallback below
-        }
-        completeAvencaTurn(avShift);
-        await sendCheckin({
-          moduleId,
-          label: avLabel,
-          points: weight,
-          logicalDate: businessDate,
-        });
-        break;
-      }
-      case 'companero':
-        try {
-          const res = await fetch('/api/companero/logs', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              logType: 'water',
-              waterMl: 250,
-              businessDate,
-            }),
-          });
-          const json = (await res.json()) as {
-            ok: boolean;
-            eventId?: string;
-            clientEventId?: string;
-          };
-          if (res.ok && json.ok) {
-            if (json.clientEventId || json.eventId) {
-              showUndoToast({
-                clientEventId: json.clientEventId ?? json.eventId!,
-                label: '+250 ml água',
-                moduleId: 'companero',
-                queued: false,
-              });
-            }
-            notifyDataChanged();
-            void refreshProgress();
-            return;
-          }
-        } catch {
-          // Offline fallback below
-        }
-        await sendCheckin({
-          moduleId,
-          label: '+250 ml água',
-          points: weight,
-          logicalDate: businessDate,
-        });
-        break;
-      case 'inara': {
-        const nextTask = inaraSummary?.todayTasks[0];
-        if (nextTask) {
-          await handleCompleteInaraTask(nextTask.id, nextTask.title);
-        }
-        break;
-      }
-      case 'layers':
-        simulateLayersLesson('Aula concluída (simulada)', 30);
-        await sendCheckin({
-          moduleId,
-          label: 'Aula Layers (simulada)',
-          points: weight,
-          logicalDate: businessDate,
-        });
-        break;
-      case 'financas':
-        break;
+      notifyDataChanged();
+      void refreshProgress();
     }
   }
 
-  function getRowSummary(moduleId: ModuleId): string {
-    const live = progressData?.todayModulesSummary;
-    switch (moduleId) {
-      case 'academia': {
-        if (live) {
-          const parts: string[] = [];
-          if (live.academia.creatineDone) parts.push('Creatina ok');
-          if (live.academia.workoutsCount > 0) {
-            parts.push(
-              `${live.academia.workoutsCount} treino(s)${live.academia.latestSplit ? ` (${live.academia.latestSplit})` : ''}`
-            );
-          }
-          if (parts.length > 0) return parts.join(' · ');
-          return `${live.academia.weeklyCount} sessão(ões) na semana`;
-        }
-        return 'Sem check-in hoje';
+  async function handleRedeemReward() {
+    if (redeeming) return;
+    setRedeeming(true);
+    try {
+      const res = await fetch('/api/rules/redeem-reward', { method: 'POST' });
+      if (res.ok) {
+        notifyDataChanged();
+        void refreshProgress();
       }
-      case 'leitura': {
-        if (live) {
-          if (live.leitura.activeBookTitle) {
-            const pageInfo = live.leitura.activeBookTotalPages
-              ? `${live.leitura.activeBookCurrentPage}/${live.leitura.activeBookTotalPages}`
-              : `${live.leitura.activeBookCurrentPage} págs`;
-            const todayInfo = live.leitura.pagesToday > 0 ? ` · +${live.leitura.pagesToday} hoje` : '';
-            return `${live.leitura.activeBookTitle} · ${pageInfo}${todayInfo}`;
-          }
-          return live.leitura.pagesToday > 0
-            ? `+${live.leitura.pagesToday} págs hoje`
-            : 'Sem livro ativo';
-        }
-        return 'Sem livro ativo';
-      }
-      case 'avenca': {
-        const av = progressData?.todayModulesSummary.avenca;
-        if (av) {
-          const isNight = av.currentShift === 'noite';
-          const done = isNight ? av.noiteDone : av.manhaDone;
-          const total = isNight ? av.noiteStepsTotal : av.manhaStepsTotal;
-          const shiftName = isNight ? 'Noite' : 'Manhã';
-          if (done) return `${shiftName} concluída`;
-          if (total > 0) return `${shiftName}: ${total} etapa(s) hoje`;
-          return `Rotina · ${shiftName}`;
-        }
-        const turn = getCurrentTurn();
-        return `Rotina · ${turn === 'manha' ? 'Manhã' : 'Noite'}`;
-      }
-      case 'companero': {
-        if (live) {
-          return `${live.companero.totalKcal}/${live.companero.dailyKcalBase} kcal · ${live.companero.totalWaterMl} ml`;
-        }
-        return 'Sem registros hoje';
-      }
-      case 'inara': {
-        if (inaraSummary) {
-          if (inaraSummary.overdueCount > 0) {
-            return `${inaraSummary.overdueCount} atrasada(s) · ${inaraSummary.pendingCount} pendente(s)`;
-          }
-          return inaraSummary.pendingCount > 0
-            ? `${inaraSummary.pendingCount} tarefa(s) pendente(s)`
-            : 'Casa em dia';
-        }
-        return 'Gestão da casa';
-      }
-      case 'layers': {
-        const count = state.layersLogs.filter((l) => l.logicalDate === logicalToday).length;
-        return count > 0 ? `${count} aula(s) hoje (ponte)` : 'Ponte externa simulada';
-      }
-      case 'financas':
-        return 'Preview · Fase 3';
+    } finally {
+      setRedeeming(false);
     }
+  }
+
+  const pointsToday = dayEval?.pointsEarned ?? streak.todayPoints;
+  const floorPts = dayEval?.floorPoints ?? streak.dailyFloor;
+  const idealPts = dayEval?.idealPoints ?? streak.dailyFullGoal;
+  const barMax = Math.max(idealPts, pointsToday, 1);
+  const fillPct = Math.min(100, (pointsToday / barMax) * 100);
+  const floorPct = Math.min(100, (floorPts / barMax) * 100);
+  const idealPct = Math.min(100, (idealPts / barMax) * 100);
+
+  const presets = progressData?.quickRailPresets ?? [];
+  const agendaToday = progressData?.agendaPreview?.today ?? [];
+  const agendaTomorrow = progressData?.agendaPreview?.tomorrow ?? [];
+
+  function renderExpectedRow(item: ExpectedDayItem) {
+    const canQuickComplete =
+      !item.done &&
+      item.actionKind !== 'proteina' &&
+      (item.actionKind !== 'leitura' ||
+        Boolean(progressData?.todayModulesSummary.leitura.activeBookId)) &&
+      (item.actionKind !== 'inara' ||
+        Boolean(progressData?.todayModulesSummary.inara?.todayTasks.length));
+
+    return (
+      <div key={item.id} className={`${styles.row} ${item.done ? styles.rowDone : ''}`}>
+        <Link href={item.href} className={styles.rowLink}>
+          <span className={styles.iconBox}>
+            <ModuleIcon id={item.moduleKey} />
+          </span>
+          <span className={styles.rowCopy}>
+            <span className={styles.rowTitle}>
+              {item.title}
+              <span className={styles.timeTag}>{item.time}</span>
+            </span>
+            <span className={styles.rowMeta}>{item.subtitle}</span>
+          </span>
+        </Link>
+
+        {item.done ? (
+          <button
+            type="button"
+            className={`${styles.actionBtn} ${styles.actionBtnDone}`}
+            disabled
+          >
+            <Check size={14} strokeWidth={2.25} aria-hidden="true" />
+            <span>Feito</span>
+          </button>
+        ) : canQuickComplete ? (
+          <button
+            type="button"
+            className={styles.actionBtn}
+            disabled={busyId === item.id}
+            onClick={() => void runExpectedItemAction(item)}
+          >
+            {busyId === item.id ? '...' : `+${item.points} pt`}
+          </button>
+        ) : (
+          <Link href={item.href} className={styles.actionBtn}>
+            Abrir
+          </Link>
+        )}
+      </div>
+    );
   }
 
   return (
@@ -449,7 +427,7 @@ export function TodayView() {
         }
       />
 
-      {/* Compact sticky strip shown smoothly when expanded hero leaves viewport */}
+      {/* Compact sticky strip triggered by IntersectionObserver */}
       <div
         className={`${styles.compactSticky} ${compactVisible ? styles.compactVisible : ''}`}
         aria-hidden={!compactVisible}
@@ -462,7 +440,7 @@ export function TodayView() {
             </span>
             <span className={styles.sep}>•</span>
             <span>
-              {streak.todayPoints}/{streak.dailyFullGoal} pts
+              {pointsToday}/{idealPts} pts
             </span>
             <span className={styles.sep}>•</span>
             <span>
@@ -474,212 +452,260 @@ export function TodayView() {
           </Link>
         </div>
         <ProgressBar
-          value={streak.todayPoints}
-          max={streak.dailyFullGoal}
-          markerValue={streak.dailyFloor}
+          value={pointsToday}
+          max={idealPts}
+          markerValue={floorPts}
           thin
           label="Ofensiva compacta"
         />
       </div>
 
       <div className={styles.page}>
-        {/* Expanded Streak Hero Card */}
-        <section className={styles.heroCard} aria-label="Ofensiva de hoje">
-          <div className={styles.heroTop}>
-            <div className={styles.heroCountWrap}>
-              <span className={styles.heroStar} aria-hidden="true">
-                <BrandMark icon={effectiveAppearance.brandIcon} monogramChar={monogramChar} size={26} />
-              </span>
-              <span className={styles.heroNumber}>{streak.currentStreak}</span>
-              <div className={styles.heroLabelBlock}>
-                <span className={styles.heroUnit}>
-                  {streak.currentStreak === 1 ? 'dia de ofensiva' : 'dias de ofensiva'}
-                </span>
-                <span className={styles.heroSub}>
-                  Hoje: {streak.todayPoints}/{streak.dailyFullGoal} pts · piso {streak.dailyFloor}
-                </span>
-              </div>
-            </div>
-
-            <div className={styles.heroRight}>
-              <span className={styles.shieldInline}>
-                <Shield size={13} strokeWidth={1.75} aria-hidden="true" />
-                {streak.shields}/{streak.maxShields}
-              </span>
-              {floorStatusLabel ? (
-                <span className={styles.statusPill}>{floorStatusLabel}</span>
-              ) : null}
-            </div>
+        {/* Editorial "Agora" Banner */}
+        <section
+          className={`${styles.nowBanner} ${
+            nowBanner?.mode === 'all_done'
+              ? styles.nowBannerDone
+              : nowBanner?.mode === 'now_mandatory'
+              ? styles.nowBannerMandatory
+              : ''
+          }`}
+          aria-label="Foco de agora"
+        >
+          <div className={styles.nowBannerCopy}>
+            <span className={styles.nowEyebrow}>
+              {nowBanner?.eyebrow ?? `Agora · ${currentHhmm}`}
+            </span>
+            <h2 className={styles.nowTitle}>
+              {nowBanner?.title ?? 'Preparando sua rotina de hoje'}
+            </h2>
+            <p className={styles.nowSubtitle}>
+              {nowBanner?.subtitle ??
+                'Confira seus hábitos obrigatórios e opcionais organizados por horário.'}
+            </p>
+            {nowBanner?.nextLabel ? (
+              <span className={styles.nowNext}>Próximo: {nowBanner.nextLabel}</span>
+            ) : null}
           </div>
 
-          <ProgressBar
-            value={streak.todayPoints}
-            max={streak.dailyFullGoal}
-            markerValue={streak.dailyFloor}
-            label="Progresso da ofensiva de hoje"
-          />
-
-          <div className={styles.heroFooter}>
-            <span className={styles.heroSub}>Recorde: {streak.longestStreak} dias</span>
-            <Link href="/progresso" className={styles.inlineLink}>
-              Ver histórico completo
+          <div className={styles.nowActions}>
+            {nowBanner?.item && nowBanner.item.actionKind !== 'proteina' ? (
+              <button
+                type="button"
+                className={styles.nowPrimaryBtn}
+                disabled={busyId === nowBanner.item.id}
+                onClick={() => void runExpectedItemAction(nowBanner.item!)}
+              >
+                <Sparkles size={15} strokeWidth={2} aria-hidden="true" />
+                <span>{busyId === nowBanner.item.id ? 'Salvando...' : 'Registrar agora'}</span>
+              </button>
+            ) : null}
+            <Link
+              href={nowBanner?.item?.href ?? '/progresso'}
+              className={styles.nowSecondaryBtn}
+            >
+              {nowBanner?.item ? 'Abrir módulo' : 'Ver progresso'}
             </Link>
           </div>
         </section>
 
-        {/* Sentinel observed by IntersectionObserver to toggle compact sticky bar */}
         <div ref={sentinelRef} className={styles.sentinel} aria-hidden="true" />
 
         {hydrated && realClock.isLateNightWindow && state.settings.simulatedDayOffset === 0 ? (
           <p className={styles.notice}>
             {realClock.timeLabel} (SP) — antes das 04:00, check-ins contam para{' '}
-            {formatShortDate(logicalToday)}.
+            {formatShortDate(businessDate)}.
           </p>
         ) : null}
 
-        <div className={styles.layoutGrid}>
-          <div className={styles.mainCol}>
-            <div className={styles.windowStrip} role="tablist" aria-label="Janela de horário">
-              {activeWindows.map((win) => {
-                const active = selectedWindowId !== 'all' && currentWindow?.id === win.id;
-                return (
+        {/* Expandable Quick Action Rail */}
+        <section className={styles.railSection} aria-label="Acesso rápido do dia">
+          <div className={styles.railHeader}>
+            <span className={styles.railTitle}>Acesso rápido do dia</span>
+            <div className={styles.railControls}>
+              {!railExpanded ? (
+                <>
                   <button
-                    key={win.id}
                     type="button"
-                    role="tab"
-                    aria-selected={active}
-                    className={`${styles.windowChip} ${active ? styles.windowChipActive : ''}`}
-                    onClick={() => setSelectedWindowId(win.id)}
+                    className={styles.railNavBtn}
+                    onClick={() => scrollRail('left')}
+                    aria-label="Rolar trilho para a esquerda"
                   >
-                    <span>{win.name}</span>
-                    <span className={styles.windowChipTime}>
-                      {win.startHhmm}–{win.endHhmm}
-                    </span>
+                    <ChevronLeft size={16} strokeWidth={2} />
                   </button>
-                );
-              })}
+                  <button
+                    type="button"
+                    className={styles.railNavBtn}
+                    onClick={() => scrollRail('right')}
+                    aria-label="Rolar trilho para a direita"
+                  >
+                    <ChevronRight size={16} strokeWidth={2} />
+                  </button>
+                </>
+              ) : null}
               <button
                 type="button"
-                role="tab"
-                aria-selected={selectedWindowId === 'all'}
-                className={`${styles.windowChip} ${selectedWindowId === 'all' ? styles.windowChipActive : ''}`}
-                onClick={() => setSelectedWindowId('all')}
+                className={styles.railExpandBtn}
+                onClick={() => setRailExpanded((v) => !v)}
               >
-                Todas
+                {railExpanded ? 'Recolher trilho' : 'Expandir tudo'}
               </button>
             </div>
+          </div>
 
-            <SectionHeader
-              title={
-                selectedWindowId === 'all' || !currentWindow
-                  ? 'Todos os módulos'
-                  : `Janela · ${currentWindow.name}`
+          <div
+            ref={railRef}
+            className={`${styles.railTrack} ${railExpanded ? styles.railExpanded : ''}`}
+          >
+            <button
+              type="button"
+              className={`${styles.railCard} ${
+                progressData?.todayModulesSummary.academia.creatineDone ? styles.railCardDone : ''
+              }`}
+              disabled={progressData?.todayModulesSummary.academia.creatineDone}
+              onClick={() =>
+                void runExpectedItemAction({
+                  id: 'rail_creatina',
+                  moduleKey: 'academia',
+                  actionKind: 'creatina',
+                  title: 'Creatina',
+                  subtitle: 'Diária',
+                  time: '08:00',
+                  obligation: 'mandatory',
+                  points: 1,
+                  done: false,
+                  href: '/academia',
+                })
               }
-              action={
-                <Link href="/ajustes/janelas" className={styles.inlineLink}>
-                  Editar janelas
-                </Link>
-              }
-            />
+            >
+              <span className={styles.railCardTop}>
+                <Pill size={16} strokeWidth={1.75} aria-hidden="true" />
+                {progressData?.todayModulesSummary.academia.creatineDone ? (
+                  <Check size={14} strokeWidth={2.5} aria-hidden="true" />
+                ) : null}
+              </span>
+              <span className={styles.railCardTitle}>Creatina</span>
+              <span className={styles.railCardMeta}>
+                {progressData?.todayModulesSummary.academia.creatineDone
+                  ? 'Concluída hoje'
+                  : '1 toque · +1 pt'}
+              </span>
+            </button>
 
-            {visibleModules.length === 0 ? (
-              <EmptyState
-                title="Nenhum módulo nesta janela"
-                description="Ajuste os módulos em Ajustes > Janelas de Horário ou toque em Todas."
-              />
+            <button
+              type="button"
+              className={styles.railCard}
+              onClick={() => void handleQuickWater()}
+            >
+              <span className={styles.railCardTop}>
+                <Droplets size={16} strokeWidth={1.75} aria-hidden="true" />
+              </span>
+              <span className={styles.railCardTitle}>+250 ml água</span>
+              <span className={styles.railCardMeta}>
+                {progressData?.todayModulesSummary.companero.totalWaterMl ?? 0} ml hoje
+              </span>
+            </button>
+
+            {progressData?.todayModulesSummary.leitura.activeBookId ? (
+              <button
+                type="button"
+                className={styles.railCard}
+                onClick={() => void handleQuickReading()}
+              >
+                <span className={styles.railCardTop}>
+                  <BookOpen size={16} strokeWidth={1.75} aria-hidden="true" />
+                </span>
+                <span className={styles.railCardTitle}>+15 págs leitura</span>
+                <span className={styles.railCardMeta}>
+                  {progressData.todayModulesSummary.leitura.activeBookTitle}
+                </span>
+              </button>
             ) : (
-              <div className={styles.rowsCard}>
-                {visibleModules.map((mod) => {
-                  const def = MODULE_MAP[mod.id];
-                  const weight = state.settings.moduleWeights[mod.id] ?? 0;
-                  const pts = streak.todayByModule[mod.id] ?? 0;
-                  const completedByScore = mod.countsForStreak && weight > 0 && pts >= weight;
-                  const completedByAction = Boolean(completedModuleTodayMap[mod.id]);
-                  const isDone = completedByScore || completedByAction;
-
-                  return (
-                    <div key={mod.id} className={`${styles.row} ${isDone ? styles.rowDone : ''}`}>
-                      <Link href={def.route} className={styles.rowLink}>
-                        <span className={styles.iconBox}>
-                          <ModuleIcon id={mod.id} />
-                        </span>
-                        <span className={styles.rowCopy}>
-                          <span className={styles.rowTitle}>{def.shortName}</span>
-                          <span className={styles.rowMeta}>{getRowSummary(mod.id)}</span>
-                        </span>
-                      </Link>
-
-                      {mod.id === 'financas' || (mod.id === 'inara' && !inaraSummary?.todayTasks.length) ? (
-                        <Link href={def.route} className={styles.actionBtn}>
-                          Abrir
-                        </Link>
-                      ) : isDone ? (
-                        <button
-                          type="button"
-                          className={`${styles.actionBtn} ${styles.actionBtnDone}`}
-                          disabled
-                          aria-label={`${def.shortName} registrado hoje`}
-                        >
-                          <Check size={14} strokeWidth={2.25} aria-hidden="true" />
-                          <span>Feito</span>
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          className={styles.actionBtn}
-                          onClick={() => void handleQuickRowAction(mod.id)}
-                        >
-                          {weight > 0 ? `+${weight} pt` : 'Marcar'}
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
+              <Link href="/leitura" className={styles.railCard}>
+                <span className={styles.railCardTop}>
+                  <BookOpen size={16} strokeWidth={1.75} aria-hidden="true" />
+                </span>
+                <span className={styles.railCardTitle}>Estante de Leitura</span>
+                <span className={styles.railCardMeta}>Escolher livro ativo</span>
+              </Link>
             )}
 
-            {canUseHousehold && inaraSummary && inaraSummary.todayTasks.length > 0 ? (
-              <div className={styles.inaraAgendaBlock}>
-                <SectionHeader
-                  title="Casa · Inara hoje"
-                  action={
-                    <Link href="/inara" className={styles.inlineLink}>
-                      Abrir Inara
-                    </Link>
-                  }
+            {presets.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                className={styles.railCard}
+                disabled={busyId === `preset_${preset.id}`}
+                onClick={() => void handleQuickPreset(preset)}
+              >
+                <span className={styles.railCardTop}>
+                  <UtensilsCrossed size={15} strokeWidth={1.75} aria-hidden="true" />
+                </span>
+                <span className={styles.railCardTitle}>{preset.title}</span>
+                <span className={styles.railCardMeta}>
+                  {preset.kcal} kcal · {preset.proteinG}g prot
+                </span>
+              </button>
+            ))}
+
+            <Link href="/calendario" className={styles.railCard}>
+              <span className={styles.railCardTop}>
+                <CalendarDays size={16} strokeWidth={1.75} aria-hidden="true" />
+              </span>
+              <span className={styles.railCardTitle}>Novo compromisso</span>
+              <span className={styles.railCardMeta}>Abrir calendário</span>
+            </Link>
+          </div>
+        </section>
+
+        {/* Balanced 2-column desktop layout (~62% / ~38%) */}
+        <div className={styles.layoutGrid}>
+          <div className={styles.mainCol}>
+            <div>
+              <SectionHeader
+                title={
+                  dayEval
+                    ? `Obrigatórios de hoje (${dayEval.mandatoryDone}/${dayEval.mandatoryTotal})`
+                    : 'Obrigatórios de hoje'
+                }
+                action={
+                  <Link href="/ajustes/regras" className={styles.inlineLink}>
+                    Editar regras
+                  </Link>
+                }
+              />
+              {!dayEval || dayEval.mandatoryItems.length === 0 ? (
+                <EmptyState
+                  title="Dia leve sem obrigatórios"
+                  description="Aproveite para descansar ou escolha um hábito opcional abaixo."
                 />
+              ) : (
                 <div className={styles.rowsCard}>
-                  {inaraSummary.todayTasks.map((task) => {
-                    const overdue = task.dueDate !== null && task.dueDate < (progressData?.logicalToday ?? logicalToday);
-                    return (
-                      <div key={task.id} className={styles.row}>
-                        <Link href="/inara" className={styles.rowLink}>
-                          <span className={styles.rowCopy}>
-                            <span className={styles.rowTitle}>{task.title}</span>
-                            <span className={styles.rowMeta}>
-                              {getAreaLabel(task.area)}
-                              {task.dueDate ? (
-                                <span className={overdue ? styles.overdueInline : ''}>
-                                  {' · '}
-                                  {overdue ? `Atrasada (${formatShortDate(task.dueDate)})` : 'Hoje'}
-                                </span>
-                              ) : null}
-                            </span>
-                          </span>
-                        </Link>
-                        <button
-                          type="button"
-                          className={styles.actionBtn}
-                          onClick={() => void handleCompleteInaraTask(task.id, task.title)}
-                        >
-                          Concluir
-                        </button>
-                      </div>
-                    );
-                  })}
+                  {dayEval.mandatoryItems.map(renderExpectedRow)}
                 </div>
-              </div>
-            ) : null}
+              )}
+            </div>
+
+            <div>
+              <SectionHeader
+                title="Opcionais & Bônus"
+                action={
+                  <Link href="/apps" className={styles.inlineLink}>
+                    Todos os apps
+                  </Link>
+                }
+              />
+              {!dayEval || dayEval.optionalItems.length === 0 ? (
+                <EmptyState
+                  title="Sem itens opcionais configurados"
+                  description="Ajuste Leitura, Inara ou extras em Ajustes > Regras dos Módulos."
+                />
+              ) : (
+                <div className={styles.rowsCard}>
+                  {dayEval.optionalItems.map(renderExpectedRow)}
+                </div>
+              )}
+            </div>
 
             <div className={styles.footerLinks}>
               <Link href="/calendario" className={styles.inlineLink}>
@@ -691,93 +717,201 @@ export function TodayView() {
               <Link href="/metas" className={styles.inlineLink}>
                 Metas
               </Link>
+              <Link href="/ajustes/regras" className={styles.inlineLink}>
+                Regras
+              </Link>
             </div>
           </div>
 
-          <aside className={styles.sideCol} aria-label="Resumo do dia">
-            <div className={styles.summaryCard}>
-              <div className={styles.summaryHeader}>
-                <h2 className={styles.summaryTitle}>Resumo do dia</h2>
-                {floorStatusLabel ? (
-                  <span className={styles.statusPill}>{floorStatusLabel}</span>
-                ) : (
-                  <span className={styles.summaryBoxSub}>
-                    Piso: {streak.dailyFloor} pts
+          <aside className={styles.sideCol} aria-label="Painel vivo">
+            {/* 3-Layer Streak Card */}
+            <section className={styles.streakCard} aria-label="Ofensiva em 3 camadas">
+              <div className={styles.heroTop}>
+                <div className={styles.heroCountWrap}>
+                  <span className={styles.heroStar} aria-hidden="true">
+                    <BrandMark
+                      icon={effectiveAppearance.brandIcon}
+                      monogramChar={monogramChar}
+                      size={26}
+                    />
                   </span>
-                )}
-              </div>
-
-              <div className={styles.summaryMetrics}>
-                <div className={styles.summaryBox}>
-                  <span className={styles.summaryBoxLabel}>Ofensiva</span>
-                  <span className={styles.summaryBoxValue}>{streak.currentStreak} dias</span>
-                  <span className={styles.summaryBoxSub}>
-                    Recorde: {streak.longestStreak}
-                  </span>
-                </div>
-                <div className={styles.summaryBox}>
-                  <span className={styles.summaryBoxLabel}>Escudos</span>
-                  <span className={styles.summaryBoxValue}>
-                    {streak.shields}/{streak.maxShields}
-                  </span>
-                  <span className={styles.summaryBoxSub}>
-                    {streak.shields >= streak.maxShields
-                      ? 'Reserva cheia'
-                      : `${streak.daysTowardNextShield}/${streak.shieldEveryDays} p/ +1`}
-                  </span>
-                </div>
-              </div>
-
-              {detectedWindow ? (
-                <>
-                  <hr className={styles.summaryDivider} />
-                  <div className={styles.summaryBlock}>
-                    <span className={styles.summaryBoxLabel}>Janela ativa agora</span>
-                    <span className={styles.summaryTitle}>
-                      {detectedWindow.name} · {detectedWindow.startHhmm}–{detectedWindow.endHhmm}
+                  <span className={styles.heroNumber}>{streak.currentStreak}</span>
+                  <div className={styles.heroLabelBlock}>
+                    <span className={styles.heroUnit}>
+                      {streak.currentStreak === 1 ? 'dia de ofensiva' : 'dias de ofensiva'}
+                    </span>
+                    <span className={styles.heroSub}>
+                      {pointsToday} pts hoje · recorde {streak.longestStreak}d
                     </span>
                   </div>
-                </>
+                </div>
+                <span className={styles.shieldInline}>
+                  <Shield size={13} strokeWidth={1.75} aria-hidden="true" />
+                  {streak.shields}/{streak.maxShields}
+                </span>
+              </div>
+
+              <span
+                className={`${styles.statusPill} ${
+                  dayEval?.status === 'ideal_met'
+                    ? styles.statusPillStar
+                    : dayEval?.status === 'floor_met'
+                    ? styles.statusPillGreen
+                    : ''
+                }`}
+              >
+                {dayEval?.status === 'ideal_met' ? (
+                  <Star size={12} strokeWidth={2.2} aria-hidden="true" />
+                ) : null}
+                {dayEval?.statusLabel ?? 'Acompanhe seu dia'}
+              </span>
+
+              <div>
+                <div
+                  className={styles.dualTrack}
+                  role="progressbar"
+                  aria-valuenow={pointsToday}
+                  aria-valuemin={0}
+                  aria-valuemax={barMax}
+                  aria-label="Progresso em relação ao piso e à média ideal"
+                >
+                  <div
+                    className={`${styles.dualFill} ${
+                      dayEval?.status === 'ideal_met' ? styles.dualFillStar : ''
+                    }`}
+                    style={{ width: `${fillPct}%` }}
+                  />
+                  {floorPct > 0 && floorPct < 100 ? (
+                    <span
+                      className={styles.dualMarker}
+                      style={{ left: `${floorPct}%` }}
+                      title={`Piso: ${floorPts} pts`}
+                    />
+                  ) : null}
+                  {idealPct > 0 && idealPct < 100 ? (
+                    <span
+                      className={styles.dualMarker}
+                      style={{ left: `${idealPct}%` }}
+                      title={`Média Ideal: ${idealPts} pts`}
+                    />
+                  ) : null}
+                </div>
+                <div className={styles.dualLegend} style={{ marginTop: 6 }}>
+                  <span>Piso: {floorPts} pts</span>
+                  <span>Ideal ★: {idealPts} pts</span>
+                </div>
+              </div>
+
+              {bonus && bonus.bonusShieldEnabled ? (
+                <p className={styles.heroSub}>
+                  Próximo escudo bônus: {bonus.idealDaysTowardNextShield}/{bonus.nextShieldTarget}{' '}
+                  Dias Estrela
+                </p>
               ) : null}
 
-              {goalsSnapshot.length > 0 ? (
-                <>
-                  <hr className={styles.summaryDivider} />
-                  <div className={styles.summaryBlock}>
-                    <span className={styles.summaryBoxLabel}>Metas vinculadas</span>
-                    {goalsSnapshot.map((item) => (
-                      <div key={item.id} className={styles.summaryGoalRow}>
-                        <div className={styles.summaryGoalTop}>
-                          <span>{item.title}</span>
-                          <span className={styles.summaryGoalNums}>
-                            {item.current}/{item.target} {item.unit}
-                          </span>
-                        </div>
-                        <ProgressBar
-                          value={item.current}
-                          max={item.target}
-                          thin
-                          label={item.title}
-                        />
-                      </div>
-                    ))}
+              {bonus && bonus.customRewardEnabled ? (
+                <div className={styles.rewardBox}>
+                  <div className={styles.rewardHeader}>
+                    <span>{bonus.customRewardTitle || 'Recompensa pessoal'}</span>
+                    <span>
+                      {Math.min(bonus.customRewardAvailableDays, bonus.customRewardTargetDays)}/
+                      {bonus.customRewardTargetDays} ★
+                    </span>
                   </div>
-                </>
+                  <ProgressBar
+                    value={bonus.customRewardAvailableDays}
+                    max={bonus.customRewardTargetDays}
+                    thin
+                    label="Progresso da recompensa pessoal"
+                  />
+                  {bonus.customRewardCanRedeem ? (
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      fullWidth
+                      disabled={redeeming}
+                      onClick={() => void handleRedeemReward()}
+                    >
+                      {redeeming ? 'Resgatando...' : 'Resgatar recompensa'}
+                    </Button>
+                  ) : null}
+                </div>
               ) : null}
 
               <hr className={styles.summaryDivider} />
-              <div className={styles.summaryLinks}>
-                <Link href="/calendario" className={styles.inlineLink}>
-                  Calendário
+              <div className={styles.footerLinks}>
+                <Link href="/progresso" className={styles.inlineLink}>
+                  Histórico completo
                 </Link>
-                <Link href="/apps" className={styles.inlineLink}>
-                  Apps
-                </Link>
-                <Link href="/metas" className={styles.inlineLink}>
-                  Metas
+                <Link href="/ajustes/ofensiva" className={styles.inlineLink}>
+                  Ajustar piso &amp; bônus
                 </Link>
               </div>
-            </div>
+            </section>
+
+            {/* Agenda Preview (Today & Tomorrow) */}
+            <section className={styles.streakCard} aria-label="Prévia da agenda">
+              <div className={styles.heroTop}>
+                <span className={styles.heroUnit}>Agenda · Hoje &amp; Amanhã</span>
+                <Link href="/calendario" className={styles.inlineLink}>
+                  Abrir
+                </Link>
+              </div>
+
+              <div className={styles.agendaGroup}>
+                <span className={styles.agendaGroupTitle}>Hoje</span>
+                {agendaToday.length === 0 ? (
+                  <p className={styles.heroSub}>Sem compromissos extras hoje.</p>
+                ) : (
+                  agendaToday.map((ag) => (
+                    <Link key={ag.id} href={ag.href} className={styles.agendaItem}>
+                      <span className={styles.agendaCopy}>
+                        <span
+                          className={`${styles.agendaDot} ${
+                            ag.tone === 'green'
+                              ? styles.dotGreen
+                              : ag.tone === 'red'
+                              ? styles.dotRed
+                              : ag.tone === 'ochre'
+                              ? styles.dotOchre
+                              : ''
+                          }`}
+                        />
+                        <span className={styles.agendaTitle}>{ag.title}</span>
+                      </span>
+                      <span className={styles.agendaMeta}>{ag.meta}</span>
+                    </Link>
+                  ))
+                )}
+              </div>
+
+              <div className={styles.agendaGroup}>
+                <span className={styles.agendaGroupTitle}>Amanhã</span>
+                {agendaTomorrow.length === 0 ? (
+                  <p className={styles.heroSub}>Nada agendado para amanhã.</p>
+                ) : (
+                  agendaTomorrow.map((ag) => (
+                    <Link key={ag.id} href={ag.href} className={styles.agendaItem}>
+                      <span className={styles.agendaCopy}>
+                        <span
+                          className={`${styles.agendaDot} ${
+                            ag.tone === 'green'
+                              ? styles.dotGreen
+                              : ag.tone === 'red'
+                              ? styles.dotRed
+                              : ag.tone === 'ochre'
+                              ? styles.dotOchre
+                              : ''
+                          }`}
+                        />
+                        <span className={styles.agendaTitle}>{ag.title}</span>
+                      </span>
+                      <span className={styles.agendaMeta}>{ag.meta}</span>
+                    </Link>
+                  ))
+                )}
+              </div>
+            </section>
           </aside>
         </div>
       </div>

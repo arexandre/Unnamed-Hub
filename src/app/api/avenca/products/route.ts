@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { requireAuth } from '@/core/auth/serverAuth';
+import { requirePersonalAuth } from '@/core/auth/serverAuth';
 import { createId } from '@/core/id';
 import {
   AVENCA_BOTTLE_STYLES,
@@ -20,7 +20,7 @@ const VALID_TONES = new Set<string>(AVENCA_BOTTLE_TONES.map((t) => t.key));
 const VALID_STATUS = new Set<string>(['active', 'low', 'archived']);
 
 export async function POST(request: Request) {
-  const auth = await requireAuth(request);
+  const auth = await requirePersonalAuth(request);
   if (!auth.ok) return auth.response;
 
   let body: {

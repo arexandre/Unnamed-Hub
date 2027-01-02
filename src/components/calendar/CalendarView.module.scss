@@ -106,6 +106,7 @@
 }
 
 .dayCell {
+  position: relative;
   min-height: 48px;
   border-radius: var(--radius-sm);
   background-color: var(--bg-canvas);
@@ -120,6 +121,27 @@
   &:hover {
     background-color: var(--bg-subtle);
   }
+}
+
+.dayCellStar {
+  background-color: var(--brand-accent-soft);
+}
+
+.dayCellFloor {
+  background-color: var(--accent-green-soft);
+}
+
+.starMark {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  font-size: 9px;
+  line-height: 1;
+  color: var(--brand-primary);
+}
+
+.dayCellSelected .starMark {
+  color: var(--brand-primary-ink);
 }
 
 .dayCellMuted {

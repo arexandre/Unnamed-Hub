@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { requireAuth } from '@/core/auth/serverAuth';
+import { requirePersonalAuth } from '@/core/auth/serverAuth';
 import { insertHabitEvent } from '@/core/db/habitEventHelper';
 import { createId } from '@/core/id';
 import { computeReadingSessionDelta, type ReadingInputMode } from '@/core/sprint2/leitura';
@@ -19,7 +19,7 @@ interface BookRow {
 }
 
 export async function POST(request: Request) {
-  const auth = await requireAuth(request);
+  const auth = await requirePersonalAuth(request);
   if (!auth.ok) return auth.response;
 
   const { user, db } = auth;

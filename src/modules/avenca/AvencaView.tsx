@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import {
   ArrowDown,
   ArrowUp,
@@ -489,12 +490,17 @@ export function AvencaView() {
         subtitle="Rotina de pele, bancada e ciclos de ativos"
         backHref="/"
         right={
-          tab === 'bancada' ? (
-            <Button size="sm" variant="primary" onClick={openNewProduct}>
-              <Plus size={15} strokeWidth={2} aria-hidden="true" />
-              <span>Produto</span>
-            </Button>
-          ) : null
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Link href="/ajustes/regras?tab=avenca">
+              <Button size="sm" variant="ghost">Regras</Button>
+            </Link>
+            {tab === 'bancada' ? (
+              <Button size="sm" variant="primary" onClick={openNewProduct}>
+                <Plus size={15} strokeWidth={2} aria-hidden="true" />
+                <span>Produto</span>
+              </Button>
+            ) : null}
+          </div>
         }
       />
 

@@ -76,6 +76,21 @@ export interface TodayModulesSummary {
   };
 }
 
+import type {
+  AllModuleRules,
+  BonusProgressResult,
+  DayEvaluationResult,
+  StreakRulesConfig,
+} from '../rules/moduleRules';
+
+export interface AgendaPreviewItem {
+  id: string;
+  title: string;
+  meta: string;
+  href: string;
+  tone: 'primary' | 'green' | 'red' | 'ochre';
+}
+
 export interface ProgressApiResponse {
   ok: true;
   logicalToday: LogicalDate;
@@ -87,6 +102,15 @@ export interface ProgressApiResponse {
   moduleTotals7d: Record<ModuleId, ModuleWeeklyStat>;
   activeGoals: D1Goal[];
   todayModulesSummary: TodayModulesSummary;
+  streakRules?: StreakRulesConfig;
+  moduleRules?: AllModuleRules;
+  dayEvaluation?: DayEvaluationResult;
+  bonusProgress?: BonusProgressResult;
+  quickRailPresets?: D1NutritionPreset[];
+  agendaPreview?: {
+    today: AgendaPreviewItem[];
+    tomorrow: AgendaPreviewItem[];
+  };
 }
 
 export interface D1GymWorkout {

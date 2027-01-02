@@ -36,6 +36,7 @@ export function CalendarView() {
   const [selectedDate, setSelectedDate] = useState('');
   const [logicalToday, setLogicalToday] = useState('');
   const [items, setItems] = useState<UnifiedCalendarItemInput[]>([]);
+  const [dayStatusMap, setDayStatusMap] = useState<Record<string, 'ideal' | 'floor'>>({});
   const [filter, setFilter] = useState<CalendarSourceFilter>('all');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -65,6 +66,7 @@ export function CalendarView() {
       setLogicalToday(json.logicalToday);
       setSelectedDate((prev) => prev || json.logicalToday);
       setItems(json.items ?? []);
+      setDayStatusMap(json.dayStatusMap ?? {});
     } catch {
       setError('Sem conexão ao carregar calendário.');
     } finally {
@@ -261,18 +263,28 @@ export function CalendarView() {
                 const list = itemsByDate.get(cell.date) ?? [];
                 const isSelected = cell.date === selectedDate;
                 const isToday = cell.date === logicalToday;
+                const dayStatus = dayStatusMap[cell.date];
                 const tones = Array.from(new Set(list.map((i) => i.tone))).slice(0, 3);
                 return (
                   <button
                     key={cell.date}
                     type="button"
                     className={`${styles.dayCell} ${
+                      dayStatus === 'ideal'
+                        ? styles.dayCellStar
+                        : dayStatus === 'floor'
+                        ? styles.dayCellFloor
+                        : ''
+                    } ${
                       !cell.inCurrentMonth ? styles.dayCellMuted : ''
                     } ${isSelected ? styles.dayCellSelected : ''} ${
                       isToday ? styles.dayCellToday : ''
                     }`}
                     onClick={() => setSelectedDate(cell.date)}
                   >
+                    {dayStatus === 'ideal' ? (
+                      <span className={styles.starMark} title="Dia Estrela">★</span>
+                    ) : null}
                     <span className={styles.dayNum}>{cell.day}</span>
                     <span className={styles.dotRow}>
                       {tones.map((tone) => (
@@ -296,6 +308,7 @@ export function CalendarView() {
             </div>
 
             <div className={styles.legend}>
+              <span className={styles.legendItem}>★ Dia Estrela</span>
               <span className={styles.legendItem}>
                 <span className={`${styles.dot} ${styles.dotPrimary}`} />
                 Pessoal / Leitura

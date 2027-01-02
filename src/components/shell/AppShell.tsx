@@ -7,14 +7,18 @@ import {
   BarChart3,
   Bot,
   CalendarDays,
+  Database,
   Droplets,
   Home,
   LayoutGrid,
   LogOut,
+  Palette,
   Pill,
   Plus,
   Settings,
+  ShieldCheck,
   ShoppingCart,
+  UserCog,
   X,
 } from 'lucide-react';
 import { getProfileInitials, getRoleLabel } from '@/core/auth/localProfiles';
@@ -55,7 +59,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const { effectiveAppearance } = useAppearance();
   const monogramChar = (effectiveAppearance.greetingName || authUser?.displayName || 'H').charAt(0);
-  const canUseHousehold = authUser?.inHousehold === true || authUser?.role === 'admin';
+  const isAdminMode = authUser?.role === 'admin';
+  const canUseHousehold = !isAdminMode && authUser?.inHousehold === true;
 
   const [quickOpen, setQuickOpen] = useState(false);
   const [quickPanel, setQuickPanel] = useState<QuickPanel>('menu');
@@ -521,93 +526,156 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <span className={styles.brandName}>Hub</span>
         </div>
 
-        <button
-          type="button"
-          className={styles.sideQuickBtn}
-          onClick={openQuickSheet}
-        >
-          <Plus size={18} strokeWidth={2.25} aria-hidden="true" />
-          <span>Registro rápido</span>
-        </button>
+        {isAdminMode ? (
+          <div className={styles.adminBanner} role="status">
+            <strong>Modo Administrativo</strong> — troque para seu perfil pessoal para registrar hábitos e usar os módulos.
+          </div>
+        ) : (
+          <button
+            type="button"
+            className={styles.sideQuickBtn}
+            onClick={openQuickSheet}
+          >
+            <Plus size={18} strokeWidth={2.25} aria-hidden="true" />
+            <span>Registro rápido</span>
+          </button>
+        )}
 
         <nav className={styles.sideNav} aria-label="Seções principais">
-          <Link
-            href="/"
-            className={`${styles.sideNavItem} ${isHome ? styles.sideNavActive : ''}`}
-            aria-current={isHome ? 'page' : undefined}
-          >
-            <span className={styles.sideNavLeft}>
-              <Home size={18} strokeWidth={1.75} aria-hidden="true" />
-              <span>Home</span>
-            </span>
-          </Link>
+          {isAdminMode ? (
+            <>
+              <Link
+                href="/ajustes/admin"
+                className={`${styles.sideNavItem} ${pathname === '/ajustes/admin' ? styles.sideNavActive : ''}`}
+                aria-current={pathname === '/ajustes/admin' ? 'page' : undefined}
+              >
+                <span className={styles.sideNavLeft}>
+                  <ShieldCheck size={18} strokeWidth={1.75} aria-hidden="true" />
+                  <span>Usuários</span>
+                </span>
+              </Link>
+              <Link
+                href="/ia"
+                className={`${styles.sideNavItem} ${isIa ? styles.sideNavActive : ''}`}
+                aria-current={isIa ? 'page' : undefined}
+              >
+                <span className={styles.sideNavLeft}>
+                  <Bot size={18} strokeWidth={1.75} aria-hidden="true" />
+                  <span>Sistema &amp; IA</span>
+                </span>
+              </Link>
+              <Link
+                href="/ajustes/dados"
+                className={`${styles.sideNavItem} ${pathname === '/ajustes/dados' ? styles.sideNavActive : ''}`}
+                aria-current={pathname === '/ajustes/dados' ? 'page' : undefined}
+              >
+                <span className={styles.sideNavLeft}>
+                  <Database size={18} strokeWidth={1.75} aria-hidden="true" />
+                  <span>Dados &amp; Backup</span>
+                </span>
+              </Link>
+              <Link
+                href="/ajustes/aparencia"
+                className={`${styles.sideNavItem} ${pathname === '/ajustes/aparencia' ? styles.sideNavActive : ''}`}
+                aria-current={pathname === '/ajustes/aparencia' ? 'page' : undefined}
+              >
+                <span className={styles.sideNavLeft}>
+                  <Palette size={18} strokeWidth={1.75} aria-hidden="true" />
+                  <span>Aparência</span>
+                </span>
+              </Link>
+              <Link
+                href="/ajustes/geral"
+                className={`${styles.sideNavItem} ${pathname === '/ajustes/geral' ? styles.sideNavActive : ''}`}
+                aria-current={pathname === '/ajustes/geral' ? 'page' : undefined}
+              >
+                <span className={styles.sideNavLeft}>
+                  <UserCog size={18} strokeWidth={1.75} aria-hidden="true" />
+                  <span>Conta</span>
+                </span>
+              </Link>
+            </>
+          ) : (
+            <>
+              <Link
+                href="/"
+                className={`${styles.sideNavItem} ${isHome ? styles.sideNavActive : ''}`}
+                aria-current={isHome ? 'page' : undefined}
+              >
+                <span className={styles.sideNavLeft}>
+                  <Home size={18} strokeWidth={1.75} aria-hidden="true" />
+                  <span>Home</span>
+                </span>
+              </Link>
 
-          <Link
-            href="/calendario"
-            className={`${styles.sideNavItem} ${isCalendario ? styles.sideNavActive : ''}`}
-            aria-current={isCalendario ? 'page' : undefined}
-          >
-            <span className={styles.sideNavLeft}>
-              <CalendarDays size={18} strokeWidth={1.75} aria-hidden="true" />
-              <span>Calendário</span>
-            </span>
-          </Link>
+              <Link
+                href="/calendario"
+                className={`${styles.sideNavItem} ${isCalendario ? styles.sideNavActive : ''}`}
+                aria-current={isCalendario ? 'page' : undefined}
+              >
+                <span className={styles.sideNavLeft}>
+                  <CalendarDays size={18} strokeWidth={1.75} aria-hidden="true" />
+                  <span>Calendário</span>
+                </span>
+              </Link>
 
-          <Link
-            href="/apps"
-            className={`${styles.sideNavItem} ${isApps ? styles.sideNavActive : ''}`}
-            aria-current={isApps ? 'page' : undefined}
-          >
-            <span className={styles.sideNavLeft}>
-              <LayoutGrid size={18} strokeWidth={1.75} aria-hidden="true" />
-              <span>Apps</span>
-            </span>
-          </Link>
+              <Link
+                href="/apps"
+                className={`${styles.sideNavItem} ${isApps ? styles.sideNavActive : ''}`}
+                aria-current={isApps ? 'page' : undefined}
+              >
+                <span className={styles.sideNavLeft}>
+                  <LayoutGrid size={18} strokeWidth={1.75} aria-hidden="true" />
+                  <span>Apps</span>
+                </span>
+              </Link>
 
-          <Link
-            href="/progresso"
-            className={`${styles.sideNavItem} ${isProgresso ? styles.sideNavActive : ''}`}
-            aria-current={isProgresso ? 'page' : undefined}
-          >
-            <span className={styles.sideNavLeft}>
-              <BarChart3 size={18} strokeWidth={1.75} aria-hidden="true" />
-              <span>Progresso</span>
-            </span>
-          </Link>
+              <Link
+                href="/progresso"
+                className={`${styles.sideNavItem} ${isProgresso ? styles.sideNavActive : ''}`}
+                aria-current={isProgresso ? 'page' : undefined}
+              >
+                <span className={styles.sideNavLeft}>
+                  <BarChart3 size={18} strokeWidth={1.75} aria-hidden="true" />
+                  <span>Progresso</span>
+                </span>
+              </Link>
 
-          {authUser?.aiEnabled ? (
-            <Link
-              href="/ia"
-              className={`${styles.sideNavItem} ${isIa ? styles.sideNavActive : ''}`}
-              aria-current={isIa ? 'page' : undefined}
-            >
-              <span className={styles.sideNavLeft}>
-                <Bot size={18} strokeWidth={1.75} aria-hidden="true" />
-                <span>Central IA</span>
-              </span>
-              {pendingAiCount > 0 ? (
-                <span className={styles.sideBadge}>{pendingAiCount}</span>
+              {authUser?.aiEnabled ? (
+                <Link
+                  href="/ia"
+                  className={`${styles.sideNavItem} ${isIa ? styles.sideNavActive : ''}`}
+                  aria-current={isIa ? 'page' : undefined}
+                >
+                  <span className={styles.sideNavLeft}>
+                    <Bot size={18} strokeWidth={1.75} aria-hidden="true" />
+                    <span>Central IA</span>
+                  </span>
+                  {pendingAiCount > 0 ? (
+                    <span className={styles.sideBadge}>{pendingAiCount}</span>
+                  ) : null}
+                </Link>
               ) : null}
-            </Link>
-          ) : null}
 
-          <Link
-            href="/ajustes"
-            className={`${styles.sideNavItem} ${isAjustes ? styles.sideNavActive : ''}`}
-            aria-current={isAjustes ? 'page' : undefined}
-          >
-            <span className={styles.sideNavLeft}>
-              <Settings size={18} strokeWidth={1.75} aria-hidden="true" />
-              <span>Ajustes</span>
-            </span>
-          </Link>
+              <Link
+                href="/ajustes"
+                className={`${styles.sideNavItem} ${isAjustes ? styles.sideNavActive : ''}`}
+                aria-current={isAjustes ? 'page' : undefined}
+              >
+                <span className={styles.sideNavLeft}>
+                  <Settings size={18} strokeWidth={1.75} aria-hidden="true" />
+                  <span>Ajustes</span>
+                </span>
+              </Link>
+            </>
+          )}
         </nav>
 
         <div className={styles.sideFooter}>
           <div className={styles.sideUser}>
             <span
               className={`${styles.sideAvatar} ${
-                authUser?.role === 'admin' ? styles.sideAvatarAdmin : ''
+                isAdminMode ? styles.sideAvatarAdmin : ''
               }`}
             >
               {getProfileInitials(authUser?.displayName ?? 'U', authUser?.username ?? '')}
@@ -635,7 +703,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </aside>
 
       <div className={styles.frame}>
-        {pendingOfflineCount > 0 ? (
+        {isAdminMode ? (
+          <div className={`${styles.adminBanner} ${styles.adminBannerTop}`} role="status">
+            <strong>Modo Administrativo</strong> — troque para seu perfil pessoal para registrar hábitos e usar os módulos.
+          </div>
+        ) : pendingOfflineCount > 0 ? (
           <div className={styles.offlineBanner} role="status">
             <span>
               {pendingOfflineCount}{' '}
@@ -657,7 +729,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className={styles.contentInner}>{children}</div>
         </main>
 
-        {undoToast ? (
+        {!isAdminMode && undoToast ? (
           <div className={styles.toastWrap} role="status" aria-live="polite">
             <div className={styles.toast}>
               <span className={styles.toastText}>
@@ -687,58 +759,100 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         <div className={styles.navWrap}>
           <nav className={styles.nav} aria-label="Navegação principal">
-            <Link
-              href="/"
-              className={`${styles.navItem} ${isHome ? styles.navActive : ''}`}
-              aria-current={isHome ? 'page' : undefined}
-            >
-              <Home size={20} strokeWidth={1.75} aria-hidden="true" />
-              <span>Home</span>
-            </Link>
+            {isAdminMode ? (
+              <>
+                <Link
+                  href="/ajustes/admin"
+                  className={`${styles.navItem} ${pathname === '/ajustes/admin' ? styles.navActive : ''}`}
+                >
+                  <ShieldCheck size={20} strokeWidth={1.75} aria-hidden="true" />
+                  <span>Usuários</span>
+                </Link>
+                <Link
+                  href="/ia"
+                  className={`${styles.navItem} ${isIa ? styles.navActive : ''}`}
+                >
+                  <Bot size={20} strokeWidth={1.75} aria-hidden="true" />
+                  <span>IA</span>
+                </Link>
+                <Link
+                  href="/ajustes/dados"
+                  className={`${styles.navItem} ${pathname === '/ajustes/dados' ? styles.navActive : ''}`}
+                >
+                  <Database size={20} strokeWidth={1.75} aria-hidden="true" />
+                  <span>Dados</span>
+                </Link>
+                <Link
+                  href="/ajustes/aparencia"
+                  className={`${styles.navItem} ${pathname === '/ajustes/aparencia' ? styles.navActive : ''}`}
+                >
+                  <Palette size={20} strokeWidth={1.75} aria-hidden="true" />
+                  <span>Visual</span>
+                </Link>
+                <Link
+                  href="/ajustes/geral"
+                  className={`${styles.navItem} ${pathname === '/ajustes/geral' ? styles.navActive : ''}`}
+                >
+                  <UserCog size={20} strokeWidth={1.75} aria-hidden="true" />
+                  <span>Conta</span>
+                </Link>
+              </>
+            ) : (
+              <>
+                <Link
+                  href="/"
+                  className={`${styles.navItem} ${isHome ? styles.navActive : ''}`}
+                  aria-current={isHome ? 'page' : undefined}
+                >
+                  <Home size={20} strokeWidth={1.75} aria-hidden="true" />
+                  <span>Home</span>
+                </Link>
 
-            <Link
-              href="/apps"
-              className={`${styles.navItem} ${isApps ? styles.navActive : ''}`}
-              aria-current={isApps ? 'page' : undefined}
-            >
-              <LayoutGrid size={20} strokeWidth={1.75} aria-hidden="true" />
-              <span>Apps</span>
-            </Link>
+                <Link
+                  href="/apps"
+                  className={`${styles.navItem} ${isApps ? styles.navActive : ''}`}
+                  aria-current={isApps ? 'page' : undefined}
+                >
+                  <LayoutGrid size={20} strokeWidth={1.75} aria-hidden="true" />
+                  <span>Apps</span>
+                </Link>
 
-            <div className={styles.fabCell}>
-              <button
-                type="button"
-                className={styles.fabBtn}
-                onClick={openQuickSheet}
-                aria-label="Ação rápida"
-                aria-expanded={quickOpen}
-              >
-                <Plus size={22} strokeWidth={2} aria-hidden="true" />
-              </button>
-            </div>
+                <div className={styles.fabCell}>
+                  <button
+                    type="button"
+                    className={styles.fabBtn}
+                    onClick={openQuickSheet}
+                    aria-label="Ação rápida"
+                    aria-expanded={quickOpen}
+                  >
+                    <Plus size={22} strokeWidth={2} aria-hidden="true" />
+                  </button>
+                </div>
 
-            <Link
-              href="/progresso"
-              className={`${styles.navItem} ${isProgresso ? styles.navActive : ''}`}
-              aria-current={isProgresso ? 'page' : undefined}
-            >
-              <BarChart3 size={20} strokeWidth={1.75} aria-hidden="true" />
-              <span>Progresso</span>
-            </Link>
+                <Link
+                  href="/progresso"
+                  className={`${styles.navItem} ${isProgresso ? styles.navActive : ''}`}
+                  aria-current={isProgresso ? 'page' : undefined}
+                >
+                  <BarChart3 size={20} strokeWidth={1.75} aria-hidden="true" />
+                  <span>Progresso</span>
+                </Link>
 
-            <Link
-              href="/ajustes"
-              className={`${styles.navItem} ${isAjustes ? styles.navActive : ''}`}
-              aria-current={isAjustes ? 'page' : undefined}
-            >
-              <Settings size={20} strokeWidth={1.75} aria-hidden="true" />
-              <span>Ajustes</span>
-            </Link>
+                <Link
+                  href="/ajustes"
+                  className={`${styles.navItem} ${isAjustes ? styles.navActive : ''}`}
+                  aria-current={isAjustes ? 'page' : undefined}
+                >
+                  <Settings size={20} strokeWidth={1.75} aria-hidden="true" />
+                  <span>Ajustes</span>
+                </Link>
+              </>
+            )}
           </nav>
         </div>
 
         <Sheet
-          open={quickOpen}
+          open={!isAdminMode && quickOpen}
           onClose={closeQuickSheet}
           title={
             quickPanel === 'treino'

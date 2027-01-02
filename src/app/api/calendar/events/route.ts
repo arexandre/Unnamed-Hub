@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { requireAuth } from '@/core/auth/serverAuth';
+import { requirePersonalAuth } from '@/core/auth/serverAuth';
 import { createId } from '@/core/id';
 import type { CalendarCategoryKey } from '@/core/sprint3/calendar';
 
@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 const VALID_CATEGORIES = new Set<string>(['pessoal', 'casa', 'saude', 'estudo', 'trabalho']);
 
 export async function POST(request: Request) {
-  const auth = await requireAuth(request);
+  const auth = await requirePersonalAuth(request);
   if (!auth.ok) return auth.response;
 
   const { user, db } = auth;

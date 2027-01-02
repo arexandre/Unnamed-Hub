@@ -169,7 +169,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         if (Array.isArray(data.timeWindows) && data.timeWindows.length > 0) {
           setTimeWindows(data.timeWindows);
         }
-        if (data.user.role !== 'restricted_resident') {
+        if (data.user.role === 'full_user') {
           void refreshProgress();
         } else {
           setProgressLoaded(true);
