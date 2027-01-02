@@ -6,6 +6,7 @@ import type {
   AvencaContextEntry,
   AvencaMedication,
   AvencaProfileState,
+  AvencaSolarInfo,
 } from '@/core/avenca/types';
 import { BiologyTab } from './BiologyTab';
 import { ContextTravelTab } from './ContextTravelTab';
@@ -14,6 +15,7 @@ import styles from '../Avenca.module.scss';
 
 export interface ProfilePanelProps {
   profile: AvencaProfileState;
+  solar?: AvencaSolarInfo | null;
   medications: AvencaMedication[];
   contextEntries: AvencaContextEntry[];
   assessments: AvencaAssessment[];
@@ -26,6 +28,7 @@ type ProfileTabKey = 'biologia' | 'contexto' | 'timeline';
 
 export function ProfilePanel({
   profile,
+  solar,
   medications,
   contextEntries,
   assessments,
@@ -44,7 +47,11 @@ export function ProfilePanel({
     if (requestedForm) {
       setTab('timeline');
       setOpenForm(requestedForm);
-    } else if (requestedTab === 'contexto' || requestedTab === 'timeline' || requestedTab === 'biologia') {
+    } else if (
+      requestedTab === 'contexto' ||
+      requestedTab === 'timeline' ||
+      requestedTab === 'biologia'
+    ) {
       setTab(requestedTab);
     }
   }, []);
@@ -59,7 +66,7 @@ export function ProfilePanel({
           className={`${styles.segBtn} ${tab === 'biologia' ? styles.segActive : ''}`}
           onClick={() => setTab('biologia')}
         >
-          Identidade &amp; Biologia
+          Meu Perfil
         </button>
         <button
           type="button"
@@ -68,7 +75,7 @@ export function ProfilePanel({
           className={`${styles.segBtn} ${tab === 'contexto' ? styles.segActive : ''}`}
           onClick={() => setTab('contexto')}
         >
-          Contexto &amp; Viagem
+          Ambiente &amp; Rotina
         </button>
         <button
           type="button"
@@ -77,7 +84,7 @@ export function ProfilePanel({
           className={`${styles.segBtn} ${tab === 'timeline' ? styles.segActive : ''}`}
           onClick={() => setTab('timeline')}
         >
-          Linha do Tempo &amp; IA
+          Acompanhamento
         </button>
       </div>
 
@@ -93,6 +100,7 @@ export function ProfilePanel({
       {tab === 'contexto' ? (
         <ContextTravelTab
           profile={profile}
+          solar={solar}
           contextEntries={contextEntries}
           onRefresh={onRefresh}
           onNotify={onNotify}

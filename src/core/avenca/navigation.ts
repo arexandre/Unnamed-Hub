@@ -13,7 +13,7 @@ export const AVENCA_NAV_ITEMS: readonly AvencaNavItem[] = [
   { key: 'sos', label: 'SOS', availableIn8A: true },
   { key: 'perfil', label: 'Perfil', availableIn8A: true },
   { key: 'estatisticas', label: 'Estatísticas', availableIn8A: true },
-  { key: 'amigos', label: 'Amigos', availableIn8A: true },
+  { key: 'ajustes', label: 'Ajustes', availableIn8A: true },
 ];
 
 export function avencaHref(

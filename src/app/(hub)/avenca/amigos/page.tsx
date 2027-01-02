@@ -1,5 +1,5 @@
-import { AvencaWorkspace } from '@/components/avenca/AvencaWorkspace';
+import { redirect } from 'next/navigation';
 
-export default function AvencaAmigosPage() {
-  return <AvencaWorkspace basePath="/avenca" activeSubview="amigos" />;
+export default function AvencaAmigosRedirectPage() {
+  redirect('/avenca');
 }

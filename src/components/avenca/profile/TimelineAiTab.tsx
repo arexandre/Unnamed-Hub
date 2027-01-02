@@ -47,9 +47,9 @@ export function TimelineAiTab({
     null
   );
   const [pulseOpen, setPulseOpen] = useState(false);
-  const [pulseState, setPulseState] = useState<'equilibrada' | 'sede_extrema' | 'pico_oleo' | 'sos'>(
-    'equilibrada'
-  );
+  const [pulseState, setPulseState] = useState<
+    'equilibrada' | 'sede_extrema' | 'pico_oleo' | 'sos'
+  >('equilibrada');
   const [pulseTrigger, setPulseTrigger] = useState('');
   const [savingPulse, setSavingPulse] = useState(false);
 
@@ -63,6 +63,8 @@ export function TimelineAiTab({
     () => computePendingForms(profile, assessments, logicalToday),
     [profile, assessments, logicalToday]
   );
+
+  const latestAssessment = assessments[0] ?? null;
 
   useEffect(() => {
     if (!initialOpenForm) return;
@@ -81,7 +83,7 @@ export function TimelineAiTab({
     if (item.kind === 'master_anamnesis') {
       setMasterOpen(true);
     } else if (item.kind === 'cycle_28d' && !profile.menstruates) {
-      onNotify('Ciclo 28d desativado para o seu perfil biológico.', 'alert');
+      onNotify('Ciclo 28d desativado para o seu perfil.', 'alert');
     } else {
       setFormKind(item.kind);
     }
@@ -110,7 +112,7 @@ export function TimelineAiTab({
           action: 'pulse',
           sensoryState: pulseState,
           triggers: pulseTrigger.trim() ? [pulseTrigger.trim()] : [],
-          note: pulseTrigger.trim(),
+          pulseNote: pulseTrigger.trim(),
         }),
       });
       const json = (await res.json()) as { ok?: boolean; error?: string };
@@ -131,46 +133,98 @@ export function TimelineAiTab({
 
   return (
     <div className={styles.stack}>
+      {/* Latest Report Summary */}
+      {latestAssessment ? (
+        <Card compact>
+          <div className={styles.stack}>
+            <div className={styles.rowBetween}>
+              <div className={styles.stepCopy}>
+                <span className={styles.kpiLabel}>Último parecer</span>
+                <strong className={styles.stepTitle}>
+                  {latestAssessment.title || KIND_LABELS[latestAssessment.kind]}
+                </strong>
+              </div>
+              <span className={styles.kpiLabel}>
+                {latestAssessment.submittedAt.slice(0, 10)}
+              </span>
+            </div>
+            <p className={styles.statusNote}>
+              {latestAssessment.guardianReport?.diagnosticoBarreira || latestAssessment.summary}
+            </p>
+            <div className={styles.rowBetween}>
+              <span className={styles.stepMeta}>
+                {latestAssessment.guardianReport?.aiUsed ? 'Com apoio de IA' : 'Análise automática'}
+              </span>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() =>
+                  setViewingReport({
+                    title: latestAssessment.title || KIND_LABELS[latestAssessment.kind],
+                    date: latestAssessment.submittedAt.slice(0, 10),
+                    report: latestAssessment.guardianReport,
+                  })
+                }
+              >
+                <Sparkles size={14} />
+                <span>Abrir parecer</span>
+              </Button>
+            </div>
+          </div>
+        </Card>
+      ) : null}
+
+      {/* Pending Evaluations */}
       {pendingForms.length > 0 ? (
-        <div className={styles.guardBanner}>
-          <div className={styles.stack} style={{ width: '100%' }}>
+        <Card compact>
+          <div className={styles.stack}>
             <div className={styles.rowGap2}>
               <CalendarClock size={16} />
-              <strong>Formulários pendentes ({pendingForms.length})</strong>
+              <strong className={styles.stepTitle}>
+                Avaliações pendentes ({pendingForms.length})
+              </strong>
             </div>
-            {pendingForms.map((item) => (
-              <div key={item.kind} className={styles.rowBetween}>
-                <div>
-                  <strong>{item.title}</strong>
-                  <p className={styles.stepMeta}>{item.reason}</p>
+            <div className={styles.stepList}>
+              {pendingForms.map((item) => (
+                <div key={item.kind} className={styles.turnoRow}>
+                  <div className={styles.stepCopy}>
+                    <span className={styles.stepTitle}>{item.title}</span>
+                    <span className={styles.stepMeta}>{item.reason}</span>
+                  </div>
+                  <Button variant="secondary" size="sm" onClick={() => openPendingForm(item)}>
+                    Responder
+                  </Button>
                 </div>
-                <Button variant="secondary" size="sm" onClick={() => openPendingForm(item)}>
-                  Responder
-                </Button>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
-        </div>
+        </Card>
       ) : (
         <div className={`${styles.guardBanner} ${styles.guardBannerOk}`}>
-          Todos os formulários clínicos do período estão em dia.
+          Todos os acompanhamentos do período estão em dia.
         </div>
       )}
 
+      {/* Available Evaluations */}
       <Card compact>
         <div className={styles.stack}>
-          <div>
-            <strong className={styles.stepTitle}>Instrumentos de Acompanhamento</strong>
-            <p className={styles.stepMeta}>
-              Cada registro gera o Parecer em 3 seções de Araci &amp; Jaci com base na sua
-              bancada atual.
-            </p>
+          <div className={styles.stepCopy}>
+            <strong className={styles.stepTitle}>Nova avaliação</strong>
+            <span className={styles.stepMeta}>
+              Escolha uma revisão para atualizar seu plano de cuidados.
+            </span>
           </div>
 
-          <div className={styles.chipStrip}>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+              gap: 'var(--space-2)',
+            }}
+          >
             <Button variant="primary" size="sm" onClick={() => setMasterOpen(true)}>
-              <ClipboardList size={15} />
-              Anamnese Mestra (17 passos)
+              <ClipboardList size={14} />
+              <span>Anamnese Mestra</span>
             </Button>
             <Button variant="secondary" size="sm" onClick={() => setPulseOpen(true)}>
               Pulso Diário
@@ -188,60 +242,53 @@ export function TimelineAiTab({
               size="sm"
               onClick={() => setFormKind('monthly_dossier')}
             >
-              Dossiê Mensal (Pacto)
+              Dossiê Mensal
             </Button>
           </div>
         </div>
       </Card>
 
+      {/* Compact History */}
       <Card compact>
         <div className={styles.stack}>
-          <strong className={styles.stepTitle}>Linha do Tempo &amp; Pareceres</strong>
+          <strong className={styles.stepTitle}>Histórico de pareceres</strong>
           {assessments.length === 0 ? (
             <EmptyState
               title="Nenhum parecer registrado ainda"
-              description="Complete a Anamnese Mestra ou uma Revisão Semanal para gerar seu primeiro plano de 7 dias."
+              description="Complete a Anamnese Mestra ou uma Revisão Semanal para começar."
               action={
                 <Button variant="primary" size="sm" onClick={() => setMasterOpen(true)}>
-                  Iniciar Anamnese Mestra
+                  Iniciar Anamnese
                 </Button>
               }
             />
           ) : (
-            <div className={styles.sheetStack}>
+            <div className={styles.stepList}>
               {assessments.map((item) => (
-                <div key={item.id} className={styles.stepRow}>
-                  <div className={styles.stepOrder}>
-                    <FileCheck2 size={15} />
-                  </div>
+                <div key={item.id} className={styles.turnoRow}>
                   <div className={styles.stepCopy}>
-                    <div className={styles.rowBetween}>
-                      <strong>{item.title || KIND_LABELS[item.kind]}</strong>
-                      <span className={styles.kpiLabel}>{item.submittedAt.slice(0, 10)}</span>
-                    </div>
-                    <p className={styles.statusNote}>
-                      {item.guardianReport?.diagnosticoBarreira || item.summary}
-                    </p>
-                    <div className={styles.rowBetween} style={{ marginTop: 6 }}>
-                      <span className={styles.kpiLabel}>
-                        {item.guardianReport?.aiUsed ? 'Araci & Jaci + Gemini IA' : 'Motor Clínico'}
-                      </span>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() =>
-                          setViewingReport({
-                            title: item.title || KIND_LABELS[item.kind],
-                            date: item.submittedAt.slice(0, 10),
-                            report: item.guardianReport,
-                          })
-                        }
-                      >
-                        <Sparkles size={14} />
-                        Ver parecer
-                      </Button>
-                    </div>
+                    <span className={styles.stepTitle}>
+                      <FileCheck2 size={13} style={{ display: 'inline', marginRight: 5 }} />
+                      {item.title || KIND_LABELS[item.kind]}
+                    </span>
+                    <span className={styles.stepMeta}>
+                      {item.submittedAt.slice(0, 10)} ·{' '}
+                      {item.guardianReport?.aiUsed ? 'Com apoio de IA' : 'Automático'}
+                    </span>
                   </div>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() =>
+                      setViewingReport({
+                        title: item.title || KIND_LABELS[item.kind],
+                        date: item.submittedAt.slice(0, 10),
+                        report: item.guardianReport,
+                      })
+                    }
+                  >
+                    Ver
+                  </Button>
                 </div>
               ))}
             </div>
@@ -283,9 +330,9 @@ export function TimelineAiTab({
             }
           >
             <option value="equilibrada">Equilibrada e estável</option>
-            <option value="sede_extrema">Sede extrema / repuxando</option>
-            <option value="pico_oleo">Pico de oleosidade / congestão</option>
-            <option value="sos">Sensibilizada / pedindo calma</option>
+            <option value="sede_extrema">Ressecada / repuxando</option>
+            <option value="pico_oleo">Mais oleosa hoje</option>
+            <option value="sos">Sensível / pedindo calma</option>
           </Select>
 
           <Textarea
@@ -316,18 +363,18 @@ export function TimelineAiTab({
           <div className={styles.sheetStack}>
             <p className={styles.kpiLabel}>
               Emitido em {viewingReport.date} ·{' '}
-              {viewingReport.report.aiUsed ? 'Enriquecido com Gemini IA' : 'Análise Determinística'}
+              {viewingReport.report.aiUsed ? 'Com apoio de IA' : 'Análise automática'}
             </p>
 
             <div className={styles.stepCopy}>
-              <strong>1. Diagnóstico de Barreira</strong>
+              <strong>1. Como sua pele está</strong>
               <p className={styles.statusNote} style={{ marginTop: 4 }}>
                 {viewingReport.report.diagnosticoBarreira}
               </p>
             </div>
 
             <div className={styles.stepCopy}>
-              <strong>2. Plano de Ação — 7 Dias</strong>
+              <strong>2. Plano para os próximos 7 dias</strong>
               <ul style={{ margin: '6px 0 0 18px', padding: 0 }}>
                 {(viewingReport.report.planoAcao7Dias ?? []).map((step, i) => (
                   <li key={i} className={styles.statusNote} style={{ marginBottom: 4 }}>
@@ -338,10 +385,10 @@ export function TimelineAiTab({
             </div>
 
             <div className={styles.stepCopy}>
-              <strong>3. Alertas Químicos &amp; Fotoproteção</strong>
+              <strong>3. Alertas e cuidados com o sol</strong>
               {(viewingReport.report.alertasQuimicos ?? []).length === 0 ? (
                 <p className={styles.statusNote} style={{ marginTop: 4 }}>
-                  Nenhum alerta de incompatibilidade química identificado no momento.
+                  Nenhum alerta identificado no momento.
                 </p>
               ) : (
                 <ul style={{ margin: '6px 0 0 18px', padding: 0 }}>
@@ -355,7 +402,7 @@ export function TimelineAiTab({
             </div>
 
             <Button variant="primary" onClick={() => setViewingReport(null)}>
-              Fechar Parecer
+              Fechar
             </Button>
           </div>
         ) : null}

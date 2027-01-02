@@ -19,6 +19,7 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { SectionHeader } from '@/components/ui/SectionHeader';
+import { AvencaSettingsPanel } from '@/components/avenca/AvencaSettingsPanel';
 import { ModuleRulesEditor } from './ModuleRulesEditor';
 import { SettingsCalendarioView } from './SettingsCalendarioView';
 import styles from './SettingsModulos.module.scss';
@@ -128,6 +129,8 @@ export function ModuleSettingsDetailView({ moduleKey }: { moduleKey: string }) {
 
         {validKey === 'calendario' ? (
           <SettingsCalendarioView embedded />
+        ) : validKey === 'avenca' ? (
+          <AvencaSettingsPanel embedded />
         ) : hasRuleEditor ? (
           <ModuleRulesEditor moduleKey={validKey as RuleModuleKey} embedded />
         ) : validKey === 'layers' ? (
