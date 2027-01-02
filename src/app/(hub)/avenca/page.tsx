@@ -1,5 +1,5 @@
-import { AvencaView } from '@/modules/avenca/AvencaView';
+import { AvencaWorkspace } from '@/components/avenca/AvencaWorkspace';
 
 export default function AvencaPage() {
-  return <AvencaView />;
+  return <AvencaWorkspace basePath="/avenca" activeSubview="hoje" />;
 }

@@ -1,8 +1,14 @@
 import { NextResponse } from 'next/server';
 import { requirePersonalAuth } from '@/core/auth/serverAuth';
-import { insertHabitEvent } from '@/core/db/habitEventHelper';
+import {
+  computeAssistedRoutineVitality,
+  getGuardianPersona,
+  VITALITY_POINTS,
+} from '@/core/avenca/clinicalEngine';
+import { ensureAvencaProfile, recordVitalityLog } from '@/core/avenca/d1Store';
+import { emitAvencaHabitEvent } from '@/core/avenca/hubAdapter';
 import { createId } from '@/core/id';
-import { detectAvencaShift, type AvencaShift } from '@/core/sprint4/avenca';
+import type { AvencaShift } from '@/core/sprint4/avenca';
 import { getLogicalDate } from '@/core/time';
 
 export const dynamic = 'force-dynamic';
@@ -14,7 +20,9 @@ export async function POST(request: Request) {
   let body: {
     businessDate?: unknown;
     shift?: unknown;
+    mode?: unknown;
     completedStepIds?: unknown;
+    usedProductIds?: unknown;
     notes?: unknown;
     clientEventId?: unknown;
   };
@@ -24,28 +32,48 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: 'JSON inválido.' }, { status: 400 });
   }
 
+  const now = new Date();
+  const nowIso = now.toISOString();
   const businessDate =
     typeof body.businessDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.businessDate)
       ? body.businessDate
-      : getLogicalDate(new Date());
+      : getLogicalDate(now);
   const shift: AvencaShift =
-    body.shift === 'manha' || body.shift === 'noite' ? body.shift : detectAvencaShift(new Date());
+    body.shift === 'manha' || body.shift === 'noite'
+      ? body.shift
+      : getGuardianPersona(now).shift;
+  const mode: 'assisted' | 'unassisted' =
+    body.mode === 'unassisted' ? 'unassisted' : 'assisted';
   const completedStepIds = Array.isArray(body.completedStepIds)
     ? body.completedStepIds.filter((x): x is string => typeof x === 'string')
     : [];
+  const usedProductIds = Array.isArray(body.usedProductIds)
+    ? body.usedProductIds.filter((x): x is string => typeof x === 'string')
+    : [];
   const notes = typeof body.notes === 'string' ? body.notes.trim().slice(0, 400) : '';
-  const nowIso = new Date().toISOString();
 
-  const existing = await auth.db
-    .prepare(
-      `SELECT id, habit_event_id, created_at
-         FROM avenca_logs
-        WHERE user_id = ? AND business_date = ? AND shift = ? AND deleted_at IS NULL
-        ORDER BY created_at DESC
-        LIMIT 1`
-    )
-    .bind(auth.user.id, businessDate, shift)
-    .first<{ id: string; habit_event_id: string | null; created_at: string }>();
+  const [existing, otherShiftLog, profile] = await Promise.all([
+    auth.db
+      .prepare(
+        `SELECT id, habit_event_id, created_at
+           FROM avenca_logs
+          WHERE user_id = ? AND business_date = ? AND shift = ? AND deleted_at IS NULL
+          ORDER BY created_at DESC
+          LIMIT 1`
+      )
+      .bind(auth.user.id, businessDate, shift)
+      .first<{ id: string; habit_event_id: string | null; created_at: string }>(),
+    auth.db
+      .prepare(
+        `SELECT id
+           FROM avenca_logs
+          WHERE user_id = ? AND business_date = ? AND shift = ? AND deleted_at IS NULL
+          LIMIT 1`
+      )
+      .bind(auth.user.id, businessDate, shift === 'manha' ? 'noite' : 'manha')
+      .first<{ id: string }>(),
+    ensureAvencaProfile(auth.db, auth.user.id),
+  ]);
 
   if (existing) {
     await auth.db
@@ -81,22 +109,17 @@ export async function POST(request: Request) {
       eventId: existing.habit_event_id,
       clientEventId,
       deduplicated: true,
+      vitalityAwarded: 0,
+      growthAdvanced: false,
     });
   }
 
-  const label = shift === 'manha' ? 'Avenca · Manhã' : 'Avenca · Noite';
-  const evtResult = await insertHabitEvent(auth.db, {
+  const evtResult = await emitAvencaHabitEvent(auth.db, {
     userId: auth.user.id,
-    moduleId: 'avenca',
-    actionType: shift === 'manha' ? 'rotina_manha' : 'rotina_noite',
-    points: 2,
-    logicalDate: businessDate,
+    shift,
+    businessDate,
+    completedCount: completedStepIds.length || usedProductIds.length,
     clientEventId: typeof body.clientEventId === 'string' ? body.clientEventId : undefined,
-    payload: {
-      label,
-      shift,
-      completedCount: completedStepIds.length,
-    },
     createdAt: nowIso,
   });
 
@@ -121,6 +144,104 @@ export async function POST(request: Request) {
     )
     .run();
 
+  let vitalityAwarded = 0;
+  let growthAdvanced = false;
+  let nextGrowthDays = profile.plantGrowthDays;
+  let nextStreakDays = profile.plantStreakDays;
+  let nextPoints = profile.plantPoints;
+
+  if (mode === 'assisted') {
+    const award = computeAssistedRoutineVitality({
+      shift,
+      today: businessDate,
+      lastCheckinDate: profile.lastCheckinDate,
+      currentGrowthDays: profile.plantGrowthDays,
+      currentStreakDays: profile.plantStreakDays,
+      alreadyDoneOtherShiftToday: Boolean(otherShiftLog?.id),
+    });
+
+    vitalityAwarded = award.totalPoints;
+    growthAdvanced = award.growthAdvanced;
+    nextGrowthDays = award.nextGrowthDays;
+    nextStreakDays = award.nextStreakDays;
+    nextPoints = profile.plantPoints + award.totalPoints;
+
+    await recordVitalityLog(auth.db, {
+      userId: auth.user.id,
+      actionType: award.actionType,
+      points: award.basePoints,
+      loggedDate: businessDate,
+      habitEventId: evtResult.eventId,
+      createdAt: nowIso,
+    });
+
+    if (award.fullDayBonusPoints > 0) {
+      await recordVitalityLog(auth.db, {
+        userId: auth.user.id,
+        actionType: 'full_day_bonus',
+        points: award.fullDayBonusPoints,
+        loggedDate: businessDate,
+        habitEventId: evtResult.eventId,
+        createdAt: nowIso,
+      });
+    }
+
+    // Increment bottle usage_count for used products
+    const productIdsToBump = Array.from(new Set(usedProductIds));
+    for (const pid of productIdsToBump) {
+      await auth.db
+        .prepare(
+          `INSERT INTO avenca_product_meta (product_id, user_id, usage_count, updated_at)
+           VALUES (?, ?, 1, ?)
+           ON CONFLICT(product_id) DO UPDATE SET
+             usage_count = avenca_product_meta.usage_count + 1,
+             updated_at = excluded.updated_at`
+        )
+        .bind(pid, auth.user.id, nowIso)
+        .run();
+    }
+
+    await auth.db
+      .prepare(
+        `UPDATE avenca_profiles
+            SET plant_growth_days = ?,
+                plant_streak_days = ?,
+                plant_points = ?,
+                last_checkin_date = ?,
+                thirsty = 0,
+                active_player_step_json = '{}',
+                updated_at = ?
+          WHERE user_id = ?`
+      )
+      .bind(nextGrowthDays, nextStreakDays, nextPoints, businessDate, nowIso, auth.user.id)
+      .run();
+  } else {
+    // Unassisted 1-tap check-in: keeps plant alive & scores Hub without advancing plant_growth_days
+    vitalityAwarded = VITALITY_POINTS.unassisted_checkin;
+    nextPoints = profile.plantPoints + vitalityAwarded;
+
+    await recordVitalityLog(auth.db, {
+      userId: auth.user.id,
+      actionType: 'unassisted_checkin',
+      points: vitalityAwarded,
+      loggedDate: businessDate,
+      habitEventId: evtResult.eventId,
+      createdAt: nowIso,
+    });
+
+    await auth.db
+      .prepare(
+        `UPDATE avenca_profiles
+            SET plant_points = ?,
+                last_checkin_date = COALESCE(last_checkin_date, ?),
+                thirsty = 0,
+                updated_at = ?
+          WHERE user_id = ?`
+      )
+      .bind(nextPoints, businessDate, nowIso, auth.user.id)
+      .run();
+  }
+
   return NextResponse.json(
     {
       ok: true,
@@ -137,6 +258,10 @@ export async function POST(request: Request) {
       eventId: evtResult.eventId,
       clientEventId: evtResult.clientEventId,
       deduplicated: evtResult.deduplicated,
+      vitalityAwarded,
+      growthAdvanced,
+      plantGrowthDays: nextGrowthDays,
+      plantPoints: nextPoints,
     },
     { status: 201 }
   );

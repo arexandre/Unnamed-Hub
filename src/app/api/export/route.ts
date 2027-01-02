@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireAuth } from '@/core/auth/serverAuth';
+import { loadAvencaExportBundle } from '@/core/avenca/hubAdapter';
 import { resolveUserSettings } from '@/core/settings/cascade';
 
 export const dynamic = 'force-dynamic';
@@ -33,9 +34,7 @@ export async function GET(request: Request) {
     userAppearance,
     userStreakRules,
     userModuleRules,
-    avencaProducts,
-    avencaRoutineSteps,
-    avencaLogs,
+    avencaBundle,
     availabilitySchedules,
     timeOff,
     calendarCategories,
@@ -77,9 +76,7 @@ export async function GET(request: Request) {
     db.prepare('SELECT * FROM user_appearance WHERE user_id = ?').bind(user.id).first(),
     db.prepare('SELECT * FROM user_streak_rules WHERE user_id = ?').bind(user.id).first(),
     db.prepare('SELECT * FROM user_module_rules WHERE user_id = ? ORDER BY module_key ASC').bind(user.id).all(),
-    db.prepare('SELECT * FROM avenca_products WHERE user_id = ? ORDER BY name ASC').bind(user.id).all(),
-    db.prepare('SELECT * FROM avenca_routine_steps WHERE user_id = ? ORDER BY shift ASC, step_order ASC').bind(user.id).all(),
-    db.prepare('SELECT * FROM avenca_logs WHERE user_id = ? ORDER BY business_date DESC').bind(user.id).all(),
+    loadAvencaExportBundle(db, user.id),
     db.prepare('SELECT * FROM user_availability_schedules WHERE user_id = ? ORDER BY block_type ASC, start_time ASC').bind(user.id).all().catch(() => ({ results: [] })),
     db.prepare('SELECT * FROM user_time_off WHERE user_id = ? ORDER BY start_date DESC').bind(user.id).all().catch(() => ({ results: [] })),
     db.prepare('SELECT * FROM calendar_categories WHERE user_id = ? ORDER BY name ASC').bind(user.id).all().catch(() => ({ results: [] })),
@@ -102,7 +99,7 @@ export async function GET(request: Request) {
 
   const payload = {
     exportedAt: new Date().toISOString(),
-    schemaVersion: 'sprint-7',
+    schemaVersion: 'sprint-8a',
     user,
     userAppearance: userAppearance ?? null,
     userStreakRules: userStreakRules ?? null,
@@ -127,9 +124,7 @@ export async function GET(request: Request) {
     inaraShoppingItems: inaraShoppingItems.results ?? [],
     inaraNotes: inaraNotes.results ?? [],
     calendarEvents: calendarEvents.results ?? [],
-    avencaProducts: avencaProducts.results ?? [],
-    avencaRoutineSteps: avencaRoutineSteps.results ?? [],
-    avencaLogs: avencaLogs.results ?? [],
+    ...avencaBundle,
     userAvailabilitySchedules: availabilitySchedules.results ?? [],
     userTimeOff: timeOff.results ?? [],
     calendarCategories: calendarCategories.results ?? [],

@@ -164,7 +164,7 @@ export function TodayView() {
         const res = await fetch('/api/avenca/logs', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ businessDate, shift, completedStepIds: [] }),
+          body: JSON.stringify({ businessDate, shift, mode: 'unassisted', completedStepIds: [] }),
         });
         const json = (await res.json()) as {
           ok: boolean;

@@ -11,7 +11,7 @@ const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-core-test-'));
 async function main() {
   try {
     execSync(
-      `npx tsc src/core/types.ts src/core/time.ts src/core/streak.ts src/core/modules/registry.ts src/core/finances/money.ts src/core/ai/config.ts src/core/auth/types.ts src/core/auth/policies.ts src/core/auth/permissions.ts src/core/auth/secrets.ts src/core/auth/session.ts src/core/auth/pinHash.ts src/core/auth/d1AuthRules.ts src/core/appearance/googleFonts.ts src/core/appearance/presets.ts src/core/timeWindows.ts src/core/cron/schedule.ts src/core/settings/catalog.ts src/core/settings/cascade.ts src/core/sprint2/progress.ts src/core/sprint2/academia.ts src/core/sprint2/leitura.ts src/core/sprint2/companero.ts src/core/sprint3/inara.ts src/core/sprint3/calendar.ts src/core/sprint4/avenca.ts src/core/rules/moduleRules.ts src/core/calendar/recurrence.ts src/core/calendar/availabilityEngine.ts src/core/calendar/ics.ts --outDir "${outDir}" --module commonjs --target ES2022 --moduleResolution node --esModuleInterop --strict --skipLibCheck`,
+      `npx tsc src/core/types.ts src/core/time.ts src/core/streak.ts src/core/modules/registry.ts src/core/finances/money.ts src/core/ai/config.ts src/core/auth/types.ts src/core/auth/policies.ts src/core/auth/permissions.ts src/core/auth/secrets.ts src/core/auth/session.ts src/core/auth/pinHash.ts src/core/auth/d1AuthRules.ts src/core/appearance/googleFonts.ts src/core/appearance/presets.ts src/core/timeWindows.ts src/core/cron/schedule.ts src/core/settings/catalog.ts src/core/settings/cascade.ts src/core/sprint2/progress.ts src/core/sprint2/academia.ts src/core/sprint2/leitura.ts src/core/sprint2/companero.ts src/core/sprint3/inara.ts src/core/sprint3/calendar.ts src/core/sprint4/avenca.ts src/core/avenca/types.ts src/core/avenca/navigation.ts src/core/avenca/activesCompendium.ts src/core/avenca/interactionMatrix.ts src/core/avenca/clinicalEngine.ts src/core/avenca/purchaseAdvisor.ts src/core/avenca/contextualTips.ts src/core/rules/moduleRules.ts src/core/calendar/recurrence.ts src/core/calendar/availabilityEngine.ts src/core/calendar/ics.ts --outDir "${outDir}" --module commonjs --target ES2022 --moduleResolution node --esModuleInterop --strict --skipLibCheck`,
       { stdio: 'inherit' }
     );
 
@@ -1405,7 +1405,218 @@ async function main() {
       false
     );
 
-    console.log('CORE_TESTS_PASSED (35 suites)');
+    // 36) Sprint 8A — 16-active Compendium, Interaction Matrix & Playlist Conflict Detector
+    const {
+      ACTIVES_LIST,
+      findActiveIngredient,
+    } = require(path.join(outDir, 'avenca', 'activesCompendium.js'));
+    const {
+      evaluateActivesPair,
+      detectPlaylistChemicalConflicts,
+      buildCanonicalInteractionPromptDirectives,
+    } = require(path.join(outDir, 'avenca', 'interactionMatrix.js'));
+
+    assert.equal(ACTIVES_LIST.length, 16);
+    assert.equal(findActiveIngredient('Nano Retinol')?.id, 'retinol');
+    assert.equal(findActiveIngredient('Matrixyl 3000')?.id, 'peptideos_matrixyl');
+    assert.equal(evaluateActivesPair('retinol', 'acido_glicolico').relation, 'conflict');
+    assert.equal(evaluateActivesPair('retinol', 'benzoila').relation, 'conflict');
+    assert.equal(evaluateActivesPair('peptideos_matrixyl', 'acido_glicolico').relation, 'caution');
+    assert.equal(evaluateActivesPair('niacinamida', 'vitamina_c').relation, 'caution');
+    assert.equal(evaluateActivesPair('vitamina_c', 'filtros_uv').relation, 'synergy');
+    assert.equal(evaluateActivesPair('ceramidas', 'retinol').relation, 'synergy');
+    assert.ok(buildCanonicalInteractionPromptDirectives().includes('GROUNDING ANTI-ALUCINACAO'));
+
+    const plConflictReport = detectPlaylistChemicalConflicts([
+      { id: 'p1', name: 'Sérum Retinol', intensityLevel: 3, keyActives: ['retinol'] },
+      { id: 'p2', name: 'Tônico Glicólico', intensityLevel: 3, keyActives: ['acido_glicolico'] },
+      { id: 'p3', name: 'Sérum Vitamina C', intensityLevel: 2, keyActives: ['vitamina_c'] },
+    ]);
+    assert.equal(plConflictReport.hasConflicts, true);
+    assert.ok(plConflictReport.conflicts.some((c) => c.code === 'multiple_level_3'));
+    assert.ok(plConflictReport.conflicts.some((c) => c.code === 'retinoid_acid_conflict'));
+    assert.ok(plConflictReport.conflicts.some((c) => c.code === 'retinoid_or_l3_with_vitc'));
+
+    // 37) Sprint 8A — Clinical Guard (SOS + Event Prep <= 5d + Barrier Backup Injection) & 24h Post-Shave Zonal Lock
+    const {
+      getGuardianPersona,
+      getPlantStage,
+      isPostShaveLockActive,
+      buildRoutineForSession,
+      getProductPaoStatus,
+      computeBottleFillRatio,
+      VITALITY_POINTS,
+    } = require(path.join(outDir, 'avenca', 'clinicalEngine.js'));
+
+    assert.equal(getGuardianPersona(new Date(), 8).name, 'Araci');
+    assert.equal(getGuardianPersona(new Date(), 21).name, 'Jaci');
+    assert.equal(getGuardianPersona(new Date(), 3).name, 'Jaci');
+    assert.equal(getPlantStage(0, false), 'seed');
+    assert.equal(getPlantStage(3, false), 'sprout');
+    assert.equal(getPlantStage(8, false), 'growing');
+    assert.equal(getPlantStage(12, false), 'radiant');
+    assert.equal(getPlantStage(15, true), 'thirsty');
+    assert.equal(VITALITY_POINTS.morning_routine, 30);
+    assert.equal(VITALITY_POINTS.night_routine, 40);
+    assert.equal(VITALITY_POINTS.unassisted_checkin, 12);
+    assert.equal(VITALITY_POINTS.spf_boost, 15);
+    assert.equal(VITALITY_POINTS.full_day_bonus, 15);
+
+    const shavedNow = new Date('2027-01-02T12:00:00.000Z');
+    const shaved10hAgo = '2027-01-02T02:00:00.000Z';
+    const shaved25hAgo = '2027-01-01T11:00:00.000Z';
+    assert.equal(isPostShaveLockActive({ chin_jaw: 'shaved' }, shaved10hAgo, shavedNow), true);
+    assert.equal(isPostShaveLockActive({ chin_jaw: 'shaved' }, shaved25hAgo, shavedNow), false);
+    assert.equal(isPostShaveLockActive({ chin_jaw: 'folliculitis' }, null, shavedNow), true);
+
+    const makeAvencaProd = (overrides) => ({
+      id: 'p_x',
+      userId: 'u1',
+      name: 'Produto',
+      brand: '',
+      category: 'serum',
+      bottleStyle: 'dropper',
+      bottleTone: 'cobalt',
+      status: 'active',
+      openedAt: '2027-01-01',
+      expiresAt: null,
+      restockCount: 0,
+      notes: '',
+      createdAt: '2027-01-01T00:00:00Z',
+      updatedAt: '2027-01-01T00:00:00Z',
+      volume: '30ml',
+      bodyZone: 'face',
+      accentColor: null,
+      activeIngredient: '',
+      keyActives: [],
+      usagePeriod: ['daily'],
+      intensityLevel: 1,
+      intensityPendingAi: false,
+      waitTimeSeconds: 0,
+      inRoutine: true,
+      usageCount: 0,
+      paoMonths: 12,
+      isHolyGrail: false,
+      isShared: false,
+      quarantined: false,
+      incompatibleReason: '',
+      incompatibleAt: null,
+      restockedAt: null,
+      ...overrides,
+    });
+
+    const benchSample = [
+      makeAvencaProd({ id: 'p_spf', name: 'Protetor FPS 50', category: 'protetor', bottleStyle: 'tube', keyActives: ['filtros_uv'], intensityLevel: 1 }),
+      makeAvencaProd({ id: 'p_ret', name: 'Retinol Noturno', category: 'serum', keyActives: ['retinol'], intensityLevel: 3, waitTimeSeconds: 120 }),
+      makeAvencaProd({ id: 'p_cleanser', name: 'Gel de Limpeza', category: 'limpeza', bottleStyle: 'pump', intensityLevel: 1 }),
+      makeAvencaProd({ id: 'p_backup', name: 'Creme Ceramidas Backup', category: 'hidratante', bottleStyle: 'jar', keyActives: ['ceramidas', 'pantenol'], intensityLevel: 1, inRoutine: false }),
+      makeAvencaProd({ id: 'p_q', name: 'Ácido Quarentena', category: 'acido', keyActives: ['acido_glicolico'], intensityLevel: 3, quarantined: true }),
+    ];
+
+    // Physiological ordering + SOS guard + barrier backup auto-injection
+    const sosSession = buildRoutineForSession({
+      shift: 'noite',
+      products: benchSample,
+      todayCustomProductIds: ['p_spf', 'p_ret', 'p_cleanser', 'p_q'],
+      todayWeekday: 5,
+      sosCrisis: { id: 'sos1', userId: 'u1', isActive: true, targetZone: 'face', reason: 'Ardência', dayCurrent: 1, dayTotal: 5, startedAt: '2027-01-01T00:00:00Z', resolvedAt: null },
+      today: '2027-01-02',
+      now: shavedNow,
+    });
+    assert.equal(sosSession.guard.active, true);
+    assert.equal(sosSession.guard.mode, 'sos');
+    assert.equal(sosSession.guard.suspendedProducts.some((p) => p.id === 'p_ret'), true);
+    assert.equal(sosSession.guard.injectedBackup?.id, 'p_backup');
+    assert.equal(sosSession.items.some((i) => i.product.id === 'p_q'), false);
+    assert.deepEqual(
+      sosSession.items.map((i) => i.product.category),
+      ['limpeza', 'hidratante', 'protetor']
+    );
+
+    // Event prep <= 5d suspends Level 3 + Post-shave Zonal Lock warns on strong L2
+    const vitCProd = makeAvencaProd({ id: 'p_vitc', name: 'Vitamina C 15%', category: 'serum', keyActives: ['vitamina_c'], intensityLevel: 2 });
+    const eventSession = buildRoutineForSession({
+      shift: 'manha',
+      products: [...benchSample, vitCProd],
+      todayCustomProductIds: ['p_ret', 'p_vitc', 'p_cleanser'],
+      todayWeekday: 5,
+      eventPrep: { active: true, eventTitle: 'Casamento', eventDate: '2027-01-06' },
+      faceZones: { chin_jaw: 'shaved' },
+      shavedAt: shaved10hAgo,
+      today: '2027-01-02',
+      now: shavedNow,
+    });
+    assert.equal(eventSession.guard.mode, 'event_prep');
+    assert.equal(eventSession.guard.suspendedProducts.some((p) => p.id === 'p_ret'), true);
+    assert.equal(eventSession.postShaveLockActive, true);
+    assert.ok(eventSession.items.find((i) => i.product.id === 'p_vitc')?.zonalLockWarning);
+
+    // 38) Sprint 8A — PAO + Oxidation Alert + Bottle Fill Ratio
+    const paoVitC = getProductPaoStatus('2026-10-01', 3, ['vitamina_c'], '2026-12-20');
+    assert.equal(paoVitC.status, 'expiring_soon');
+    assert.equal(paoVitC.oxidationAlert, true);
+    assert.equal(getProductPaoStatus('2026-01-01', 6, [], '2027-01-02').status, 'expired');
+    assert.equal(computeBottleFillRatio('30ml', 'dropper', 0), 1);
+    assert.equal(computeBottleFillRatio('30ml', 'dropper', 30), 0.5);
+    assert.equal(computeBottleFillRatio('30ml', 'dropper', 999), 0.08);
+
+    // 39) Sprint 8A — Purchase Advisor Anti-Hallucination Grounding & Missing Actives Radar
+    const {
+      evaluateCandidateProduct,
+      applyGeminiPurchaseGrounding,
+      computeMissingActivesRadar,
+    } = require(path.join(outDir, 'avenca', 'purchaseAdvisor.js'));
+
+    const detGlicolicoRosacea = evaluateCandidateProduct({
+      candidate: { name: 'Tônico Glicólico 8%', texture: 'aquagel_serum', actives: ['acido_glicolico'] },
+      profile: { skinType: 'mista', suspectedConditions: ['rosacea'], faceZones: { forehead: 'stable', eyes: 'stable', nose: 'stable', cheeks: 'stable', upper_lip: 'stable', chin_jaw: 'stable', neck: 'stable' } },
+      products: [
+        makeAvencaProd({ id: 'p_r', name: 'Retinol', keyActives: ['retinol'], intensityLevel: 3 }),
+        makeAvencaProd({ id: 'p_old_g', name: 'Glicólico Antigo', keyActives: ['acido_glicolico'], quarantined: true, incompatibleReason: 'Ardeu muito' }),
+      ],
+      medications: [],
+    });
+    assert.equal(detGlicolicoRosacea.verdict, 'avoid');
+    assert.ok(detGlicolicoRosacea.cabinetConflicts.length >= 1);
+    assert.ok(detGlicolicoRosacea.quarantineWarnings.length === 1);
+
+    // AI tries to hallucinate 'approved' -> grounding MUST block downgrade and preserve conflicts
+    const grounded = applyGeminiPurchaseGrounding(detGlicolicoRosacea, {
+      verdict: 'approved',
+      insight: 'Pode usar sem problemas!',
+    });
+    assert.equal(grounded.verdict, 'avoid');
+    assert.equal(grounded.cabinetConflicts.length, detGlicolicoRosacea.cabinetConflicts.length);
+    assert.equal(grounded.quarantineWarnings.length, detGlicolicoRosacea.quarantineWarnings.length);
+
+    const detCaution = evaluateCandidateProduct({
+      candidate: { name: 'Creme Denso Vitamina C', texture: 'creme_denso', actives: ['vitamina_c'] },
+      profile: { skinType: 'oleosa', suspectedConditions: [], faceZones: { forehead: 'stable', eyes: 'stable', nose: 'stable', cheeks: 'stable', upper_lip: 'stable', chin_jaw: 'stable', neck: 'stable' } },
+      products: [],
+      medications: [],
+    });
+    assert.equal(detCaution.verdict, 'caution');
+    assert.equal(applyGeminiPurchaseGrounding(detCaution, { verdict: 'approved', insight: 'ok' }).verdict, 'caution');
+
+    const radarGaps = computeMissingActivesRadar({
+      products: [makeAvencaProd({ id: 'p_cl', name: 'Gel Limpeza', category: 'limpeza' })],
+      skinType: 'mista',
+      suspectedConditions: ['rosacea'],
+    });
+    assert.ok(radarGaps.some((g) => g.activeId === 'filtros_uv'));
+    assert.ok(radarGaps.some((g) => g.activeId === 'acido_azelaico'));
+
+    // 40) Sprint 8A — Hotfix #2: Inara AI suggestion creates task with 'todo' status (not 'pending')
+    const { DEFAULT_INARA_SUGGESTION_TASK_STATUS } = require(path.join(outDir, 'ai', 'config.js'));
+    assert.equal(DEFAULT_INARA_SUGGESTION_TASK_STATUS, 'todo');
+    const inaraSugRouteSource = fs.readFileSync(
+      path.join(process.cwd(), 'src/app/api/ai/suggestions/[id]/route.ts'),
+      'utf8'
+    );
+    assert.equal(inaraSugRouteSource.includes("'pending', 'normal'"), false);
+    assert.equal(inaraSugRouteSource.includes('DEFAULT_INARA_SUGGESTION_TASK_STATUS'), true);
+
+    console.log('CORE_TESTS_PASSED (40 suites)');
   } finally {
     fs.rmSync(outDir, { recursive: true, force: true });
   }

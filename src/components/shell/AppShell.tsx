@@ -525,6 +525,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         body: JSON.stringify({
           businessDate: logicalToday,
           shift: selectedShift,
+          mode: 'unassisted',
           completedStepIds: [],
         }),
       });

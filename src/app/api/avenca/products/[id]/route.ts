@@ -1,5 +1,9 @@
 import { NextResponse } from 'next/server';
 import { requirePersonalAuth } from '@/core/auth/serverAuth';
+import { ACTIVES_COMPENDIUM, findActiveIngredient } from '@/core/avenca/activesCompendium';
+import { loadUserProductsFull, upsertProductMeta } from '@/core/avenca/d1Store';
+import { runAvencaGeminiCall } from '@/core/avenca/hubAdapter';
+import type { BodyZone, PaoMonths, UsagePeriod } from '@/core/avenca/types';
 import {
   AVENCA_BOTTLE_STYLES,
   AVENCA_BOTTLE_TONES,
@@ -17,23 +21,8 @@ const VALID_CATEGORIES = new Set<string>(AVENCA_CATEGORIES.map((c) => c.key));
 const VALID_STYLES = new Set<string>(AVENCA_BOTTLE_STYLES.map((s) => s.key));
 const VALID_TONES = new Set<string>(AVENCA_BOTTLE_TONES.map((t) => t.key));
 const VALID_STATUS = new Set<string>(['active', 'low', 'archived']);
-
-interface ProductRow {
-  id: string;
-  user_id: string;
-  name: string;
-  brand: string;
-  category: AvencaProductCategory;
-  bottle_style: AvencaBottleStyle;
-  bottle_tone: AvencaBottleTone;
-  status: AvencaProductStatus;
-  opened_at: string | null;
-  expires_at: string | null;
-  restock_count: number;
-  notes: string;
-  created_at: string;
-  updated_at: string;
-}
+const VALID_ZONES = new Set<string>(['face', 'body', 'face_body', 'targeted']);
+const VALID_PERIODS = new Set<string>(['morning', 'night', 'daily', 'weekly']);
 
 export async function PATCH(
   request: Request,
@@ -54,6 +43,21 @@ export async function PATCH(
     openedAt?: unknown;
     expiresAt?: unknown;
     notes?: unknown;
+    volume?: unknown;
+    bodyZone?: unknown;
+    accentColor?: unknown;
+    activeIngredient?: unknown;
+    keyActives?: unknown;
+    usagePeriod?: unknown;
+    intensityLevel?: unknown;
+    intensityPendingAi?: unknown;
+    waitTimeSeconds?: unknown;
+    inRoutine?: unknown;
+    paoMonths?: unknown;
+    isHolyGrail?: unknown;
+    isShared?: unknown;
+    quarantined?: unknown;
+    incompatibleReason?: unknown;
   };
   try {
     body = (await request.json()) as typeof body;
@@ -61,10 +65,8 @@ export async function PATCH(
     return NextResponse.json({ ok: false, error: 'JSON inválido.' }, { status: 400 });
   }
 
-  const existing = await auth.db
-    .prepare('SELECT * FROM avenca_products WHERE id = ? AND user_id = ?')
-    .bind(id, auth.user.id)
-    .first<ProductRow>();
+  const allProducts = await loadUserProductsFull(auth.db, auth.user.id);
+  const existing = allProducts.find((p) => p.id === id);
 
   if (!existing) {
     return NextResponse.json({ ok: false, error: 'Produto não encontrado.' }, { status: 404 });
@@ -74,7 +76,7 @@ export async function PATCH(
   const logicalToday = getLogicalDate(new Date());
 
   if (body.action === 'restock') {
-    const nextRestock = Number(existing.restock_count ?? 0) + 1;
+    const nextRestock = Number(existing.restockCount ?? 0) + 1;
     await auth.db
       .prepare(
         `UPDATE avenca_products
@@ -84,12 +86,58 @@ export async function PATCH(
       .bind(nextRestock, logicalToday, nowIso, id, auth.user.id)
       .run();
 
+    await upsertProductMeta(auth.db, {
+      ...existing,
+      productId: id,
+      userId: auth.user.id,
+      usageCount: 0,
+      restockedAt: nowIso,
+    });
+
     return NextResponse.json({
       ok: true,
       restockCount: nextRestock,
       status: 'active',
       openedAt: logicalToday,
+      usageCount: 0,
     });
+  }
+
+  if (body.action === 'quarantine') {
+    const reason =
+      typeof body.incompatibleReason === 'string' && body.incompatibleReason.trim()
+        ? body.incompatibleReason.trim().slice(0, 260)
+        : '';
+    if (!reason) {
+      return NextResponse.json(
+        { ok: false, error: 'Informe o motivo para mover para Incompatíveis.' },
+        { status: 400 }
+      );
+    }
+
+    await upsertProductMeta(auth.db, {
+      ...existing,
+      productId: id,
+      userId: auth.user.id,
+      quarantined: true,
+      inRoutine: false,
+      incompatibleReason: reason,
+      incompatibleAt: nowIso,
+    });
+
+    return NextResponse.json({ ok: true, quarantined: true });
+  }
+
+  if (body.action === 'restore_quarantine') {
+    await upsertProductMeta(auth.db, {
+      ...existing,
+      productId: id,
+      userId: auth.user.id,
+      quarantined: false,
+      incompatibleReason: '',
+      incompatibleAt: null,
+    });
+    return NextResponse.json({ ok: true, quarantined: false });
   }
 
   const name =
@@ -105,11 +153,11 @@ export async function PATCH(
   const bottleStyle =
     typeof body.bottleStyle === 'string' && VALID_STYLES.has(body.bottleStyle)
       ? (body.bottleStyle as AvencaBottleStyle)
-      : existing.bottle_style;
+      : existing.bottleStyle;
   const bottleTone =
     typeof body.bottleTone === 'string' && VALID_TONES.has(body.bottleTone)
       ? (body.bottleTone as AvencaBottleTone)
-      : existing.bottle_tone;
+      : existing.bottleTone;
   const status =
     typeof body.status === 'string' && VALID_STATUS.has(body.status)
       ? (body.status as AvencaProductStatus)
@@ -119,13 +167,13 @@ export async function PATCH(
       ? null
       : typeof body.openedAt === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.openedAt)
       ? body.openedAt
-      : existing.opened_at;
+      : existing.openedAt;
   const expiresAt =
     body.expiresAt === null || body.expiresAt === ''
       ? null
       : typeof body.expiresAt === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.expiresAt)
       ? body.expiresAt
-      : existing.expires_at;
+      : existing.expiresAt;
   const notes =
     typeof body.notes === 'string' ? body.notes.trim().slice(0, 400) : existing.notes;
 
@@ -152,6 +200,119 @@ export async function PATCH(
     )
     .run();
 
+  const keyActives = Array.isArray(body.keyActives)
+    ? body.keyActives.filter((a): a is string => typeof a === 'string' && a.trim().length > 0).slice(0, 8)
+    : existing.keyActives;
+  const activeIngredient =
+    typeof body.activeIngredient === 'string'
+      ? body.activeIngredient.trim().slice(0, 120)
+      : Array.isArray(body.keyActives)
+      ? keyActives
+          .map((k) => ACTIVES_COMPENDIUM[k as keyof typeof ACTIVES_COMPENDIUM]?.name ?? k)
+          .join(', ')
+      : existing.activeIngredient;
+
+  let intensityLevel: 1 | 2 | 3 =
+    body.intensityLevel === 3
+      ? 3
+      : body.intensityLevel === 2
+      ? 2
+      : body.intensityLevel === 1
+      ? 1
+      : existing.intensityLevel;
+  let intensityPendingAi =
+    typeof body.intensityPendingAi === 'boolean'
+      ? body.intensityPendingAi
+      : existing.intensityPendingAi;
+
+  if (body.intensityPendingAi === true) {
+    let fallback: 1 | 2 | 3 = category === 'acido' ? 3 : 1;
+    for (const k of keyActives) {
+      const f = findActiveIngredient(k);
+      if (f && f.intensityLevel > fallback) fallback = f.intensityLevel;
+    }
+    intensityLevel = fallback;
+    try {
+      const aiRes = await runAvencaGeminiCall({
+        db: auth.db,
+        user: auth.user,
+        tier: 'lite',
+        systemInstruction:
+          'Classifique a intensidade dermatológica de um cosmético em 1 (suave), 2 (moderado) ou 3 (forte). Responda apenas JSON {"intensityLevel":1|2|3}.',
+        prompt: JSON.stringify({ name, brand, category, keyActives, notes }),
+      });
+      const match = aiRes.text.match(/"intensityLevel"\s*:\s*([123])/);
+      if (match) {
+        const parsed = Number(match[1]);
+        if (parsed === 1 || parsed === 2 || parsed === 3) {
+          intensityLevel = parsed;
+          intensityPendingAi = false;
+        }
+      }
+    } catch {
+      // keep fallback
+    }
+  }
+
+  const nextVolume =
+    typeof body.volume === 'string' && body.volume.trim()
+      ? body.volume.trim().slice(0, 24)
+      : existing.volume;
+  const nextBodyZone: BodyZone =
+    typeof body.bodyZone === 'string' && VALID_ZONES.has(body.bodyZone)
+      ? (body.bodyZone as BodyZone)
+      : existing.bodyZone;
+  const nextAccentColor =
+    body.accentColor === null
+      ? null
+      : typeof body.accentColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(body.accentColor.trim())
+      ? body.accentColor.trim()
+      : existing.accentColor;
+  const nextUsagePeriod: UsagePeriod[] = Array.isArray(body.usagePeriod)
+    ? (body.usagePeriod.filter((u): u is string => typeof u === 'string' && VALID_PERIODS.has(u)) as UsagePeriod[])
+    : existing.usagePeriod;
+  const nextWait =
+    typeof body.waitTimeSeconds === 'number' && Number.isFinite(body.waitTimeSeconds)
+      ? Math.max(0, Math.min(1800, Math.round(body.waitTimeSeconds)))
+      : existing.waitTimeSeconds;
+  const nextInRoutine =
+    typeof body.inRoutine === 'boolean' ? body.inRoutine : existing.inRoutine;
+  const rawPao = Number(body.paoMonths ?? existing.paoMonths);
+  const nextPao: PaoMonths = rawPao === 3 || rawPao === 6 ? rawPao : 12;
+  const nextHoly =
+    typeof body.isHolyGrail === 'boolean' ? body.isHolyGrail : existing.isHolyGrail;
+  const nextShared =
+    typeof body.isShared === 'boolean' ? body.isShared : existing.isShared;
+  const nextQuarantined =
+    typeof body.quarantined === 'boolean' ? body.quarantined : existing.quarantined;
+  const nextIncompatibleReason =
+    typeof body.incompatibleReason === 'string'
+      ? body.incompatibleReason.trim().slice(0, 260)
+      : existing.incompatibleReason;
+
+  await upsertProductMeta(auth.db, {
+    productId: id,
+    userId: auth.user.id,
+    volume: nextVolume,
+    bodyZone: nextBodyZone,
+    accentColor: nextAccentColor,
+    activeIngredient,
+    keyActives,
+    usagePeriod: nextUsagePeriod.length > 0 ? nextUsagePeriod : ['daily'],
+    intensityLevel,
+    intensityPendingAi,
+    waitTimeSeconds: nextWait,
+    inRoutine: nextInRoutine,
+    usageCount: existing.usageCount,
+    paoMonths: nextPao,
+    isHolyGrail: nextHoly,
+    isShared: nextShared,
+    quarantined: nextQuarantined,
+    incompatibleReason: nextIncompatibleReason,
+    incompatibleAt: nextQuarantined ? existing.incompatibleAt ?? nowIso : null,
+    restockedAt: existing.restockedAt,
+  });
+
   return NextResponse.json({ ok: true });
 }
 
@@ -164,7 +325,15 @@ export async function DELETE(
 
   const { id } = await context.params;
   await auth.db
+    .prepare('DELETE FROM avenca_playlist_products WHERE product_id = ? AND user_id = ?')
+    .bind(id, auth.user.id)
+    .run();
+  await auth.db
     .prepare('DELETE FROM avenca_routine_steps WHERE product_id = ? AND user_id = ?')
+    .bind(id, auth.user.id)
+    .run();
+  await auth.db
+    .prepare('DELETE FROM avenca_product_meta WHERE product_id = ? AND user_id = ?')
     .bind(id, auth.user.id)
     .run();
   await auth.db
