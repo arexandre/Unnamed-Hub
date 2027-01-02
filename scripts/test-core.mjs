@@ -11,7 +11,7 @@ const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-core-test-'));
 async function main() {
   try {
     execSync(
-      `npx tsc src/core/types.ts src/core/time.ts src/core/streak.ts src/core/ai/config.ts src/core/auth/types.ts src/core/auth/policies.ts src/core/auth/permissions.ts src/core/auth/secrets.ts src/core/auth/session.ts src/core/auth/pinHash.ts src/core/auth/d1AuthRules.ts src/core/appearance/googleFonts.ts src/core/appearance/presets.ts src/core/timeWindows.ts src/core/cron/schedule.ts src/core/settings/catalog.ts src/core/settings/cascade.ts src/core/sprint2/progress.ts src/core/sprint2/academia.ts src/core/sprint2/leitura.ts src/core/sprint2/companero.ts src/core/sprint3/inara.ts src/core/sprint3/calendar.ts src/core/sprint4/avenca.ts src/core/rules/moduleRules.ts src/core/calendar/recurrence.ts src/core/calendar/availabilityEngine.ts src/core/calendar/ics.ts --outDir "${outDir}" --module commonjs --target ES2022 --moduleResolution node --esModuleInterop --strict --skipLibCheck`,
+      `npx tsc src/core/types.ts src/core/time.ts src/core/streak.ts src/core/modules/registry.ts src/core/finances/money.ts src/core/ai/config.ts src/core/auth/types.ts src/core/auth/policies.ts src/core/auth/permissions.ts src/core/auth/secrets.ts src/core/auth/session.ts src/core/auth/pinHash.ts src/core/auth/d1AuthRules.ts src/core/appearance/googleFonts.ts src/core/appearance/presets.ts src/core/timeWindows.ts src/core/cron/schedule.ts src/core/settings/catalog.ts src/core/settings/cascade.ts src/core/sprint2/progress.ts src/core/sprint2/academia.ts src/core/sprint2/leitura.ts src/core/sprint2/companero.ts src/core/sprint3/inara.ts src/core/sprint3/calendar.ts src/core/sprint4/avenca.ts src/core/rules/moduleRules.ts src/core/calendar/recurrence.ts src/core/calendar/availabilityEngine.ts src/core/calendar/ics.ts --outDir "${outDir}" --module commonjs --target ES2022 --moduleResolution node --esModuleInterop --strict --skipLibCheck`,
       { stdio: 'inherit' }
     );
 
@@ -1249,7 +1249,163 @@ async function main() {
     assert.equal(jan3Summary?.protectedByTimeOff, true);
     assert.equal(jan3Summary?.shieldUsed, false);
 
-    console.log('CORE_TESTS_PASSED (32 suites)');
+    // 33) Sprint 7 — Finances integer-cents math, privacy masking, budgets, household split & recurring clamping
+    const {
+      formatBRL,
+      parseBRLToCents,
+      parseMaskedInputToCents,
+      formatCentsToMaskedInput,
+      splitHouseholdAmountCents,
+      computeMonthlyFinancesSummary,
+      computeCategoryBudgetProgress,
+      projectRecurringBillsForMonth,
+    } = require(path.join(outDir, 'finances', 'money.js'));
+
+    assert.equal(parseBRLToCents('1.234,56'), 123456);
+    assert.equal(parseBRLToCents('R$ 49,90'), 4990);
+    assert.equal(parseBRLToCents('100.50'), 10050);
+    assert.equal(parseBRLToCents('-12,34'), -1234);
+    assert.equal(parseMaskedInputToCents('1250'), 1250);
+    assert.equal(formatCentsToMaskedInput(123456), '1.234,56');
+    assert.equal(formatBRL(123456), 'R$ 1.234,56');
+    assert.equal(formatBRL(-500), '−R$ 5,00');
+    assert.equal(formatBRL(999900, { masked: true }), 'R$ ••••');
+
+    const split3 = splitHouseholdAmountCents(1000, 3);
+    assert.equal(split3.sharesCents.reduce((a, b) => a + b, 0), 1000);
+    assert.deepEqual(split3.sharesCents, [334, 333, 333]);
+
+    const txSample = [
+      { id: 't1', accountId: 'a1', txType: 'income', title: 'Salário', category: 'salario', amountCents: 500000, txDate: '2027-02-05', status: 'paid', isHousehold: false, splitCount: 1, recurringBillId: null, notes: '' },
+      { id: 't2', accountId: 'a1', txType: 'expense', title: 'Aluguel', category: 'moradia', amountCents: 200000, txDate: '2027-02-10', status: 'paid', isHousehold: true, splitCount: 2, recurringBillId: 'b_rent', notes: '' },
+      { id: 't3', accountId: 'a1', txType: 'expense', title: 'Mercado', category: 'alimentacao', amountCents: 95000, txDate: '2027-02-12', status: 'paid', isHousehold: true, splitCount: 2, recurringBillId: null, notes: '' },
+      { id: 't4', accountId: 'a1', txType: 'expense', title: 'Lazer extra', category: 'lazer', amountCents: 45000, txDate: '2027-02-14', status: 'paid', isHousehold: false, splitCount: 1, recurringBillId: null, notes: '' },
+    ];
+    const finSummary = computeMonthlyFinancesSummary(txSample);
+    assert.equal(finSummary.incomeCents, 500000);
+    assert.equal(finSummary.expenseCents, 340000);
+    assert.equal(finSummary.netCents, 160000);
+    assert.equal(finSummary.householdTotalCents, 295000);
+    assert.equal(finSummary.householdUserShareCents, 147500);
+
+    const budgetProg = computeCategoryBudgetProgress(
+      [
+        { id: 'bd1', category: 'alimentacao', monthlyLimitCents: 100000 }, // 95% -> cobalt
+        { id: 'bd2', category: 'lazer', monthlyLimitCents: 40000 }, // 113% -> red (over)
+        { id: 'bd3', category: 'saude', monthlyLimitCents: 50000 }, // 0% -> green
+      ],
+      txSample
+    );
+    assert.equal(budgetProg.find((b) => b.category === 'lazer')?.tone, 'red');
+    assert.equal(budgetProg.find((b) => b.category === 'lazer')?.isOverBudget, true);
+    assert.equal(budgetProg.find((b) => b.category === 'alimentacao')?.tone, 'cobalt');
+    assert.equal(budgetProg.find((b) => b.category === 'saude')?.tone, 'green');
+
+    const bills = [
+      { id: 'b_rent', accountId: 'a1', txType: 'expense', title: 'Aluguel', category: 'moradia', amountCents: 200000, dueDay: 10, isHousehold: true, splitCount: 2, isActive: true, notes: '' },
+      { id: 'b_31', accountId: 'a1', txType: 'expense', title: 'Fatura 31', category: 'fixo', amountCents: 30000, dueDay: 31, isHousehold: false, splitCount: 1, isActive: true, notes: '' },
+    ];
+    const feb2027 = projectRecurringBillsForMonth(bills, '2027-02', txSample, '2027-02-26');
+    assert.equal(feb2027.find((b) => b.billId === 'b_rent')?.isPaid, true);
+    assert.equal(feb2027.find((b) => b.billId === 'b_31')?.dueDate, '2027-02-28');
+    assert.equal(feb2027.find((b) => b.billId === 'b_31')?.isDueSoon, true);
+
+    const feb2028 = projectRecurringBillsForMonth(bills, '2028-02', [], '2028-02-01');
+    assert.equal(feb2028.find((b) => b.billId === 'b_31')?.dueDate, '2028-02-29');
+
+    // 34) Sprint 7 — Central module registry & RBAC consistency
+    const {
+      ALL_HUB_MODULE_KEYS,
+      HUB_MODULES_REGISTRY,
+      HUB_MODULE_MAP,
+    } = require(path.join(outDir, 'modules', 'registry.js'));
+    const { ALL_PERMISSION_MODULES } = require(path.join(outDir, 'auth', 'policies.js'));
+
+    assert.deepEqual([...ALL_HUB_MODULE_KEYS], [...ALL_PERMISSION_MODULES]);
+    assert.equal(HUB_MODULES_REGISTRY.length, 9);
+    assert.equal(HUB_MODULE_MAP.layers.maturity, 'awaiting_port');
+    assert.equal(HUB_MODULE_MAP.avenca.maturity, 'mvp_ready_for_port');
+    assert.equal(HUB_MODULE_MAP.companero.maturity, 'mvp_ready_for_port');
+    assert.equal(HUB_MODULE_MAP.financas.maturity, 'core');
+    assert.equal(isAdminAllowedPath('/financas'), false);
+    assert.equal(isAdminAllowedPath('/api/financas'), false);
+    assert.equal(isResidentAllowedPath('/financas'), false);
+    assert.equal(isResidentAllowedPath('/api/financas'), false);
+    const finDenied = requirePersonalModuleAccess({ role: 'full_user' }, ['academia'], 'financas');
+    assert.equal(finDenied.ok, false);
+    assert.equal(finDenied.status, 403);
+    assert.equal(finDenied.code, MODULE_DISABLED_BY_ADMIN_CODE);
+
+    // 35) Sprint 7 — AI gateway gate, quota block, kill-switch, defensive JSON parser & availability filter
+    const {
+      evaluateAiGate,
+      parseGeminiStructuredJson,
+      filterSuggestionsByAvailability,
+      sanitizeAiErrorMessage,
+    } = require(path.join(outDir, 'ai', 'config.js'));
+
+    const activeCfg = resolveAiConfigFromEnv({
+      GEMINI_API_KEY: 'AIzaSyTestSecretKey123456',
+      AI_FEATURES_ENABLED: 'true',
+    });
+    const gateMasterOff = evaluateAiGate({
+      config: activeCfg,
+      policies: { ai_master_enabled: false, ai_daily_limit_per_user: 12 },
+      userAiEnabled: true,
+      userDailyLimit: 0,
+      usedToday: 0,
+    });
+    assert.equal(gateMasterOff.allowed, false);
+    assert.equal(gateMasterOff.code, 'AI_MASTER_PAUSED');
+    assert.equal(gateMasterOff.userMessage.includes('GEMINI_API_KEY'), false);
+
+    const gateQuota = evaluateAiGate({
+      config: activeCfg,
+      policies: { ai_master_enabled: true, ai_daily_limit_per_user: 12 },
+      userAiEnabled: true,
+      userDailyLimit: 5,
+      usedToday: 5,
+    });
+    assert.equal(gateQuota.allowed, false);
+    assert.equal(gateQuota.code, 'QUOTA_EXCEEDED');
+    assert.equal(gateQuota.effectiveLimit, 5);
+
+    const gateNoKey = evaluateAiGate({
+      config: resolveAiConfigFromEnv({ AI_FEATURES_ENABLED: 'true' }),
+      policies: { ai_master_enabled: true, ai_daily_limit_per_user: 12 },
+      userAiEnabled: true,
+      userDailyLimit: 0,
+      usedToday: 0,
+    });
+    assert.equal(gateNoKey.allowed, false);
+    assert.equal(gateNoKey.userMessage.includes('GEMINI_API_KEY'), false);
+
+    const fencedJson = '```json\n{"headline":"Bom dia","summary":"Tudo sob controle.","suggestions":[{"title":"Lavar louça","moduleKey":"inara","rationale":"Pendente","actionKind":"create_inara_task"},{"title":"Revisar teto alimentar","moduleKey":"financas","rationale":"Perto do limite","actionKind":"mark_done"}]}\n```';
+    const parsedAi = parseGeminiStructuredJson(fencedJson);
+    assert.equal(parsedAi.headline, 'Bom dia');
+    assert.equal(parsedAi.suggestions.length, 2);
+
+    const malformedAi = parseGeminiStructuredJson('resposta sem json válido');
+    assert.equal(malformedAi.suggestions.length, 0);
+    assert.ok(malformedAi.summary.includes('resposta sem json'));
+
+    for (const blockedStatus of ['sleeping', 'working', 'away']) {
+      const filtered = filterSuggestionsByAvailability(parsedAi.suggestions, blockedStatus);
+      assert.equal(filtered.blockedCount, 1);
+      assert.equal(filtered.kept.length, 1);
+      assert.equal(filtered.kept[0].moduleKey, 'financas');
+    }
+
+    const freeFilter = filterSuggestionsByAvailability(parsedAi.suggestions, 'available');
+    assert.equal(freeFilter.blockedCount, 0);
+    assert.equal(freeFilter.kept.length, 2);
+
+    assert.equal(
+      sanitizeAiErrorMessage('Falhou com AIzaSyTestSecretKey123456', 'AIzaSyTestSecretKey123456').includes('AIzaSyTest'),
+      false
+    );
+
+    console.log('CORE_TESTS_PASSED (35 suites)');
   } finally {
     fs.rmSync(outDir, { recursive: true, force: true });
   }

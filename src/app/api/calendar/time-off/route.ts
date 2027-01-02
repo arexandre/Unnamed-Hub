@@ -13,7 +13,7 @@ export const dynamic = 'force-dynamic';
 const VALID_KINDS = new Set<string>(['vacation_away', 'day_off_home', 'holiday', 'medical']);
 
 export async function GET(request: Request) {
-  const auth = await requirePersonalAuth(request);
+  const auth = await requirePersonalAuth(request, { moduleKey: 'calendario' });
   if (!auth.ok) return auth.response;
 
   const res = await auth.db
@@ -33,7 +33,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const auth = await requirePersonalAuth(request);
+  const auth = await requirePersonalAuth(request, { moduleKey: 'calendario' });
   if (!auth.ok) return auth.response;
 
   let body: {
@@ -128,7 +128,7 @@ export async function POST(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  const auth = await requirePersonalAuth(request);
+  const auth = await requirePersonalAuth(request, { moduleKey: 'calendario' });
   if (!auth.ok) return auth.response;
 
   const url = new URL(request.url);
