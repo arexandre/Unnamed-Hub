@@ -171,7 +171,9 @@ export async function PATCH(
       const nextAiLimit =
         typeof body.aiDailyLimit === 'number' && Number.isFinite(body.aiDailyLimit)
           ? Math.max(0, Math.min(500, Math.round(body.aiDailyLimit)))
-          : (curLegacy?.ai_daily_limit ?? 0);
+          : (curLegacy?.ai_daily_limit ?? 0) > 0
+          ? curLegacy!.ai_daily_limit
+          : 25;
       await auth.db
         .prepare('UPDATE users SET ai_enabled = ?, ai_daily_limit = ?, updated_at = ? WHERE id = ?')
         .bind(nextAiEnabled, nextAiLimit, nowIso, id)

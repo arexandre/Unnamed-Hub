@@ -370,7 +370,7 @@ export async function executeInaraActionIntent(
           nowIso
         )
         .run();
-      return { extraNote: '📌 Recado fixado no Mural da Casa.' };
+      return { extraNote: '📌 Aviso publicado no Jornal da Casa.' };
     }
 
     case 'expense_create': {
@@ -536,6 +536,7 @@ export async function runUnifiedInaraChatTurn(input: {
       temperature: 0.4,
       structuredJson: true,
       inlineMedia: input.inlineMedia,
+      timeoutMs: input.channel === 'telegram' ? 9_000 : 18_000,
       overrideEnv: input.env as unknown as Record<string, unknown>,
       now,
     });

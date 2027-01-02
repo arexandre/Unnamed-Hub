@@ -1,7 +1,13 @@
 import { NextResponse } from 'next/server';
 import { requireAuth } from '@/core/auth/serverAuth';
 import { getWorkerEnv } from '@/core/db/d1';
-import { setTelegramWebhook } from '@/core/inara/telegramClient';
+import { saveCachedTelegramBotMeta } from '@/core/inara/autoTasks';
+import { writeInaraBotLog } from '@/core/inara/botLogs';
+import {
+  getTelegramMe,
+  getTelegramWebhookInfo,
+  setTelegramWebhook,
+} from '@/core/inara/telegramClient';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,8 +52,34 @@ export async function POST(request: Request) {
     );
   }
 
+  const [meRes, infoRes] = await Promise.all([
+    getTelegramMe({ token: botToken, db: auth.db }),
+    getTelegramWebhookInfo({ token: botToken, db: auth.db }),
+  ]);
+
+  if (meRes.ok && meRes.bot.username) {
+    await saveCachedTelegramBotMeta(
+      auth.db,
+      { username: meRes.bot.username, firstName: meRes.bot.firstName || 'Inara' },
+      auth.user.id
+    ).catch(() => null);
+  }
+
+  await writeInaraBotLog(auth.db, {
+    level: 'info',
+    category: 'telegram_api',
+    message: `Webhook registrado em ${webhookUrl}`,
+    details: {
+      webhookMatchesOrigin: infoRes.ok ? infoRes.info.url === webhookUrl : false,
+      pendingUpdateCount: infoRes.ok ? infoRes.info.pendingUpdateCount : null,
+    },
+  });
+
   return NextResponse.json({
     ok: true,
     webhookUrl,
+    botUsername: meRes.ok ? meRes.bot.username : null,
+    botName: meRes.ok ? meRes.bot.firstName : null,
+    webhookInfo: infoRes.ok ? infoRes.info : null,
   });
 }

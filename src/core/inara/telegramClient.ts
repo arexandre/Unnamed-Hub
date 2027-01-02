@@ -4,8 +4,8 @@ import { writeInaraBotLog } from './botLogs';
 const TELEGRAM_API_BASE = 'https://api.telegram.org';
 const MAX_CHUNK_LENGTH = 4000;
 const MAX_MEDIA_BYTES = 4 * 1024 * 1024;
-const MEDIA_TIMEOUT_MS = 10_000;
-const API_TIMEOUT_MS = 10_000;
+const MEDIA_TIMEOUT_MS = 8_000;
+const API_TIMEOUT_MS = 6_000;
 
 export interface TelegramInlineButton {
   text: string;
@@ -232,16 +232,88 @@ export async function setTelegramWebhook(input: {
   db?: D1Database;
 }): Promise<{ ok: boolean; description?: string }> {
   return callTelegramApi(
-    input.token,
+    input.token.trim(),
     'setWebhook',
     {
-      url: input.url,
-      secret_token: input.secretToken,
+      url: input.url.trim(),
+      secret_token: input.secretToken.trim(),
       allowed_updates: ['message', 'callback_query'],
       drop_pending_updates: false,
     },
     input.db
   );
+}
+
+export interface TelegramBotIdentity {
+  id: number;
+  username: string;
+  firstName: string;
+}
+
+export async function getTelegramMe(input: {
+  token: string;
+  db?: D1Database;
+}): Promise<{ ok: true; bot: TelegramBotIdentity } | { ok: false; description?: string }> {
+  const res = await callTelegramApi<{
+    id?: number;
+    username?: string;
+    first_name?: string;
+  }>(input.token.trim(), 'getMe', {}, input.db);
+  if (!res.ok || !res.result) {
+    return { ok: false, description: res.description };
+  }
+  return {
+    ok: true,
+    bot: {
+      id: Number(res.result.id ?? 0),
+      username: String(res.result.username ?? '').trim(),
+      firstName: String(res.result.first_name ?? '').trim(),
+    },
+  };
+}
+
+export interface TelegramWebhookInfo {
+  url: string;
+  hasCustomCertificate: boolean;
+  pendingUpdateCount: number;
+  lastErrorDate: number | null;
+  lastErrorMessage: string | null;
+  ipAddress: string | null;
+}
+
+export async function getTelegramWebhookInfo(input: {
+  token: string;
+  db?: D1Database;
+}): Promise<{ ok: true; info: TelegramWebhookInfo } | { ok: false; description?: string }> {
+  const res = await callTelegramApi<{
+    url?: string;
+    has_custom_certificate?: boolean;
+    pending_update_count?: number;
+    last_error_date?: number;
+    last_error_message?: string;
+    ip_address?: string;
+  }>(input.token.trim(), 'getWebhookInfo', {}, input.db);
+  if (!res.ok || !res.result) {
+    return { ok: false, description: res.description };
+  }
+  return {
+    ok: true,
+    info: {
+      url: String(res.result.url ?? ''),
+      hasCustomCertificate: Boolean(res.result.has_custom_certificate),
+      pendingUpdateCount: Number(res.result.pending_update_count ?? 0),
+      lastErrorDate:
+        typeof res.result.last_error_date === 'number' ? res.result.last_error_date : null,
+      lastErrorMessage:
+        typeof res.result.last_error_message === 'string' && res.result.last_error_message.trim()
+          ? res.result.last_error_message.trim()
+          : null,
+      ipAddress:
+        typeof res.result.ip_address === 'string' && res.result.ip_address.trim()
+          ? res.result.ip_address.trim()
+          : null,
+    },
+  };
 }
 
 function uint8ArrayToBase64(bytes: Uint8Array): string {
