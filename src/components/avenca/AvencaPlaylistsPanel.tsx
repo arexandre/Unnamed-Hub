@@ -3,8 +3,6 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowDown,
-  ArrowUp,
   Check,
   Pencil,
   Play,
@@ -23,6 +21,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Input, Select } from '@/components/ui/Input';
 import { Sheet } from '@/components/ui/Sheet';
 import { ProductBottle } from './ProductBottle';
+import { ProductPicker } from './ProductPicker';
 import styles from './Avenca.module.scss';
 
 type ScopeFilter = 'all' | 'face' | 'body' | 'full';
@@ -94,22 +93,6 @@ export function AvencaPlaylistsPanel({
     setPlTurn(pl.recommendedTurn);
     setPlProductIds(pl.productIds.filter((id) => productById.has(id)));
     setSheetOpen(true);
-  }
-
-  function toggleProductInPlaylist(pid: string) {
-    setPlProductIds((prev) =>
-      prev.includes(pid) ? prev.filter((id) => id !== pid) : [...prev, pid]
-    );
-  }
-
-  function moveProductInPlaylist(idx: number, delta: -1 | 1) {
-    const target = idx + delta;
-    if (target < 0 || target >= plProductIds.length) return;
-    setPlProductIds((prev) => {
-      const next = [...prev];
-      [next[idx], next[target]] = [next[target], next[idx]];
-      return next;
-    });
   }
 
   async function handleSavePlaylist(e: React.FormEvent) {
@@ -389,74 +372,15 @@ export function AvencaPlaylistsPanel({
             </div>
           ) : null}
 
-          <div>
-            <span className={styles.fieldLabel}>Selecionar frascos da Bancada</span>
-            {activeProducts.length === 0 ? (
-              <p className={styles.statusNote}>
-                Cadastre produtos na Bancada antes de montar uma playlist.
-              </p>
-            ) : (
-              <div className={styles.chipStrip}>
-                {activeProducts.map((prod) => {
-                  const chosen = plProductIds.includes(prod.id);
-                  return (
-                    <button
-                      key={prod.id}
-                      type="button"
-                      className={`${styles.chip} ${chosen ? styles.chipActive : ''}`}
-                      onClick={() => toggleProductInPlaylist(prod.id)}
-                    >
-                      {prod.name}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {plProductIds.length > 0 ? (
-            <div className={styles.stepList}>
-              {plProductIds.map((pid, idx) => {
-                const prod = productById.get(pid);
-                if (!prod) return null;
-                return (
-                  <div key={pid} className={styles.turnoRow}>
-                    <div className={styles.rowGap2}>
-                      <ProductBottle
-                        style={prod.bottleStyle}
-                        tone={prod.bottleTone}
-                        accentColor={prod.accentColor}
-                        size={26}
-                      />
-                      <span className={styles.stepMeta}>
-                        {idx + 1}. {prod.name}
-                      </span>
-                    </div>
-                    <div className={styles.rowGap2}>
-                      <button
-                        type="button"
-                        className={styles.iconBtn}
-                        disabled={idx === 0}
-                        onClick={() => moveProductInPlaylist(idx, -1)}
-                        aria-label="Subir"
-                      >
-                        <ArrowUp size={13} />
-                      </button>
-                      <button
-                        type="button"
-                        className={styles.iconBtn}
-                        disabled={idx === plProductIds.length - 1}
-                        onClick={() => moveProductInPlaylist(idx, 1)}
-                        aria-label="Descer"
-                      >
-                        <ArrowDown size={13} />
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          ) : null}
+          <ProductPicker
+            id="pl-products"
+            label="Selecionar e ordenar frascos da Bancada"
+            products={activeProducts}
+            selectedIds={plProductIds}
+            onChange={setPlProductIds}
+            reorderable
+            emptyMessage="Cadastre produtos na Bancada antes de montar uma playlist."
+          />
 
           <Button type="submit" variant="primary" fullWidth disabled={saving}>
             {saving ? 'Salvando...' : editing ? 'Salvar alterações' : 'Criar Playlist'}

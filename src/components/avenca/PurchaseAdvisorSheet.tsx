@@ -2,7 +2,6 @@
 
 import React, { useMemo, useState } from 'react';
 import { Bot, Plus, Radar, ShieldAlert, Sparkles } from 'lucide-react';
-import { ACTIVES_LIST } from '@/core/avenca/activesCompendium';
 import {
   CANDIDATE_TEXTURE_LABELS,
   computeMissingActivesRadar,
@@ -14,6 +13,7 @@ import type { AvencaMedication, AvencaProductFull, AvencaProfileState } from '@/
 import { Button } from '@/components/ui/Button';
 import { Input, Select, Textarea } from '@/components/ui/Input';
 import { Sheet } from '@/components/ui/Sheet';
+import { ActiveIngredientPicker } from './ActiveIngredientPicker';
 import styles from './Avenca.module.scss';
 
 export interface PurchaseAdvisorSheetProps {
@@ -74,13 +74,6 @@ export function PurchaseAdvisorSheet({
       }),
     [products, profile.skinType, profile.suspectedConditions]
   );
-
-  function toggleActive(id: string) {
-    setAiEval(null);
-    setActives((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id].slice(0, 6)
-    );
-  }
 
   async function handleAskGemini() {
     if (!name.trim() || aiLoading) return;
@@ -233,24 +226,17 @@ export function PurchaseAdvisorSheet({
               ))}
             </Select>
 
-            <div>
-              <span className={styles.fieldLabel}>Ativos declarados</span>
-              <div className={styles.chipStrip}>
-                {ACTIVES_LIST.map((act) => {
-                  const selected = actives.includes(act.id);
-                  return (
-                    <button
-                      key={act.id}
-                      type="button"
-                      className={`${styles.chip} ${selected ? styles.chipActive : ''}`}
-                      onClick={() => toggleActive(act.id)}
-                    >
-                      {act.name}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+            <ActiveIngredientPicker
+              id="adv-actives"
+              label="Ativos declarados"
+              selectedIds={actives}
+              maxItems={6}
+              helperText="Busque para adicionar os ativos principais do produto."
+              onChange={(nextIds) => {
+                setAiEval(null);
+                setActives(nextIds);
+              }}
+            />
 
             <Textarea
               id="adv-notes"
