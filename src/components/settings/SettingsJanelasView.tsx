@@ -63,7 +63,7 @@ export function SettingsJanelasView() {
     if (res.ok) {
       setSheetOpen(false);
       await refreshServerState();
-      showMsg('Janela de horário salva no D1.');
+      showMsg('Janela de horário salva.');
     } else {
       const err = (await res.json()) as { error?: string };
       showMsg(err.error ?? 'Erro ao salvar janela.');

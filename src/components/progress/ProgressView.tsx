@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ProgressBar } from '@/components/ui/ProgressBar';
+import { RecentUndoSection } from '@/components/ui/RecentUndoSection';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import styles from './ProgressView.module.scss';
 import { HubLoadingScreen } from '@/components/ui/HubLoadingScreen';
@@ -64,7 +65,7 @@ export function ProgressView() {
   if (!progressLoaded && !progressData) {
     return (
       <>
-        <PageHeader title="Progresso" subtitle="Ofensiva, 7/30 dias e metas" />
+        <PageHeader title="Progresso" subtitle="Sua constância, histórico e evolução" />
         <div className={styles.page}>
           <HubLoadingScreen
             variant="panel"
@@ -79,7 +80,7 @@ export function ProgressView() {
   if (!progressData || !streak) {
     return (
       <>
-        <PageHeader title="Progresso" subtitle="Ofensiva, 7/30 dias e metas" />
+        <PageHeader title="Progresso" subtitle="Sua constância, histórico e evolução" />
         <div className={styles.page}>
           <EmptyState
             title="Sem dados de progresso no momento"
@@ -101,7 +102,7 @@ export function ProgressView() {
 
   return (
     <>
-      <PageHeader title="Progresso" subtitle="Ofensiva real (D1), histórico e metas" />
+      <PageHeader title="Progresso" subtitle="Sua constância, histórico e evolução" />
 
       <div className={styles.page}>
         <Card>
@@ -481,6 +482,8 @@ export function ProgressView() {
             </div>
           </div>
         </div>
+
+        <RecentUndoSection title="Ações de hoje (Desfazer)" />
       </div>
     </>
   );

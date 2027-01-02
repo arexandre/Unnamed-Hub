@@ -31,6 +31,7 @@ export function isAdminAllowedPath(pathname: string): boolean {
   if (
     pathname === '/ajustes' ||
     pathname === '/ajustes/admin' ||
+    pathname === '/ajustes/modulos' ||
     pathname === '/ajustes/seguranca' ||
     pathname === '/ajustes/dados' ||
     pathname === '/ajustes/aparencia' ||

@@ -1,15 +1,17 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   Check,
   ChevronLeft,
   ChevronRight,
   ExternalLink,
+  Layers,
   Plus,
   Settings2,
   Trash2,
+  X,
 } from 'lucide-react';
 import { useSession } from '@/core/SessionProvider';
 import {
@@ -133,7 +135,7 @@ function getSundayOfWeek(isoDate: string): string {
 }
 
 export function CalendarView() {
-  const { authUser, dataVersion, notifyDataChanged } = useSession();
+  const { authUser, dataVersion, notifyDataChanged, refreshProgress, showUndoToast } = useSession();
 
   const initialToday = new Date().toLocaleDateString('en-CA', {
     timeZone: 'America/Sao_Paulo',
@@ -158,7 +160,9 @@ export function CalendarView() {
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState('');
 
-  // Layer & category filters
+  // Layer & category filters (collapsed inside popover)
+  const [layersOpen, setLayersOpen] = useState(false);
+  const layersWrapRef = useRef<HTMLDivElement | null>(null);
   const [activeLayers, setActiveLayers] = useState<Record<LayerKey, boolean>>({
     work: true,
     time_off: true,
@@ -172,6 +176,7 @@ export function CalendarView() {
     metas: true,
   });
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
+  const [togglingTaskId, setTogglingTaskId] = useState<string | null>(null);
 
   // New item modal (single or recurring routine)
   const [newItemOpen, setNewItemOpen] = useState(false);
@@ -200,6 +205,7 @@ export function CalendarView() {
   const [toPauseStreak, setToPauseStreak] = useState(false);
   const [savingTo, setSavingTo] = useState(false);
 
+  const monthCells = useMemo(() => buildCalendarMonthCells(monthYm), [monthYm]);
   const weekStart = useMemo(() => getSundayOfWeek(anchorDate), [anchorDate]);
   const weekDates = useMemo(() => enumerateDateRange(weekStart, addIsoDays(weekStart, 6)), [weekStart]);
   const agendaDates = useMemo(
@@ -211,7 +217,12 @@ export function CalendarView() {
     setLoading(true);
     setError('');
     try {
-      let query = `?month=${encodeURIComponent(monthYm)}`;
+      const monthFrom = monthCells[0]?.date;
+      const monthTo = monthCells[monthCells.length - 1]?.date;
+      let query =
+        monthFrom && monthTo
+          ? `?month=${encodeURIComponent(monthYm)}&from=${encodeURIComponent(monthFrom)}&to=${encodeURIComponent(monthTo)}`
+          : `?month=${encodeURIComponent(monthYm)}`;
       if (viewMode === 'week') {
         query = `?from=${encodeURIComponent(weekDates[0])}&to=${encodeURIComponent(weekDates[6])}`;
       } else if (viewMode === 'agenda') {
@@ -239,13 +250,92 @@ export function CalendarView() {
       setLoading(false);
       setHasLoadedOnce(true);
     }
-  }, [monthYm, viewMode, weekDates, agendaDates]);
+  }, [monthYm, monthCells, viewMode, weekDates, agendaDates]);
 
   useEffect(() => {
     void loadCalendar();
   }, [loadCalendar, dataVersion]);
 
-  const monthCells = useMemo(() => buildCalendarMonthCells(monthYm), [monthYm]);
+  useEffect(() => {
+    const onFocus = () => void loadCalendar();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') void loadCalendar();
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [loadCalendar]);
+
+  useEffect(() => {
+    if (!layersOpen) return;
+    const onDocClick = (event: MouseEvent) => {
+      if (layersWrapRef.current && !layersWrapRef.current.contains(event.target as Node)) {
+        setLayersOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setLayersOpen(false);
+    };
+    document.addEventListener('mousedown', onDocClick);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [layersOpen]);
+
+  const activeLayerCount = useMemo(
+    () => LAYER_META.reduce((acc, l) => acc + (activeLayers[l.key] ? 1 : 0), 0),
+    [activeLayers]
+  );
+
+  function applyLayerPreset(preset: 'all' | 'essentials' | 'none') {
+    if (preset === 'all') {
+      setActiveLayers({
+        work: true,
+        time_off: true,
+        routines: true,
+        google: true,
+        casa: true,
+        financas: true,
+        academia: true,
+        avenca: true,
+        leitura: true,
+        metas: true,
+      });
+      return;
+    }
+    if (preset === 'essentials') {
+      setActiveLayers({
+        work: true,
+        time_off: true,
+        routines: true,
+        google: true,
+        casa: true,
+        financas: true,
+        academia: false,
+        avenca: false,
+        leitura: false,
+        metas: false,
+      });
+      return;
+    }
+    setActiveLayers({
+      work: false,
+      time_off: false,
+      routines: false,
+      google: false,
+      casa: false,
+      financas: false,
+      academia: false,
+      avenca: false,
+      leitura: false,
+      metas: false,
+    });
+  }
 
   function toggleLayer(key: LayerKey) {
     setActiveLayers((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -302,14 +392,26 @@ export function CalendarView() {
       return bucket;
     };
 
+    const selectedCategoryName =
+      selectedCategoryId === 'all'
+        ? null
+        : categories.find((c) => c.id === selectedCategoryId)?.name.toLowerCase() ?? null;
+
     for (const item of items) {
       const layerOn =
         item.filterBucket === 'pessoal'
           ? activeLayers.routines
           : activeLayers[item.filterBucket];
       if (!layerOn) continue;
-      if (selectedCategoryId !== 'all' && item.source !== 'calendar_event') continue;
-      if (selectedCategoryId !== 'all') continue;
+      if (selectedCategoryId !== 'all') {
+        if (item.source !== 'calendar_event') continue;
+        if (
+          selectedCategoryName &&
+          item.category?.toLowerCase() !== selectedCategoryName
+        ) {
+          continue;
+        }
+      }
       ensure(item.date).unified.push(item);
     }
 
@@ -327,7 +429,47 @@ export function CalendarView() {
     }
 
     return map;
-  }, [items, recurringOccurrences, externalEvents, activeLayers, selectedCategoryId]);
+  }, [items, recurringOccurrences, externalEvents, activeLayers, selectedCategoryId, categories]);
+
+  async function handleToggleInaraTask(item: UnifiedCalendarItemInput) {
+    if (!item.taskId || togglingTaskId) return;
+    setTogglingTaskId(item.taskId);
+    try {
+      const nextStatus = item.completed ? 'todo' : 'done';
+      const res = await fetch(`/api/inara/tasks/${encodeURIComponent(item.taskId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        eventId?: string;
+        clientEventId?: string;
+        error?: string;
+      };
+      if (!res.ok || json.ok === false) {
+        setError(json.error ?? 'Não foi possível atualizar a tarefa.');
+        return;
+      }
+      if (nextStatus === 'done' && (json.clientEventId || json.eventId)) {
+        showUndoToast({
+          clientEventId: json.clientEventId ?? json.eventId!,
+          label: item.title,
+          moduleId: 'inara',
+          queued: false,
+        });
+      } else {
+        showToast(nextStatus === 'done' ? 'Tarefa concluída.' : 'Tarefa reaberta.');
+      }
+      await loadCalendar();
+      notifyDataChanged();
+      void refreshProgress();
+    } catch {
+      setError('Sem conexão ao atualizar tarefa.');
+    } finally {
+      setTogglingTaskId(null);
+    }
+  }
 
   async function handleToggleOccurrence(occ: ExpandedRecurringOccurrence) {
     try {
@@ -654,6 +796,7 @@ export function CalendarView() {
         ))}
 
         {bucket.unified.map((item) => {
+          const isInaraTask = item.source === 'inara_task' && Boolean(item.taskId);
           const gcalUrl = buildGoogleCalendarTemplateUrl({
             title: item.title,
             date: item.date,
@@ -663,6 +806,19 @@ export function CalendarView() {
           return (
             <div key={item.id} className={`${styles.itemRow} ${getToneBorderClass(item.tone)}`}>
               <div className={styles.itemMainWrap}>
+                {isInaraTask ? (
+                  <button
+                    type="button"
+                    className={`${styles.checkBtn} ${item.completed ? styles.checkBtnDone : ''}`}
+                    disabled={togglingTaskId === item.taskId}
+                    onClick={() => void handleToggleInaraTask(item)}
+                    aria-label={
+                      item.completed ? `Reabrir ${item.title}` : `Concluir ${item.title}`
+                    }
+                  >
+                    {item.completed ? <Check size={14} strokeWidth={2.5} /> : null}
+                  </button>
+                ) : null}
                 <Link href={item.href} className={styles.itemBody}>
                   <span
                     className={`${styles.itemTitle} ${item.completed ? styles.itemTitleDone : ''}`}
@@ -795,44 +951,102 @@ export function CalendarView() {
           </div>
         </div>
 
-        <div className={styles.filterGroup}>
-          <div className={styles.filterRow}>
-            <span className={styles.filterLabel}>Camadas</span>
-            {LAYER_META.map((layer) => (
-              <button
-                key={layer.key}
-                type="button"
-                className={`${styles.filterChip} ${activeLayers[layer.key] ? styles.filterChipActive : ''}`}
-                onClick={() => toggleLayer(layer.key)}
-              >
-                {layer.label}
-              </button>
-            ))}
-          </div>
+        <div className={styles.layersToolbar}>
+          <div className={styles.layersWrap} ref={layersWrapRef}>
+            <button
+              type="button"
+              className={`${styles.layersBtn} ${layersOpen ? styles.layersBtnOpen : ''}`}
+              aria-expanded={layersOpen}
+              onClick={() => setLayersOpen((v) => !v)}
+            >
+              <Layers size={15} strokeWidth={1.75} aria-hidden="true" />
+              <span>Camadas ({activeLayerCount})</span>
+            </button>
+            {selectedCategoryId !== 'all' ? (
+              <span className={styles.layersActiveHint}>
+                Categoria:{' '}
+                {categories.find((c) => c.id === selectedCategoryId)?.name ?? 'Filtrada'}
+              </span>
+            ) : null}
 
-          {categories.length > 0 ? (
-            <div className={styles.filterRow}>
-              <span className={styles.filterLabel}>Categorias</span>
-              <button
-                type="button"
-                className={`${styles.filterChip} ${selectedCategoryId === 'all' ? styles.filterChipActive : ''}`}
-                onClick={() => setSelectedCategoryId('all')}
-              >
-                Todas
-              </button>
-              {categories.map((cat) => (
-                <button
-                  key={cat.id}
-                  type="button"
-                  className={`${styles.filterChip} ${selectedCategoryId === cat.id ? styles.filterChipActive : ''}`}
-                  onClick={() => setSelectedCategoryId(cat.id)}
-                >
-                  <span className={`${styles.catDot} ${getDotColorClass(cat.colorToken)}`} />
-                  {cat.name}
-                </button>
-              ))}
-            </div>
-          ) : null}
+            {layersOpen ? (
+              <div className={styles.layersPopover} role="dialog" aria-label="Filtros de camadas">
+                <div className={styles.layersPopoverHead}>
+                  <span className={styles.filterLabel}>Camadas visíveis</span>
+                  <button
+                    type="button"
+                    className={styles.iconBtn}
+                    onClick={() => setLayersOpen(false)}
+                    aria-label="Fechar filtros"
+                  >
+                    <X size={15} strokeWidth={2} />
+                  </button>
+                </div>
+
+                <div className={styles.layersPresets}>
+                  <button
+                    type="button"
+                    className={styles.presetBtn}
+                    onClick={() => applyLayerPreset('all')}
+                  >
+                    Todas
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.presetBtn}
+                    onClick={() => applyLayerPreset('essentials')}
+                  >
+                    Essenciais
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.presetBtn}
+                    onClick={() => applyLayerPreset('none')}
+                  >
+                    Limpar
+                  </button>
+                </div>
+
+                <div className={styles.layersToggleGrid}>
+                  {LAYER_META.map((layer) => {
+                    const on = activeLayers[layer.key];
+                    return (
+                      <button
+                        key={layer.key}
+                        type="button"
+                        className={`${styles.layerToggleItem} ${on ? styles.layerToggleOn : ''}`}
+                        aria-pressed={on}
+                        onClick={() => toggleLayer(layer.key)}
+                      >
+                        <span className={styles.layerCheck} aria-hidden="true">
+                          {on ? <Check size={11} strokeWidth={3} /> : null}
+                        </span>
+                        <span>{layer.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {categories.length > 0 ? (
+                  <div>
+                    <Select
+                      id="cal-cat-filter"
+                      label="Categoria"
+                      value={selectedCategoryId}
+                      onChange={(e) => setSelectedCategoryId(e.target.value)}
+                    >
+                      <option value="all">Todas as categorias</option>
+                      {categories.map((cat) => (
+                        <option key={cat.id} value={cat.id}>
+                          {cat.name}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
         </div>
 
         {error ? <p className={styles.error}>{error}</p> : null}

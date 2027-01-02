@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { HardDrive, ListChecks, PlayCircle, Sparkles } from 'lucide-react';
+import { FolderOpen, ListChecks, PlayCircle, Sparkles } from 'lucide-react';
 import { ModuleGuard } from '@/components/shell/ModuleGuard';
 import { PageHeader } from '@/components/shell/PageHeader';
 import { Button } from '@/components/ui/Button';
@@ -10,30 +10,30 @@ import { Card } from '@/components/ui/Card';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import styles from './Layers.module.scss';
 
-const PENDING_ITEMS = [
+const UPCOMING_ITEMS = [
   {
-    key: 'r2',
-    icon: HardDrive,
-    title: 'Bucket Cloudflare R2',
-    description: 'Vincular armazenamento de mídia, apostilas e anexos das aulas.',
+    key: 'materiais',
+    icon: FolderOpen,
+    title: 'Biblioteca de materiais',
+    description: 'Espaço dedicado para suas apostilas, vídeos e anexos de aula.',
   },
   {
     key: 'trilhas',
     icon: ListChecks,
-    title: 'Migração D1 das trilhas e aulas',
-    description: 'Importar módulos, lições, progresso e notas do projeto Layers.',
+    title: 'Trilhas e lições organizadas',
+    description: 'Acompanhe módulos, aulas concluídas e anotações de estudo.',
   },
   {
     key: 'player',
     icon: PlayCircle,
     title: 'Player de estudo integrado',
-    description: 'Portar o player e os atalhos de retomada dentro de src/modules/layers/.',
+    description: 'Retome exatamente do ponto onde parou, no celular ou no computador.',
   },
   {
-    key: 'adapter',
+    key: 'ofensiva',
     icon: Sparkles,
-    title: 'Adaptador para o motor de ofensiva',
-    description: 'Conectar aulas concluídas ao registro de eventos do Hub (sem dados fictícios).',
+    title: 'Integração com seu progresso',
+    description: 'Cada aula concluída vai contar automaticamente na sua constância diária.',
   },
 ];
 
@@ -42,7 +42,7 @@ export function LayersView() {
     <ModuleGuard moduleId="layers">
       <PageHeader
         title="Layers"
-        subtitle="Aguardando migração completa"
+        subtitle="Espaço de estudos em preparação"
         backHref="/apps"
       />
 
@@ -50,18 +50,17 @@ export function LayersView() {
         <Card>
           <div className={styles.sectionCard}>
             <div className={styles.statusLine}>
-              <span className={styles.badge}>Aguardando port</span>
-              <span className={styles.rowMeta}>src/modules/layers</span>
+              <span className={styles.badge}>Em breve</span>
             </div>
 
             <h2 className={styles.heroTitle}>
-              Pronto para receber a migração completa do Layers (R2 + trilhas + player)
+              Suas trilhas, materiais e aulas vão morar aqui
             </h2>
 
             <p className={styles.bodyText}>
-              O módulo já está registrado na arquitetura central do Hub com controle de permissão e
-              rota isolada. Nenhum dado fictício é simulado aqui para manter o ambiente limpo até o
-              port do código completo.
+              Estamos preparando o espaço de estudos Layers para reunir cursos, anotações e player
+              em um só lugar. Enquanto isso, você pode usar o módulo Leitura para acompanhar sua
+              rotina de estudos.
             </p>
 
             <div className={styles.actionsRow}>
@@ -79,9 +78,9 @@ export function LayersView() {
           </div>
         </Card>
 
-        <SectionHeader title="Configuração pendente para ativação" />
+        <SectionHeader title="O que está chegando" />
         <div className={styles.list}>
-          {PENDING_ITEMS.map((item) => {
+          {UPCOMING_ITEMS.map((item) => {
             const Icon = item.icon;
             return (
               <div key={item.key} className={styles.pendingRow}>
