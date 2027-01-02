@@ -48,6 +48,7 @@ import { Input, Select } from '@/components/ui/Input';
 import { Sheet } from '@/components/ui/Sheet';
 import { Toggle } from '@/components/ui/Toggle';
 import styles from './CalendarView.module.scss';
+import { HubLoadingScreen } from '@/components/ui/HubLoadingScreen';
 
 type CalendarViewMode = 'month' | 'week' | 'agenda';
 type LayerKey =
@@ -153,6 +154,7 @@ export function CalendarView() {
     Record<string, 'ideal' | 'floor' | 'protected_time_off'>
   >({});
   const [loading, setLoading] = useState(true);
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState('');
 
@@ -235,6 +237,7 @@ export function CalendarView() {
       setError('Sem conexão ao carregar o calendário.');
     } finally {
       setLoading(false);
+      setHasLoadedOnce(true);
     }
   }, [monthYm, viewMode, weekDates, agendaDates]);
 
@@ -835,8 +838,8 @@ export function CalendarView() {
         {error ? <p className={styles.error}>{error}</p> : null}
         {feedback ? <p className={styles.note}>{feedback}</p> : null}
 
-        {loading ? (
-          <EmptyState title="Carregando calendário..." description="Buscando eventos e rotinas." />
+        {loading && !hasLoadedOnce ? (
+          <HubLoadingScreen variant="panel" label="Carregando calendário..." onRetry={() => void loadCalendar()} />
         ) : viewMode === 'month' ? (
           <div className={styles.gridLayout}>
             <div className={styles.calendarCard}>

@@ -44,6 +44,7 @@ import { SectionHeader } from '@/components/ui/SectionHeader';
 import { Sheet } from '@/components/ui/Sheet';
 import { Toggle } from '@/components/ui/Toggle';
 import styles from './Financas.module.scss';
+import { HubLoadingScreen } from '@/components/ui/HubLoadingScreen';
 
 type FinancasTab = 'resumo' | 'lancamentos' | 'fixas' | 'contas';
 
@@ -562,10 +563,7 @@ export function FinancasView() {
         {errorMsg ? <p className={styles.feedbackErr}>{errorMsg}</p> : null}
 
         {loading && !data ? (
-          <EmptyState
-            title="Carregando Finanças..."
-            description="Buscando contas, lançamentos e tetos do mês."
-          />
+          <HubLoadingScreen variant="panel" label="Carregando Finanças..." onRetry={() => void loadOverview()} />
         ) : data ? (
           <>
             {tab === 'resumo' ? (

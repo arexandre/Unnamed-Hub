@@ -51,6 +51,7 @@ import { ProgressBar } from '@/components/ui/ProgressBar';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { Sheet } from '@/components/ui/Sheet';
 import styles from './Avenca.module.scss';
+import { HubLoadingScreen } from '@/components/ui/HubLoadingScreen';
 
 type AvencaTab = 'hoje' | 'bancada' | 'turnos' | 'historico';
 
@@ -536,7 +537,7 @@ export function AvencaView() {
         </div>
 
         {loading && !data ? (
-          <p className={styles.statusNote}>Carregando Avenca...</p>
+          <HubLoadingScreen variant="panel" label="Abrindo Avenca..." onRetry={() => void loadData()} />
         ) : tab === 'hoje' ? (
           <div className={styles.layoutGrid}>
             <div className={styles.stack}>

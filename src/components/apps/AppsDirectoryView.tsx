@@ -17,6 +17,7 @@ import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { Toggle } from '@/components/ui/Toggle';
+import { HubLoadingScreen } from '@/components/ui/HubLoadingScreen';
 import styles from './AppsDirectoryView.module.scss';
 
 const APP_TOGGLEABLE_KEYS = new Set<string>([
@@ -30,7 +31,8 @@ const APP_TOGGLEABLE_KEYS = new Set<string>([
 ]);
 
 export function AppsDirectoryView() {
-  const { settingsValues, timeWindows, saveUserSetting, isModuleAllowed, authUser } = useSession();
+  const { settingsValues, timeWindows, saveUserSetting, isModuleAllowed, authUser, authLoaded, refreshServerState } =
+    useSession();
   const [feedback, setFeedback] = useState('');
 
   const highlightCurrent = settingsValues['modules.highlight_current_window'] !== false;
@@ -104,6 +106,19 @@ export function AppsDirectoryView() {
       setFeedback(res.error);
       window.setTimeout(() => setFeedback(''), 2500);
     }
+  }
+
+  if (!authLoaded) {
+    return (
+      <>
+        <PageHeader title="Módulos" subtitle="Diretório central dos módulos" />
+        <HubLoadingScreen
+          variant="panel"
+          label="Carregando apps..."
+          onRetry={() => void refreshServerState()}
+        />
+      </>
+    );
   }
 
   return (

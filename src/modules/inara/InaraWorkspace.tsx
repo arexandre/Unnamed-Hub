@@ -55,6 +55,7 @@ import {
   type TimeOffKind,
 } from '@/core/calendar/availabilityEngine';
 import styles from './Inara.module.scss';
+import { HubLoadingScreen } from '@/components/ui/HubLoadingScreen';
 
 type InaraTab = 'tarefas' | 'calendario' | 'compras' | 'mural' | 'horarios';
 
@@ -664,9 +665,7 @@ export function InaraWorkspace({ apiBase, isResident = false }: InaraWorkspacePr
       {error ? <p className={styles.errorText}>{error}</p> : null}
 
       {loading && !data ? (
-        <Card>
-          <p className={styles.meta}>Carregando casa...</p>
-        </Card>
+        <HubLoadingScreen variant="panel" label="Abrindo Inara..." onRetry={() => void loadOverview()} />
       ) : tab === 'tarefas' ? (
         <div className={styles.sectionStack}>
           <div className={styles.toolbar}>
