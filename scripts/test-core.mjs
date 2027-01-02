@@ -11,7 +11,7 @@ const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-core-test-'));
 async function main() {
   try {
     execSync(
-      `npx tsc src/core/types.ts src/core/time.ts src/core/streak.ts src/core/modules/registry.ts src/core/home/quickShortcuts.ts src/core/navigation/historyStack.ts src/core/finances/money.ts src/core/ai/config.ts src/core/auth/types.ts src/core/auth/policies.ts src/core/auth/permissions.ts src/core/auth/secrets.ts src/core/auth/session.ts src/core/auth/pinHash.ts src/core/auth/d1AuthRules.ts src/core/appearance/googleFonts.ts src/core/appearance/presets.ts src/core/appearance/bootScript.ts src/core/ui/loadingTiming.ts src/core/timeWindows.ts src/core/cron/schedule.ts src/core/settings/catalog.ts src/core/settings/cascade.ts src/core/sprint2/progress.ts src/core/sprint2/academia.ts src/core/sprint2/leitura.ts src/core/sprint2/companero.ts src/core/sprint3/inara.ts src/core/sprint3/calendar.ts src/core/sprint4/avenca.ts src/core/avenca/types.ts src/core/avenca/navigation.ts src/core/avenca/activesCompendium.ts src/core/avenca/interactionMatrix.ts src/core/avenca/clinicalEngine.ts src/core/avenca/clinicalTriage.ts src/core/avenca/assessmentsEngine.ts src/core/avenca/weather.ts src/core/avenca/statsEngine.ts src/core/avenca/labNotifications.ts src/core/avenca/productCatalog.ts src/core/avenca/purchaseAdvisor.ts src/core/avenca/contextualTips.ts src/core/rules/moduleRules.ts src/core/calendar/recurrence.ts src/core/calendar/availabilityEngine.ts src/core/calendar/ics.ts src/core/inara/roundRobin.ts src/core/inara/settlement.ts src/core/inara/holidays.ts src/core/inara/personaPrompt.ts src/core/inara/telegramClient.ts src/core/inara/telegramGuards.ts src/core/inara/pantryEngine.ts src/core/inara/recipesEngine.ts src/core/catalogs/normalize.ts src/core/catalogs/nutritionCalc.ts src/core/catalogs/externalApis.ts src/core/catalogs/seedData.ts --outDir "${outDir}" --module commonjs --target ES2022 --moduleResolution node --esModuleInterop --strict --skipLibCheck`,
+      `npx tsc src/core/types.ts src/core/time.ts src/core/streak.ts src/core/modules/registry.ts src/core/home/quickShortcuts.ts src/core/navigation/historyStack.ts src/core/finances/money.ts src/core/ai/config.ts src/core/auth/types.ts src/core/auth/policies.ts src/core/auth/permissions.ts src/core/auth/secrets.ts src/core/auth/session.ts src/core/auth/pinHash.ts src/core/auth/d1AuthRules.ts src/core/appearance/googleFonts.ts src/core/appearance/presets.ts src/core/appearance/bootScript.ts src/core/ui/loadingTiming.ts src/core/timeWindows.ts src/core/cron/schedule.ts src/core/settings/catalog.ts src/core/settings/cascade.ts src/core/sprint2/progress.ts src/core/sprint2/academia.ts src/core/sprint2/leitura.ts src/core/sprint2/companero.ts src/core/sprint3/inara.ts src/core/sprint3/calendar.ts src/core/sprint4/avenca.ts src/core/avenca/types.ts src/core/avenca/navigation.ts src/core/avenca/activesCompendium.ts src/core/avenca/interactionMatrix.ts src/core/avenca/clinicalEngine.ts src/core/avenca/clinicalTriage.ts src/core/avenca/assessmentsEngine.ts src/core/avenca/weather.ts src/core/avenca/statsEngine.ts src/core/avenca/labNotifications.ts src/core/avenca/productCatalog.ts src/core/avenca/purchaseAdvisor.ts src/core/avenca/contextualTips.ts src/core/rules/moduleRules.ts src/core/calendar/recurrence.ts src/core/calendar/availabilityEngine.ts src/core/calendar/ics.ts src/core/inara/roundRobin.ts src/core/inara/settlement.ts src/core/inara/holidays.ts src/core/inara/personaPrompt.ts src/core/inara/telegramClient.ts src/core/inara/telegramGuards.ts src/core/inara/pantryEngine.ts src/core/inara/recipesEngine.ts src/core/inara/houseScore.ts src/core/inara/autoTasksEngine.ts src/core/inara/quickShopping.ts src/core/catalogs/normalize.ts src/core/catalogs/nutritionCalc.ts src/core/catalogs/externalApis.ts src/core/catalogs/seedData.ts --outDir "${outDir}" --module commonjs --target ES2022 --moduleResolution node --esModuleInterop --strict --skipLibCheck`,
       { stdio: 'inherit' }
     );
 
@@ -2718,7 +2718,190 @@ async function main() {
     const modDetailSrc = readRepoFile('src/components/settings/ModuleSettingsDetailView.tsx');
     assert.equal(modDetailSrc.includes('AvencaSettingsPanel'), true);
 
-    console.log('CORE_TESTS_PASSED (70 suites)');
+    // 71) Sprint 10C — computeHouseScore (0-100%, 4 subcategories, qualitative bands)
+    const {
+      computeHouseScore,
+      formatHouseScoreTelegramMessage,
+      resolveHouseScoreBand,
+    } = require(path.join(outDir, 'inara', 'houseScore.js'));
+
+    const spotlessScore = computeHouseScore({
+      todayIso: '2027-01-02',
+      tasks: [{ boardStatus: 'done', dueDate: '2027-01-02' }],
+      autoTaskRules: [{ isActive: true, lastGeneratedDate: '2027-01-02' }],
+      shopping: [],
+      totalPendingExpensesCents: 0,
+      pendingExpensesCount: 0,
+    });
+    assert.ok(spotlessScore.score >= 90 && spotlessScore.score <= 100);
+    assert.equal(spotlessScore.band, 'impecavel');
+    assert.equal(spotlessScore.bandLabel, 'Impecável');
+    assert.equal(spotlessScore.subcategories.length, 4);
+    assert.deepEqual(
+      spotlessScore.subcategories.map((s) => s.key),
+      ['tasks', 'auto_tasks', 'shopping', 'finances']
+    );
+    const tgScoreMsg = formatHouseScoreTelegramMessage(spotlessScore);
+    assert.equal(tgScoreMsg.includes('Pontuação da Casa:'), true);
+    assert.equal(tgScoreMsg.includes('Rotina & Tarefas'), true);
+
+    const messyScore = computeHouseScore({
+      todayIso: '2027-01-02',
+      tasks: [
+        { boardStatus: 'todo', dueDate: '2026-12-28' },
+        { boardStatus: 'todo', dueDate: '2026-12-29' },
+        { boardStatus: 'todo', dueDate: '2026-12-30' },
+        { boardStatus: 'todo', dueDate: '2026-12-31' },
+      ],
+      autoTaskRules: [{ isActive: true, lastGeneratedDate: null }],
+      shopping: [
+        { isChecked: false, urgency: 'Alta' },
+        { isChecked: false, urgency: 'Alta' },
+        { isChecked: false, urgency: 'Alta' },
+      ],
+      totalPendingExpensesCents: 200000,
+      pendingExpensesCount: 8,
+    });
+    assert.ok(messyScore.score < 50);
+    assert.equal(messyScore.band, 'acumulando');
+    assert.equal(resolveHouseScoreBand(80).bandLabel, 'Em ordem');
+    assert.equal(resolveHouseScoreBand(60).bandLabel, 'Atenção');
+
+    // 72) Sprint 10C — autoTasks (idempotent weekday selection + rain weather warning)
+    const {
+      AUTO_TASK_TEMPLATES,
+      buildAutoTaskRuleFromTemplate,
+      evaluateAutoTaskWeatherWarning,
+      isAutoTaskDueOnDate,
+      selectDueAutoTaskRules,
+    } = require(path.join(outDir, 'inara', 'autoTasksEngine.js'));
+
+    assert.ok(AUTO_TASK_TEMPLATES.length >= 6);
+    const laundryRule = buildAutoTaskRuleFromTemplate('laundry');
+    assert.ok(laundryRule);
+    assert.equal(laundryRule.weatherSensitive, 'avoid_rain');
+    // 2027-01-02 is Saturday (weekday 6); laundry runs on [2, 6]
+    assert.equal(isAutoTaskDueOnDate(laundryRule, '2027-01-02'), true);
+    // 2027-01-03 is Sunday (weekday 0) -> not due
+    assert.equal(isAutoTaskDueOnDate(laundryRule, '2027-01-03'), false);
+    // Idempotency: once lastGeneratedDate === businessDate, it is no longer due
+    const alreadyGenerated = { ...laundryRule, lastGeneratedDate: '2027-01-02' };
+    assert.equal(selectDueAutoTaskRules([alreadyGenerated], '2027-01-02').length, 0);
+    // Weather alert when avoid_rain and rain >= 50%
+    const rainWarnHigh = evaluateAutoTaskWeatherWarning({
+      weatherSensitive: 'avoid_rain',
+      precipitationProbabilityPct: 65,
+    });
+    assert.ok(rainWarnHigh && rainWarnHigh.includes('65%'));
+    const rainWarnLow = evaluateAutoTaskWeatherWarning({
+      weatherSensitive: 'avoid_rain',
+      precipitationProbabilityPct: 30,
+    });
+    assert.equal(rainWarnLow, null);
+
+    // 73) Sprint 10C — Telegram tolerant command parser & never-silent unlinked help
+    const {
+      parseTelegramCommand,
+      buildTelegramDeepLink,
+      buildUnlinkedTelegramHelpMessage,
+    } = require(path.join(outDir, 'inara', 'telegramGuards.js'));
+
+    const cmd1 = parseTelegramCommand('/vincular@InaraBot   abc123  ');
+    assert.equal(cmd1.command, '/vincular');
+    assert.equal(cmd1.isLinkAttempt, true);
+    assert.equal(cmd1.linkCode, 'ABC123');
+
+    const cmd2 = parseTelegramCommand('/VINCULAR  XyZ987');
+    assert.equal(cmd2.isLinkAttempt, true);
+    assert.equal(cmd2.linkCode, 'XYZ987');
+
+    const cmd3 = parseTelegramCommand('/start@InaraBot link_ab12cd');
+    assert.equal(cmd3.command, '/start');
+    assert.equal(cmd3.isLinkAttempt, true);
+    assert.equal(cmd3.linkCode, 'AB12CD');
+
+    const cmd4 = parseTelegramCommand('/casa@InaraBot');
+    assert.equal(cmd4.command, '/casa');
+    assert.equal(cmd4.isLinkAttempt, false);
+
+    assert.equal(
+      buildTelegramDeepLink('@InaraHouseBot', 'ab12cd'),
+      'https://t.me/InaraHouseBot?start=link_AB12CD'
+    );
+    const unlinkedMsg = buildUnlinkedTelegramHelpMessage();
+    assert.ok(unlinkedMsg.includes('/vincular CODIGO'));
+    assert.ok(unlinkedMsg.includes('Inara → Ajustes'));
+
+    // 74) Sprint 10C — Quick 1-line shopping parser + personal finance mirror share
+    const {
+      parseQuickShoppingInput,
+      computePersonalMirrorShareCents,
+    } = require(path.join(outDir, 'inara', 'quickShopping.js'));
+
+    const sampleCatalog = [
+      { name: 'Leite Integral', shoppingCategory: 'mercado' },
+      { name: 'Detergente Neutro', shoppingCategory: 'limpeza' },
+      { name: 'Ração Gatos', shoppingCategory: 'pets' },
+    ];
+    const quickItems = parseQuickShoppingInput('leite, detergente, banana, leite', sampleCatalog);
+    assert.equal(quickItems.length, 3);
+    assert.equal(quickItems[0].category, 'mercado');
+    assert.equal(quickItems[1].category, 'limpeza');
+    assert.equal(quickItems[2].category, 'hortifruti');
+
+    assert.equal(
+      computePersonalMirrorShareCents({
+        amountCents: 10000,
+        expenseType: 'collective',
+        householdMemberCount: 2,
+        paidByUserId: 'u1',
+        currentUserId: 'u1',
+      }),
+      5000
+    );
+    assert.equal(
+      computePersonalMirrorShareCents({
+        amountCents: 8000,
+        expenseType: 'individual',
+        householdMemberCount: 2,
+        paidByUserId: 'u1',
+        beneficiaryUserId: 'u2',
+        currentUserId: 'u1',
+      }),
+      0
+    );
+
+    // 75) Sprint 10C — Updated Inara registry sub-routes, redirects, and mirrored settings
+    const inaraSubNav = HUB_MODULE_MAP.inara.subNav;
+    const inaraKeys = inaraSubNav.map((i) => i.key);
+    const inaraPrimaryKeys = inaraSubNav.filter((i) => i.primary).map((i) => i.key);
+    assert.deepEqual(inaraPrimaryKeys, ['inicio', 'tarefas', 'compras', 'financas']);
+    assert.equal(inaraKeys.includes('mural'), false);
+    assert.equal(inaraKeys.includes('acerto'), false);
+    assert.equal(inaraKeys.includes('config'), false);
+    assert.equal(inaraKeys.includes('jornal'), true);
+    assert.equal(inaraKeys.includes('financas'), true);
+    assert.equal(inaraKeys.includes('ajustes'), true);
+
+    assert.equal(
+      readRepoFile('src/app/(hub)/inara/mural/page.tsx').includes("redirect('/inara/jornal')"),
+      true
+    );
+    assert.equal(
+      readRepoFile('src/app/(hub)/inara/acerto/page.tsx').includes("redirect('/inara/financas')"),
+      true
+    );
+    assert.equal(
+      readRepoFile('src/app/(hub)/inara/config/page.tsx').includes("redirect('/inara/ajustes')"),
+      true
+    );
+    assert.equal(modDetailSrc.includes('InaraSettingsPanel'), true);
+
+    const inaraWsSrc = readRepoFile('src/components/inara/InaraWorkspace.tsx');
+    assert.equal(inaraWsSrc.includes('Hall of Fame'), false);
+    assert.equal(inaraWsSrc.includes('Pontuação da Casa'), true);
+
+    console.log('CORE_TESTS_PASSED (75 suites)');
   } finally {
     fs.rmSync(outDir, { recursive: true, force: true });
   }

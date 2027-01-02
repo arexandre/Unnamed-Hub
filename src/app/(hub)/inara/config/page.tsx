@@ -1,5 +1,5 @@
-import { InaraView } from '@/modules/inara/InaraView';
+import { redirect } from 'next/navigation';
 
-export default function InaraConfigPage() {
-  return <InaraView initialTab="config" />;
+export default function InaraConfigRedirectPage() {
+  redirect('/inara/ajustes');
 }

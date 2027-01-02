@@ -20,6 +20,7 @@ import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { AvencaSettingsPanel } from '@/components/avenca/AvencaSettingsPanel';
+import { InaraSettingsPanel } from '@/components/inara/InaraSettingsPanel';
 import { ModuleRulesEditor } from './ModuleRulesEditor';
 import { SettingsCalendarioView } from './SettingsCalendarioView';
 import styles from './SettingsModulos.module.scss';
@@ -43,7 +44,7 @@ const INTERNAL_CONFIG_LINKS: Partial<
   companero: [{ href: '/companero', label: 'Abrir Compañero' }],
   leitura: [{ href: '/leitura', label: 'Abrir Estante de Leitura' }],
   inara: [
-    { href: '/inara/config', label: 'Ajustes internos da Inara' },
+    { href: '/inara/ajustes', label: 'Abrir Ajustes na Inara' },
     { href: '/inara/tarefas', label: 'Ver tarefas da casa' },
   ],
   financas: [{ href: '/financas', label: 'Abrir Finanças' }],
@@ -131,6 +132,8 @@ export function ModuleSettingsDetailView({ moduleKey }: { moduleKey: string }) {
           <SettingsCalendarioView embedded />
         ) : validKey === 'avenca' ? (
           <AvencaSettingsPanel embedded />
+        ) : validKey === 'inara' ? (
+          <InaraSettingsPanel embedded />
         ) : hasRuleEditor ? (
           <ModuleRulesEditor moduleKey={validKey as RuleModuleKey} embedded />
         ) : validKey === 'layers' ? (

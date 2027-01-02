@@ -1,39 +1,46 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import {
-  Bot,
-  CheckCircle2,
+  Check,
+  Clock,
+  CloudSun,
   Coins,
   Home,
   ListChecks,
+  Newspaper,
   Pin,
-  Play,
+  Plus,
   RefreshCw,
   ShoppingCart,
   Sparkles,
-  StickyNote,
   Trash2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { HubLoadingScreen } from '@/components/ui/HubLoadingScreen';
-import { formatCentsToBrl } from '@/core/inara/settlement';
+import type { InaraAutoTaskRule } from '@/core/inara/autoTasks';
+import type { HouseScoreResult } from '@/core/inara/houseScore';
 import type { BoardStatus } from '@/core/inara/roundRobin';
+import { formatCentsToBrl } from '@/core/inara/settlement';
+import { InaraAutoTasksSection } from './InaraAutoTasksSection';
+import { InaraChatPanel } from './InaraChatPanel';
 import { InaraPantryPanel } from './InaraPantryPanel';
 import { InaraRecipesPanel } from './InaraRecipesPanel';
-import { InaraChatPanel } from './InaraChatPanel';
+import { InaraSettingsPanel } from './InaraSettingsPanel';
 import styles from './InaraWorkspace.module.scss';
 
 export type InaraTabKey =
   | 'overview'
   | 'tasks'
   | 'shopping'
+  | 'finances'
+  | 'journal'
+  | 'chat'
   | 'pantry'
   | 'recipes'
-  | 'settlement'
-  | 'mural'
-  | 'chat'
-  | 'config';
+  | 'settings'
+  | 'horarios';
 
 interface TaskItem {
   id: string;
@@ -71,6 +78,7 @@ interface NoteItem {
   body: string;
   pinned: boolean;
   authorName: string;
+  createdAt: string;
   updatedAt: string;
 }
 
@@ -81,6 +89,7 @@ interface ExpenseItem {
   expenseType: 'collective' | 'individual';
   paidByName: string;
   beneficiaryName: string | null;
+  category: string;
   expenseDate: string;
   status: 'pending' | 'settled';
 }
@@ -106,36 +115,8 @@ interface SettlementSummary {
 interface ResidentStat {
   userId: string;
   displayName: string;
-  xpTotal: number;
-  level: number;
   telegramLinked: boolean;
   telegramUsername: string;
-}
-
-interface HouseSettings {
-  personaMode: 'acolhedora' | 'sindica' | 'relutante';
-  sarcasmLevel: number;
-  idleTimeMin: number;
-  houseAddress: string;
-  houseRules: string;
-  customPersonaNotes: string;
-}
-
-interface ShortcutItem {
-  id: string;
-  command: string;
-  title: string;
-  responseText: string;
-  isActive: boolean;
-}
-
-interface RoutineItem {
-  id: string;
-  routineKey: string;
-  name: string;
-  scheduleHhmm: string | null;
-  isActive: boolean;
-  lastRunAt: string | null;
 }
 
 interface AvailabilityItem {
@@ -143,6 +124,43 @@ interface AvailabilityItem {
   displayName: string;
   status: 'available' | 'busy' | 'working' | 'sleeping' | 'away';
   label: string;
+}
+
+interface DailyJournalItem {
+  id: string;
+  journalDate: string;
+  content: string;
+  weatherSummary: string;
+  createdAt: string;
+}
+
+interface HouseWeatherSnapshot {
+  city: string;
+  temperatureC: number;
+  temperatureMinC?: number;
+  temperatureMaxC?: number;
+  precipitationProbabilityPct?: number;
+  conditionLabel?: string;
+  humidityPct: number;
+}
+
+interface HouseholdBillsPayload {
+  recurring: Array<{
+    id: string;
+    title: string;
+    category: string;
+    amountCents: number;
+    dueDay: number;
+    splitCount: number;
+  }>;
+  pendingTransactions: Array<{
+    id: string;
+    title: string;
+    category: string;
+    amountCents: number;
+    txDate: string;
+    status: string;
+  }>;
 }
 
 interface OverviewPayload {
@@ -153,20 +171,43 @@ interface OverviewPayload {
   notes: NoteItem[];
   expenses: ExpenseItem[];
   settlement: SettlementSummary;
-  houseSettings: HouseSettings;
   residentStats: ResidentStat[];
-  shortcuts: ShortcutItem[];
-  routines: RoutineItem[];
-  dailyJournal: { journalDate: string; content: string; weatherSummary: string } | null;
+  dailyJournal: DailyJournalItem | null;
+  dailyJournals?: DailyJournalItem[];
+  houseScore?: HouseScoreResult;
+  weatherCity?: string;
+  weather?: HouseWeatherSnapshot | null;
+  autoTaskRules?: InaraAutoTaskRule[];
+  householdBills?: HouseholdBillsPayload;
   householdAvailability: AvailabilityItem[];
 }
 
+interface ResidentScheduleItem {
+  id?: string;
+  blockType: 'sleep' | 'work' | 'study' | 'busy';
+  label: string;
+  startHhmm: string;
+  endHhmm: string;
+  daysOfWeek: number[];
+}
+
 const KANBAN_COLUMNS: Array<{ key: BoardStatus; label: string }> = [
-  { key: 'backlog', label: 'Backlog' },
+  { key: 'backlog', label: 'Planejadas' },
   { key: 'todo', label: 'A Fazer' },
   { key: 'in_progress', label: 'Em Andamento' },
   { key: 'done', label: 'Concluídas' },
 ];
+
+const SHOPPING_CAT_LABELS: Record<string, string> = {
+  mercado: 'Mercado',
+  limpeza: 'Limpeza',
+  hortifruti: 'Hortifruti',
+  pets: 'Pets',
+  farmacia: 'Farmácia',
+  casa: 'Casa',
+};
+
+const DOW_SHORT = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 
 export function InaraWorkspace({
   initialTab = 'overview',
@@ -182,51 +223,60 @@ export function InaraWorkspace({
   const [feedback, setFeedback] = useState<{ msg: string; tone: 'ok' | 'err' } | null>(null);
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
 
-  // Form states
+  // Tasks form state
   const [taskTitle, setTaskTitle] = useState('');
   const [taskWeight, setTaskWeight] = useState(2);
   const [taskDue, setTaskDue] = useState('');
   const [taskAssignFair, setTaskAssignFair] = useState(true);
+  const [showAutoTasks, setShowAutoTasks] = useState(false);
 
-  const [shopName, setShopName] = useState('');
-  const [shopCat, setShopCat] = useState('mercado');
-  const [shopQty, setShopQty] = useState('');
-  const [shopUrgency, setShopUrgency] = useState<'Alta' | 'Normal' | 'Baixa'>('Normal');
+  // Quick 1-line Shopping state
+  const [shopQuickLine, setShopQuickLine] = useState('');
+  const [shopSubmitting, setShopSubmitting] = useState(false);
   const [shopSuggestions, setShopSuggestions] = useState<
     Array<{
       id: string;
       name: string;
       shoppingCategory: string;
       defaultUnit: string;
-      defaultLocation: string;
-      defaultOpenShelfLifeDays: number | null;
     }>
   >([]);
+  const [editingShopId, setEditingShopId] = useState<string | null>(null);
+  const [editShopQty, setEditShopQty] = useState('');
+  const [editShopCat, setEditShopCat] = useState('mercado');
+  const [editShopUrgency, setEditShopUrgency] = useState<'Alta' | 'Normal' | 'Baixa'>('Normal');
+  const [editShopPrice, setEditShopPrice] = useState('');
 
+  // Checkout shopping -> Finanças da Casa
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [checkoutAmount, setCheckoutAmount] = useState('');
+  const [checkoutDesc, setCheckoutDesc] = useState('Compras de mercado');
+  const [checkoutMirror, setCheckoutMirror] = useState(true);
+  const [checkoutClear, setCheckoutClear] = useState(true);
+
+  // Household Finances state
   const [expDesc, setExpDesc] = useState('');
   const [expAmount, setExpAmount] = useState('');
   const [expType, setExpType] = useState<'collective' | 'individual'>('collective');
+  const [expPaidBy, setExpPaidBy] = useState('');
   const [expBeneficiary, setExpBeneficiary] = useState('');
+  const [expCategory, setExpCategory] = useState('casa');
+  const [expMirrorFinance, setExpMirrorFinance] = useState(false);
 
+  // Unified Journal state
+  const [journalFilter, setJournalFilter] = useState<'all' | 'reports' | 'notices'>('all');
+  const [generatingJournal, setGeneratingJournal] = useState(false);
   const [noteTitle, setNoteTitle] = useState('');
   const [noteBody, setNoteBody] = useState('');
 
-  const [linkCode, setLinkCode] = useState<{ code: string; expiresAt: string } | null>(null);
-
-  const [shortcutCmd, setShortcutCmd] = useState('');
-  const [shortcutTitle, setShortcutTitle] = useState('');
-  const [shortcutResp, setShortcutResp] = useState('');
-  const [customRoutineName, setCustomRoutineName] = useState('');
-  const [customRoutineHhmm, setCustomRoutineHhmm] = useState('14:00');
-
-  const [settingsForm, setSettingsForm] = useState<HouseSettings>({
-    personaMode: 'sindica',
-    sarcasmLevel: 2,
-    idleTimeMin: 180,
-    houseAddress: '',
-    houseRules: '',
-    customPersonaNotes: '',
-  });
+  // Resident availability ("Meus Horários")
+  const [resSchedules, setResSchedules] = useState<ResidentScheduleItem[]>([]);
+  const [schedType, setSchedType] = useState<'sleep' | 'work' | 'study' | 'busy'>('work');
+  const [schedLabel, setSchedLabel] = useState('');
+  const [schedStart, setSchedStart] = useState('09:00');
+  const [schedEnd, setSchedEnd] = useState('18:00');
+  const [schedDays, setSchedDays] = useState<number[]>([1, 2, 3, 4, 5]);
+  const [availBusy, setAvailBusy] = useState(false);
 
   const apiRoot = isResident ? '/api/inara/morador' : '/api/inara';
 
@@ -242,8 +292,8 @@ export function InaraWorkspace({
       const json = (await res.json()) as OverviewPayload;
       if (res.ok && json.ok) {
         setData(json);
-        if (json.houseSettings) {
-          setSettingsForm(json.houseSettings);
+        if (!expPaidBy && json.currentUser?.id) {
+          setExpPaidBy(json.currentUser.id);
         }
       } else {
         notify('Não foi possível carregar os dados da casa.', 'err');
@@ -253,7 +303,23 @@ export function InaraWorkspace({
     } finally {
       setLoading(false);
     }
-  }, [apiRoot, notify]);
+  }, [apiRoot, notify, expPaidBy]);
+
+  const loadResidentAvailability = useCallback(async () => {
+    if (!isResident) return;
+    try {
+      const res = await fetch('/api/inara/morador/availability', { cache: 'no-store' });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        schedules?: ResidentScheduleItem[];
+      };
+      if (res.ok && json.ok) {
+        setResSchedules(json.schedules ?? []);
+      }
+    } catch {
+      // ignore
+    }
+  }, [isResident]);
 
   useEffect(() => {
     setTab(initialTab);
@@ -262,6 +328,12 @@ export function InaraWorkspace({
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  useEffect(() => {
+    if (isResident && tab === 'horarios') {
+      void loadResidentAvailability();
+    }
+  }, [isResident, tab, loadResidentAvailability]);
 
   async function handleCreateTask(e: React.FormEvent) {
     e.preventDefault();
@@ -318,37 +390,67 @@ export function InaraWorkspace({
       }
     }
     setSelectedTaskIds([]);
-    notify('Tarefas selecionadas concluídas com XP!');
+    notify('Tarefas selecionadas concluídas!');
     void loadAll();
   }
 
-  async function handleAddShopping(e: React.FormEvent) {
+  async function handleQuickAddShopping(e: React.FormEvent) {
     e.preventDefault();
-    if (!shopName.trim()) return;
-    const res = await fetch(`${apiRoot}/shopping`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: shopName.trim(),
-        category: shopCat,
-        quantity: shopQty.trim(),
-      }),
-    });
-    const json = (await res.json().catch(() => ({}))) as { ok?: boolean; item?: { id: string } };
-    if (res.ok && json.item?.id && !isResident) {
-      await fetch('/api/inara/shopping/meta', {
-        method: 'PATCH',
+    const trimmed = shopQuickLine.trim();
+    if (!trimmed || shopSubmitting) return;
+    setShopSubmitting(true);
+    try {
+      const res = await fetch(`${apiRoot}/shopping`, {
+        method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ itemId: json.item.id, urgency: shopUrgency }),
+        body: JSON.stringify({ quickLine: trimmed }),
       });
+      const json = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        addedCount?: number;
+        error?: string;
+      };
+      if (res.ok && json.ok) {
+        setShopQuickLine('');
+        setShopSuggestions([]);
+        notify(
+          json.addedCount && json.addedCount > 1
+            ? `${json.addedCount} itens adicionados à lista!`
+            : 'Item adicionado à lista!'
+        );
+        void loadAll();
+      } else {
+        notify(json.error || 'Erro ao adicionar item.', 'err');
+      }
+    } finally {
+      setShopSubmitting(false);
     }
-    if (res.ok) {
-      setShopName('');
-      setShopQty('');
-      notify('Item adicionado à lista!');
-      void loadAll();
-    } else {
-      notify('Erro ao adicionar item.', 'err');
+  }
+
+  async function handleQuickPickSuggestion(s: {
+    name: string;
+    shoppingCategory: string;
+    defaultUnit: string;
+  }) {
+    setShopSubmitting(true);
+    try {
+      const res = await fetch(`${apiRoot}/shopping`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: s.name,
+          category: s.shoppingCategory,
+          quantity: '',
+        }),
+      });
+      if (res.ok) {
+        setShopQuickLine('');
+        setShopSuggestions([]);
+        notify(`${s.name} adicionado!`);
+        void loadAll();
+      }
+    } finally {
+      setShopSubmitting(false);
     }
   }
 
@@ -361,10 +463,81 @@ export function InaraWorkspace({
     void loadAll();
   }
 
+  function startEditShoppingItem(item: ShoppingItem) {
+    if (editingShopId === item.id) {
+      setEditingShopId(null);
+      return;
+    }
+    setEditingShopId(item.id);
+    setEditShopQty(item.quantity || '');
+    setEditShopCat(item.category || 'mercado');
+    setEditShopUrgency(item.urgency || 'Normal');
+    setEditShopPrice(
+      item.estimatedPriceCents > 0 ? (item.estimatedPriceCents / 100).toFixed(2).replace('.', ',') : ''
+    );
+  }
+
+  async function handleSaveShoppingDetails(item: ShoppingItem) {
+    await fetch(`${apiRoot}/shopping/${item.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        category: editShopCat,
+        quantity: editShopQty.trim(),
+      }),
+    });
+    if (!isResident) {
+      const parsedPrice = Math.round(
+        Number(editShopPrice.replace(/[^\d,.-]/g, '').replace(',', '.')) * 100
+      );
+      await fetch('/api/inara/shopping/meta', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          itemId: item.id,
+          urgency: editShopUrgency,
+          estimatedPriceCents: Number.isFinite(parsedPrice) && parsedPrice > 0 ? parsedPrice : 0,
+        }),
+      });
+    }
+    setEditingShopId(null);
+    notify('Detalhes do item salvos.');
+    void loadAll();
+  }
+
   async function handleClearCheckedShopping() {
-    await fetch(`${apiRoot}/shopping`, { method: 'DELETE' });
+    await fetch(`${apiRoot}/shopping/clear-checked`, { method: 'POST' }).catch(() =>
+      fetch(`${apiRoot}/shopping`, { method: 'DELETE' })
+    );
     notify('Itens marcados limpos.');
     void loadAll();
+  }
+
+  async function handleCheckoutShoppingToFinances(e: React.FormEvent) {
+    e.preventDefault();
+    if (!checkoutAmount.trim()) return;
+    const res = await fetch('/api/inara/expenses', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        description: checkoutDesc.trim() || 'Compras de mercado',
+        amountText: checkoutAmount.trim(),
+        expenseType: 'collective',
+        category: 'mercado',
+        mirrorToFinance: checkoutMirror,
+      }),
+    });
+    if (res.ok) {
+      if (checkoutClear) {
+        await fetch(`${apiRoot}/shopping/clear-checked`, { method: 'POST' }).catch(() => null);
+      }
+      setCheckoutOpen(false);
+      setCheckoutAmount('');
+      notify('Compra lançada em Finanças da Casa!');
+      void loadAll();
+    } else {
+      notify('Informe um valor válido para lançar a compra.', 'err');
+    }
   }
 
   async function handleAddExpense(e: React.FormEvent) {
@@ -377,16 +550,28 @@ export function InaraWorkspace({
         description: expDesc.trim(),
         amountText: expAmount.trim(),
         expenseType: expType,
+        paidByUserId: expPaidBy || data?.currentUser.id,
         beneficiaryUserId: expType === 'individual' ? expBeneficiary || null : null,
+        category: expCategory,
+        mirrorToFinance: expMirrorFinance,
       }),
     });
-    if (res.ok) {
+    const json = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      linkedFinanceTxId?: string | null;
+      error?: string;
+    };
+    if (res.ok && json.ok) {
       setExpDesc('');
       setExpAmount('');
-      notify('Despesa lançada!');
+      notify(
+        json.linkedFinanceTxId
+          ? 'Despesa lançada na casa e espelhada no seu Finanças!'
+          : 'Despesa lançada em Finanças da Casa!'
+      );
       void loadAll();
     } else {
-      notify('Erro ao lançar despesa.', 'err');
+      notify(json.error || 'Erro ao lançar despesa.', 'err');
     }
   }
 
@@ -411,90 +596,113 @@ export function InaraWorkspace({
     if (res.ok) {
       setNoteTitle('');
       setNoteBody('');
-      notify('Recado fixado no Mural!');
+      notify('Aviso publicado no Jornal da Casa!');
       void loadAll();
     }
   }
 
-  async function handleGenerateLinkCode() {
-    const endpoint = isResident
-      ? '/api/inara/morador/telegram-link'
-      : '/api/inara/telegram/link-code';
-    const res = await fetch(endpoint, { method: 'POST' });
-    const json = (await res.json().catch(() => ({}))) as {
-      ok?: boolean;
-      code?: string;
-      expiresAt?: string;
-    };
-    if (res.ok && json.ok && json.code) {
-      setLinkCode({ code: json.code, expiresAt: json.expiresAt || '' });
-      notify('Código gerado! Válido por 10 minutos.');
-    } else {
-      notify('Erro ao gerar código.', 'err');
+  async function handleGenerateTodayJournal() {
+    setGeneratingJournal(true);
+    try {
+      const res = await fetch('/api/inara/routines/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ routineKey: 'bom_dia' }),
+      });
+      const json = (await res.json().catch(() => ({}))) as { summary?: string };
+      notify(json.summary || 'Edição de hoje do Jornal da Casa gerada!');
+      void loadAll();
+    } finally {
+      setGeneratingJournal(false);
     }
   }
 
-  async function handleSaveSettings(e: React.FormEvent) {
+  async function handleAddResidentSchedule(e: React.FormEvent) {
     e.preventDefault();
-    const res = await fetch('/api/inara/settings', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(settingsForm),
-    });
-    if (res.ok) {
-      notify('Configurações da Inara salvas!');
-      void loadAll();
-    } else {
-      notify('Erro ao salvar configurações.', 'err');
+    setAvailBusy(true);
+    try {
+      const next: ResidentScheduleItem[] = [
+        ...resSchedules,
+        {
+          blockType: schedType,
+          label: schedLabel.trim() || (schedType === 'work' ? 'Trabalho' : schedType === 'sleep' ? 'Sono' : 'Compromisso'),
+          startHhmm: schedStart,
+          endHhmm: schedEnd,
+          daysOfWeek: schedDays,
+        },
+      ];
+      const res = await fetch('/api/inara/morador/availability', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ schedules: next }),
+      });
+      if (res.ok) {
+        setSchedLabel('');
+        notify('Horário salvo!');
+        await loadResidentAvailability();
+        void loadAll();
+      }
+    } finally {
+      setAvailBusy(false);
     }
-  }
-
-  async function handleAddShortcut(e: React.FormEvent) {
-    e.preventDefault();
-    if (!shortcutCmd.trim() || !shortcutResp.trim()) return;
-    const res = await fetch('/api/inara/shortcuts', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        command: shortcutCmd.trim(),
-        title: shortcutTitle.trim() || shortcutCmd.trim(),
-        responseText: shortcutResp.trim(),
-      }),
-    });
-    if (res.ok) {
-      setShortcutCmd('');
-      setShortcutTitle('');
-      setShortcutResp('');
-      notify('Atalho salvo!');
-      void loadAll();
-    }
-  }
-
-  async function handleToggleRoutine(routineKey: string, isActive: boolean) {
-    await fetch('/api/inara/routines', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ routineKey, isActive: !isActive }),
-    });
-    void loadAll();
-  }
-
-  async function handleRunRoutineNow(routineKey: string) {
-    const res = await fetch('/api/inara/routines/run', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ routineKey }),
-    });
-    const json = (await res.json().catch(() => ({}))) as { summary?: string };
-    notify(json.summary || 'Rotina executada!');
-    void loadAll();
   }
 
   const openTasksCount = data?.tasks.filter((t) => t.boardStatus !== 'done').length ?? 0;
   const pendingShoppingCount = data?.shopping.filter((s) => !s.isChecked).length ?? 0;
-  const myBalance = data?.settlement.balances.find(
-    (b) => b.userId === data.currentUser.id
+  const checkedShoppingItems = useMemo(
+    () => (data?.shopping ?? []).filter((s) => s.isChecked),
+    [data?.shopping]
   );
+  const checkedEstimatedCents = useMemo(
+    () => checkedShoppingItems.reduce((acc, s) => acc + (s.estimatedPriceCents || 0), 0),
+    [checkedShoppingItems]
+  );
+  const myBalance = data?.settlement.balances.find((b) => b.userId === data.currentUser.id);
+
+  // Unified editorial timeline for Jornal da Casa
+  const journalTimeline = useMemo(() => {
+    const items: Array<
+      | { kind: 'report'; id: string; sortKey: string; dateLabel: string; weatherSummary: string; content: string }
+      | { kind: 'notice'; id: string; sortKey: string; title: string; body: string; authorName: string; pinned: boolean }
+    > = [];
+
+    if (journalFilter === 'all' || journalFilter === 'reports') {
+      const journals = data?.dailyJournals ?? (data?.dailyJournal ? [data.dailyJournal] : []);
+      for (const j of journals) {
+        items.push({
+          kind: 'report',
+          id: j.id,
+          sortKey: j.createdAt || `${j.journalDate}T08:30:00Z`,
+          dateLabel: j.journalDate,
+          weatherSummary: j.weatherSummary,
+          content: j.content,
+        });
+      }
+    }
+
+    if (journalFilter === 'all' || journalFilter === 'notices') {
+      for (const n of data?.notes ?? []) {
+        items.push({
+          kind: 'notice',
+          id: n.id,
+          sortKey: n.updatedAt || n.createdAt,
+          title: n.title || 'Aviso da Casa',
+          body: n.body,
+          authorName: n.authorName,
+          pinned: n.pinned,
+        });
+      }
+    }
+
+    return items.sort((a, b) => b.sortKey.localeCompare(a.sortKey));
+  }, [data?.dailyJournals, data?.dailyJournal, data?.notes, journalFilter]);
+
+  const scoreBandClass =
+    data?.houseScore?.band === 'impecavel' || data?.houseScore?.band === 'em_ordem'
+      ? styles.houseScoreBandGood
+      : data?.houseScore?.band === 'atencao'
+        ? styles.houseScoreBandWarn
+        : styles.houseScoreBandLow;
 
   return (
     <div className={`${styles.page} ${isResident ? styles.residentPage : ''}`}>
@@ -504,7 +712,7 @@ export function InaraWorkspace({
             {isResident ? 'Inara · Portal do Morador' : 'Inara · Gestão da Casa'}
           </h1>
           <p className={styles.subtitle}>
-            Organização justa, compras, acerto e assistente no Telegram
+            Pontuação da casa, rotinas com clima, compras rápidas, jornal e finanças
           </p>
         </div>
         <Button size="sm" variant="ghost" onClick={() => void loadAll()}>
@@ -517,12 +725,12 @@ export function InaraWorkspace({
         <div className={styles.tabBar}>
           {(
             [
-              ['overview', 'Visão Geral'],
+              ['overview', 'Início'],
               ['tasks', 'Tarefas'],
               ['shopping', 'Compras'],
-              ['pantry', 'Despensa'],
-              ['mural', 'Mural'],
-              ['config', 'Telegram'],
+              ['journal', 'Jornal'],
+              ['horarios', 'Meus Horários'],
+              ['settings', 'Telegram'],
             ] as Array<[InaraTabKey, string]>
           ).map(([key, label]) => (
             <button
@@ -549,10 +757,59 @@ export function InaraWorkspace({
 
       {data && tab === 'overview' && (
         <>
+          {data.houseScore && (
+            <section className={styles.sectionCard}>
+              <div className={styles.houseScoreHero}>
+                <div>
+                  <span className={styles.statLabel}>Pontuação da Casa</span>
+                  <div className={styles.houseScoreNumber}>{data.houseScore.score}%</div>
+                </div>
+                <span className={`${styles.houseScoreBand} ${scoreBandClass}`}>
+                  {data.houseScore.bandLabel}
+                </span>
+              </div>
+              <div className={styles.scoreSubGrid}>
+                {data.houseScore.subcategories.map((sub) => (
+                  <div key={sub.key} className={styles.scoreSubItem}>
+                    <div className={styles.scoreSubHead}>
+                      <span>{sub.label}</span>
+                      <span>{sub.score}%</span>
+                    </div>
+                    <div className={styles.scoreBarTrack}>
+                      <div
+                        className={styles.scoreBarFill}
+                        style={{ width: `${sub.score}%` }}
+                      />
+                    </div>
+                    <span className={styles.statHint}>{sub.reason}</span>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {data.weather && (
+            <div className={styles.weatherCompact}>
+              <div className={styles.inlineActions}>
+                <CloudSun size={20} aria-hidden="true" />
+                <div>
+                  <strong>{data.weather.city}</strong> ·{' '}
+                  <span>{data.weather.conditionLabel ?? 'Tempo estável'}</span>
+                  <div className={styles.statHint}>
+                    Mín {data.weather.temperatureMinC ?? data.weather.temperatureC}° / Máx{' '}
+                    {data.weather.temperatureMaxC ?? data.weather.temperatureC}° · Chance de chuva{' '}
+                    <strong>{data.weather.precipitationProbabilityPct ?? 0}%</strong>
+                  </div>
+                </div>
+              </div>
+              <span className={styles.weatherTemp}>{data.weather.temperatureC}°C</span>
+            </div>
+          )}
+
           <section className={styles.sectionCard}>
             <h2 className={styles.sectionTitle}>
               <span>
-                <Home size={16} aria-hidden="true" /> Disponibilidade da casa agora
+                <Home size={16} aria-hidden="true" /> Quem está disponível agora
               </span>
             </h2>
             <div className={styles.availabilityGrid}>
@@ -578,74 +835,62 @@ export function InaraWorkspace({
             <div className={styles.statCard}>
               <span className={styles.statLabel}>Tarefas abertas</span>
               <span className={styles.statValue}>{openTasksCount}</span>
-              <span className={styles.statHint}>Kanban #0001 com Round-Robin</span>
+              <span className={styles.statHint}>Com divisão justa entre os moradores</span>
             </div>
             <div className={styles.statCard}>
               <span className={styles.statLabel}>Lista de compras</span>
               <span className={styles.statValue}>{pendingShoppingCount}</span>
               <span className={styles.statHint}>itens pendentes no mercado</span>
             </div>
-            <div className={styles.statCard}>
-              <span className={styles.statLabel}>Seu saldo no acerto</span>
-              <span className={styles.statValue}>
-                {myBalance ? formatCentsToBrl(myBalance.netCents) : 'R$ 0,00'}
-              </span>
-              <span className={styles.statHint}>
-                Total pendente na casa: {formatCentsToBrl(data.settlement.totalPendingCents)}
-              </span>
-            </div>
-          </div>
-
-          <div className={styles.twoCol}>
-            <section className={styles.sectionCard}>
-              <h2 className={styles.sectionTitle}>
-                <span>
-                  <Sparkles size={16} aria-hidden="true" /> Jornal da Casa
+            {!isResident && (
+              <div className={styles.statCard}>
+                <span className={styles.statLabel}>Seu saldo em Finanças</span>
+                <span className={styles.statValue}>
+                  {myBalance ? formatCentsToBrl(myBalance.netCents) : 'R$ 0,00'}
                 </span>
-                {data.dailyJournal && (
-                  <span className={styles.statHint}>{data.dailyJournal.journalDate}</span>
-                )}
-              </h2>
-              <div className={styles.journalBox}>
-                {data.dailyJournal
-                  ? data.dailyJournal.content
-                  : 'Nenhum Bom Dia gerado ainda hoje. Você pode disparar em Telegram & Casa > Rotinas.'}
+                <span className={styles.statHint}>
+                  Pendente na casa: {formatCentsToBrl(data.settlement.totalPendingCents)}
+                </span>
               </div>
-            </section>
-
-            <section className={styles.sectionCard}>
-              <h2 className={styles.sectionTitle}>
-                <span>✨ Hall of Fame (XP)</span>
-              </h2>
-              {data.residentStats.map((r, idx) => (
-                <div key={r.userId} className={styles.leaderboardRow}>
-                  <span>
-                    {idx + 1}. <strong>{r.displayName}</strong> · Nível {r.level}
-                  </span>
-                  <span className={styles.xpBadge}>✨ {r.xpTotal} XP</span>
-                </div>
-              ))}
-            </section>
+            )}
           </div>
 
           <section className={styles.sectionCard}>
             <h2 className={styles.sectionTitle}>
               <span>
-                <Pin size={16} aria-hidden="true" /> Mural Fixado
+                <Newspaper size={16} aria-hidden="true" /> Jornal da Casa
               </span>
+              {!isResident ? (
+                <Link href="/inara/jornal" className={styles.inlineLink}>
+                  Ver tudo →
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  className={styles.miniBtn}
+                  onClick={() => setTab('journal')}
+                >
+                  Abrir Jornal
+                </button>
+              )}
             </h2>
-            {data.notes.length === 0 ? (
-              <p className={styles.subtitle}>Nenhum recado no mural ainda.</p>
-            ) : (
-              data.notes.slice(0, 4).map((n) => (
-                <div key={n.id} className={styles.listItem}>
-                  <div>
-                    <strong>{n.title || 'Recado'}</strong>
-                    <div className={styles.subtitle}>{n.body}</div>
+            <div className={styles.journalBox}>
+              {data.dailyJournal
+                ? data.dailyJournal.content
+                : 'Nenhuma edição gerada hoje ainda. Abra o Jornal da Casa para gerar a edição de hoje.'}
+            </div>
+            {data.notes.length > 0 && (
+              <div className={styles.stackList}>
+                {data.notes.slice(0, 3).map((n) => (
+                  <div key={n.id} className={styles.listItem}>
+                    <div>
+                      <strong>{n.title || 'Aviso'}</strong>
+                      <div className={styles.subtitle}>{n.body}</div>
+                    </div>
+                    <span className={styles.statHint}>{n.authorName}</span>
                   </div>
-                  <span className={styles.statHint}>{n.authorName}</span>
-                </div>
-              ))
+                ))}
+              </div>
             )}
           </section>
         </>
@@ -658,11 +903,22 @@ export function InaraWorkspace({
               <span>
                 <ListChecks size={16} aria-hidden="true" /> Nova Tarefa da Casa
               </span>
-              {selectedTaskIds.length > 0 && (
-                <Button size="sm" onClick={() => void handleBatchComplete()}>
-                  Concluir {selectedTaskIds.length} selecionada(s)
-                </Button>
-              )}
+              <div className={styles.inlineActions}>
+                {!isResident && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setShowAutoTasks((v) => !v)}
+                  >
+                    {showAutoTasks ? 'Ocultar Automáticas' : 'Rotinas & Tarefas Automáticas'}
+                  </Button>
+                )}
+                {selectedTaskIds.length > 0 && (
+                  <Button size="sm" onClick={() => void handleBatchComplete()}>
+                    Concluir {selectedTaskIds.length} selecionada(s)
+                  </Button>
+                )}
+              </div>
             </h2>
             <form className={styles.formRow} onSubmit={(e) => void handleCreateTask(e)}>
               <div className={styles.field}>
@@ -675,22 +931,22 @@ export function InaraWorkspace({
                   required
                 />
               </div>
-              <div className={styles.field} style={{ maxWidth: 110 }}>
-                <label className={styles.fieldLabel}>Peso (1–5)</label>
+              <div className={styles.field} style={{ maxWidth: 120 }}>
+                <label className={styles.fieldLabel}>Esforço</label>
                 <select
                   className={styles.select}
                   value={taskWeight}
                   onChange={(e) => setTaskWeight(Number(e.target.value))}
                 >
-                  {[1, 2, 3, 4, 5].map((w) => (
-                    <option key={w} value={w}>
-                      Peso {w} ({w * 5} XP)
-                    </option>
-                  ))}
+                  <option value={1}>Leve (1)</option>
+                  <option value={2}>Normal (2)</option>
+                  <option value={3}>Médio (3)</option>
+                  <option value={4}>Pesado (4)</option>
+                  <option value={5}>Intenso (5)</option>
                 </select>
               </div>
               <div className={styles.field} style={{ maxWidth: 150 }}>
-                <label className={styles.fieldLabel}>Vencimento</label>
+                <label className={styles.fieldLabel}>Prazo</label>
                 <input
                   className={styles.input}
                   type="date"
@@ -698,19 +954,29 @@ export function InaraWorkspace({
                   onChange={(e) => setTaskDue(e.target.value)}
                 />
               </div>
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
+              <label className={styles.checkLabel}>
                 <input
                   type="checkbox"
                   checked={taskAssignFair}
                   onChange={(e) => setTaskAssignFair(e.target.checked)}
                 />
-                Round-Robin justo
+                Divisão justa automática
               </label>
               <Button type="submit" size="sm">
                 Adicionar
               </Button>
             </form>
           </section>
+
+          {!isResident && showAutoTasks && (
+            <InaraAutoTasksSection
+              rules={data.autoTaskRules ?? []}
+              rainProbabilityPct={data.weather?.precipitationProbabilityPct ?? 0}
+              weatherCity={data.weatherCity ?? 'Araguari'}
+              onChanged={() => void loadAll()}
+              onNotify={notify}
+            />
+          )}
 
           <div className={styles.kanbanGrid}>
             {KANBAN_COLUMNS.map((col) => {
@@ -724,7 +990,7 @@ export function InaraWorkspace({
                   {colTasks.map((t) => (
                     <div key={t.id} className={styles.taskCard}>
                       <div className={styles.taskTop}>
-                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <label className={styles.checkLabel}>
                           <input
                             type="checkbox"
                             checked={selectedTaskIds.includes(t.id)}
@@ -740,12 +1006,16 @@ export function InaraWorkspace({
                             #{String(t.seqId).padStart(4, '0')}
                           </span>
                         </label>
-                        <span>✨ {t.xpReward} XP</span>
+                        {t.dueDate && <span className={styles.statHint}>📅 {t.dueDate}</span>}
                       </div>
                       <div className={styles.taskTitle}>{t.title}</div>
+                      {t.description && !t.description.startsWith('Tarefa automática') ? (
+                        <div className={styles.statHint}>
+                          {t.description.replace(/\[auto:[^\]]+\]/g, '').trim()}
+                        </div>
+                      ) : null}
                       <div className={styles.taskMeta}>
-                        <span>👤 {t.assignedToName || 'Sem dono'}</span>
-                        {t.dueDate && <span>📅 {t.dueDate}</span>}
+                        <span>👤 {t.assignedToName || 'Sem responsável'}</span>
                       </div>
                       <div className={styles.taskActions}>
                         {t.boardStatus !== 'done' ? (
@@ -756,7 +1026,7 @@ export function InaraWorkspace({
                               void handleTaskPatch(
                                 t,
                                 { boardStatus: 'done' },
-                                `Tarefa #${String(t.seqId).padStart(4, '0')} concluída (+${t.xpReward} XP)!`
+                                `Tarefa #${String(t.seqId).padStart(4, '0')} concluída!`
                               )
                             }
                           >
@@ -767,11 +1037,7 @@ export function InaraWorkspace({
                             type="button"
                             className={styles.miniBtn}
                             onClick={() =>
-                              void handleTaskPatch(
-                                t,
-                                { boardStatus: 'todo' },
-                                'Tarefa reaberta e XP revertido.'
-                              )
+                              void handleTaskPatch(t, { boardStatus: 'todo' }, 'Tarefa reaberta.')
                             }
                           >
                             Reabrir
@@ -795,21 +1061,17 @@ export function InaraWorkspace({
                             void handleTaskPatch(
                               t,
                               { reassignFair: true },
-                              'Reatribuída via Round-Robin!'
+                              'Responsável redistribuído!'
                             )
                           }
                         >
-                          Reatribuir
+                          Redistribuir
                         </button>
                         <button
                           type="button"
                           className={styles.miniBtn}
                           onClick={() =>
-                            void handleTaskPatch(
-                              t,
-                              { isArchived: true },
-                              'Tarefa arquivada.'
-                            )
+                            void handleTaskPatch(t, { isArchived: true }, 'Tarefa arquivada.')
                           }
                         >
                           Arquivar
@@ -830,152 +1092,252 @@ export function InaraWorkspace({
             <span>
               <ShoppingCart size={16} aria-hidden="true" /> Lista de Compras
             </span>
-            <Button size="sm" variant="ghost" onClick={() => void handleClearCheckedShopping()}>
-              Limpar marcados
-            </Button>
+            <div className={styles.inlineActions}>
+              {checkedShoppingItems.length > 0 && !isResident && (
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    if (checkedEstimatedCents > 0 && !checkoutAmount) {
+                      setCheckoutAmount(
+                        (checkedEstimatedCents / 100).toFixed(2).replace('.', ',')
+                      );
+                    }
+                    setCheckoutOpen((v) => !v);
+                  }}
+                >
+                  Finalizar compra / Lançar em Finanças ({checkedShoppingItems.length})
+                </Button>
+              )}
+              {checkedShoppingItems.length > 0 && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => void handleClearCheckedShopping()}
+                >
+                  Limpar marcados
+                </Button>
+              )}
+            </div>
           </h2>
 
-          <form className={styles.formRow} onSubmit={(e) => void handleAddShopping(e)}>
-            <div className={styles.field}>
-              <label className={styles.fieldLabel}>Item</label>
-              <input
-                className={styles.input}
-                value={shopName}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setShopName(val);
-                  if (!val.trim()) {
-                    setShopSuggestions([]);
-                    return;
-                  }
-                  const endpoint = isResident
-                    ? `/api/inara/morador/catalog/shopping?q=${encodeURIComponent(val.trim())}`
-                    : `/api/catalogs/shopping?q=${encodeURIComponent(val.trim())}`;
-                  void fetch(endpoint)
-                    .then((r) => r.json())
-                    .then((j: { ok?: boolean; items?: typeof shopSuggestions }) => {
-                      if (j.ok && Array.isArray(j.items)) {
-                        setShopSuggestions(j.items.slice(0, 6));
-                      }
-                    })
-                    .catch(() => {});
-                }}
-                placeholder="Ex.: Café, Detergente..."
-                required
-              />
-              {shopSuggestions.length > 0 ? (
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
-                  {shopSuggestions.map((s) => (
-                    <button
-                      key={s.id}
-                      type="button"
-                      onClick={() => {
-                        setShopName(s.name);
-                        setShopCat(s.shoppingCategory);
-                        if (!shopQty.trim()) setShopQty(`1 ${s.defaultUnit}`);
-                        setShopSuggestions([]);
-                      }}
-                      style={{ fontSize: '0.75rem', padding: '3px 8px', borderRadius: 999, border: '1px solid var(--border-subtle)', background: 'var(--bg-subtle)', color: 'var(--text)', cursor: 'pointer' }}
-                    >
-                      {s.name} ({s.shoppingCategory})
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-            <div className={styles.field} style={{ maxWidth: 130 }}>
-              <label className={styles.fieldLabel}>Categoria</label>
-              <select
-                className={styles.select}
-                value={shopCat}
-                onChange={(e) => setShopCat(e.target.value)}
-              >
-                <option value="mercado">Mercado</option>
-                <option value="limpeza">Limpeza</option>
-                <option value="hortifruti">Hortifruti</option>
-                <option value="pets">Pets</option>
-                <option value="farmacia">Farmácia</option>
-                <option value="casa">Casa</option>
-              </select>
-            </div>
-            <div className={styles.field} style={{ maxWidth: 110 }}>
-              <label className={styles.fieldLabel}>Urgência</label>
-              <select
-                className={styles.select}
-                value={shopUrgency}
-                onChange={(e) =>
-                  setShopUrgency(e.target.value as 'Alta' | 'Normal' | 'Baixa')
+          <form className={styles.quickShopBar} onSubmit={(e) => void handleQuickAddShopping(e)}>
+            <input
+              className={styles.quickShopInput}
+              value={shopQuickLine}
+              onChange={(e) => {
+                const val = e.target.value;
+                setShopQuickLine(val);
+                if (!val.trim() || val.includes(',')) {
+                  setShopSuggestions([]);
+                  return;
                 }
-              >
-                <option value="Alta">Alta</option>
-                <option value="Normal">Normal</option>
-                <option value="Baixa">Baixa</option>
-              </select>
-            </div>
-            <div className={styles.field} style={{ maxWidth: 110 }}>
-              <label className={styles.fieldLabel}>Qtd.</label>
-              <input
-                className={styles.input}
-                value={shopQty}
-                onChange={(e) => setShopQty(e.target.value)}
-                placeholder="2 un"
-              />
-            </div>
-            <Button type="submit" size="sm">
-              Adicionar
+                const endpoint = isResident
+                  ? `/api/inara/morador/catalog/shopping?q=${encodeURIComponent(val.trim())}`
+                  : `/api/catalogs/shopping?q=${encodeURIComponent(val.trim())}`;
+                void fetch(endpoint)
+                  .then((r) => r.json())
+                  .then((j: { ok?: boolean; items?: typeof shopSuggestions }) => {
+                    if (j.ok && Array.isArray(j.items)) {
+                      setShopSuggestions(j.items.slice(0, 6));
+                    }
+                  })
+                  .catch(() => {});
+              }}
+              placeholder="Adicionar item... (dica: separe por vírgula, ex.: leite, ovos, café)"
+              disabled={shopSubmitting}
+            />
+            <Button type="submit" size="sm" disabled={shopSubmitting || !shopQuickLine.trim()}>
+              <Plus size={16} aria-hidden="true" />
             </Button>
           </form>
 
-          {data.shopping.map((item) => (
-            <div key={item.id} className={styles.listItem}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={item.isChecked}
-                  onChange={() => void handleToggleShopping(item)}
-                />
-                <span
-                  style={{
-                    textDecoration: item.isChecked ? 'line-through' : 'none',
-                    opacity: item.isChecked ? 0.6 : 1,
-                  }}
+          {shopSuggestions.length > 0 && (
+            <div className={styles.chipRow}>
+              {shopSuggestions.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  className={styles.miniBtn}
+                  onClick={() => void handleQuickPickSuggestion(s)}
                 >
-                  <strong>{item.name}</strong>
-                  {item.quantity ? ` (${item.quantity})` : ''} · {item.category}
-                </span>
-              </label>
-              <span
-                className={
-                  item.urgency === 'Alta'
-                    ? styles.urgencyAlta
-                    : item.urgency === 'Baixa'
-                      ? styles.urgencyBaixa
-                      : styles.urgencyNormal
-                }
-              >
-                {item.urgency}
-              </span>
+                  + {s.name} ({SHOPPING_CAT_LABELS[s.shoppingCategory] ?? s.shoppingCategory})
+                </button>
+              ))}
             </div>
-          ))}
+          )}
+
+          {checkoutOpen && !isResident && (
+            <form
+              className={styles.checkoutBox}
+              onSubmit={(e) => void handleCheckoutShoppingToFinances(e)}
+            >
+              <strong>Lançar compra em Finanças da Casa</strong>
+              <div className={styles.formRow}>
+                <div className={styles.field}>
+                  <label className={styles.fieldLabel}>Descrição</label>
+                  <input
+                    className={styles.input}
+                    value={checkoutDesc}
+                    onChange={(e) => setCheckoutDesc(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className={styles.field} style={{ maxWidth: 150 }}>
+                  <label className={styles.fieldLabel}>Total pago (R$)</label>
+                  <input
+                    className={styles.input}
+                    value={checkoutAmount}
+                    onChange={(e) => setCheckoutAmount(e.target.value)}
+                    placeholder="145,80"
+                    required
+                  />
+                </div>
+                <Button type="submit" size="sm">
+                  <Check size={14} aria-hidden="true" /> Confirmar lançamento
+                </Button>
+              </div>
+              <div className={styles.inlineActions}>
+                <label className={styles.checkLabel}>
+                  <input
+                    type="checkbox"
+                    checked={checkoutMirror}
+                    onChange={(e) => setCheckoutMirror(e.target.checked)}
+                  />
+                  Espelhar minha cota no meu Finanças pessoal
+                </label>
+                <label className={styles.checkLabel}>
+                  <input
+                    type="checkbox"
+                    checked={checkoutClear}
+                    onChange={(e) => setCheckoutClear(e.target.checked)}
+                  />
+                  Limpar itens marcados após lançar
+                </label>
+              </div>
+            </form>
+          )}
+
+          {data.shopping.length === 0 ? (
+            <p className={styles.subtitle}>
+              Lista vazia. Digite acima e aperte Enter para adicionar rapidamente.
+            </p>
+          ) : (
+            <div className={styles.stackList}>
+              {data.shopping.map((item) => (
+                <div key={item.id} className={styles.listItemCol}>
+                  <div className={styles.listItemRow}>
+                    <label className={styles.checkLabel}>
+                      <input
+                        type="checkbox"
+                        checked={item.isChecked}
+                        onChange={() => void handleToggleShopping(item)}
+                      />
+                      <span
+                        style={{
+                          textDecoration: item.isChecked ? 'line-through' : 'none',
+                          opacity: item.isChecked ? 0.6 : 1,
+                        }}
+                      >
+                        <strong>{item.name}</strong>
+                        {item.quantity ? ` (${item.quantity})` : ''} ·{' '}
+                        {SHOPPING_CAT_LABELS[item.category] ?? item.category}
+                      </span>
+                    </label>
+                    <div className={styles.inlineActions}>
+                      {item.urgency !== 'Normal' && (
+                        <span
+                          className={
+                            item.urgency === 'Alta' ? styles.urgencyAlta : styles.urgencyBaixa
+                          }
+                        >
+                          {item.urgency}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        className={styles.miniBtn}
+                        onClick={() => startEditShoppingItem(item)}
+                      >
+                        {editingShopId === item.id ? 'Fechar' : 'Detalhes'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {editingShopId === item.id && (
+                    <div className={styles.quickShopEditBox}>
+                      <input
+                        className={styles.input}
+                        style={{ maxWidth: 110 }}
+                        value={editShopQty}
+                        onChange={(e) => setEditShopQty(e.target.value)}
+                        placeholder="Qtd. (ex: 2 un)"
+                      />
+                      <select
+                        className={styles.select}
+                        style={{ maxWidth: 130 }}
+                        value={editShopCat}
+                        onChange={(e) => setEditShopCat(e.target.value)}
+                      >
+                        {Object.entries(SHOPPING_CAT_LABELS).map(([k, lbl]) => (
+                          <option key={k} value={k}>
+                            {lbl}
+                          </option>
+                        ))}
+                      </select>
+                      {!isResident && (
+                        <>
+                          <select
+                            className={styles.select}
+                            style={{ maxWidth: 110 }}
+                            value={editShopUrgency}
+                            onChange={(e) =>
+                              setEditShopUrgency(e.target.value as 'Alta' | 'Normal' | 'Baixa')
+                            }
+                          >
+                            <option value="Alta">Alta</option>
+                            <option value="Normal">Normal</option>
+                            <option value="Baixa">Baixa</option>
+                          </select>
+                          <input
+                            className={styles.input}
+                            style={{ maxWidth: 115 }}
+                            value={editShopPrice}
+                            onChange={(e) => setEditShopPrice(e.target.value)}
+                            placeholder="Preço R$"
+                          />
+                        </>
+                      )}
+                      <Button
+                        size="sm"
+                        onClick={() => void handleSaveShoppingDetails(item)}
+                      >
+                        Salvar
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
         </section>
       )}
 
-      {data && tab === 'settlement' && !isResident && (
+      {data && tab === 'finances' && !isResident && (
         <>
           <div className={styles.twoCol}>
             <section className={styles.sectionCard}>
               <h2 className={styles.sectionTitle}>
                 <span>
-                  <Coins size={16} aria-hidden="true" /> Quem deve para quem
+                  <Coins size={16} aria-hidden="true" /> Quem paga o quê
                 </span>
                 {data.settlement.totalPendingCents > 0 && (
                   <Button size="sm" onClick={() => void handleSettleExpenses()}>
-                    Fechar mês / Quitar pendentes
+                    Fechar mês / Quitar
                   </Button>
                 )}
               </h2>
               {data.settlement.transfers.length === 0 ? (
-                <p className={styles.subtitle}>Tudo quitado na casa!</p>
+                <p className={styles.subtitle}>Tudo quitado entre os moradores!</p>
               ) : (
                 data.settlement.transfers.map((tr, i) => (
                   <div key={i} className={styles.transferRow}>
@@ -986,7 +1348,7 @@ export function InaraWorkspace({
                   </div>
                 ))
               )}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
+              <div className={styles.stackList}>
                 {data.settlement.balances.map((b) => (
                   <div key={b.userId} className={styles.leaderboardRow}>
                     <span>{b.displayName}</span>
@@ -1001,49 +1363,50 @@ export function InaraWorkspace({
 
             <section className={styles.sectionCard}>
               <h2 className={styles.sectionTitle}>Lançar despesa da casa</h2>
-              <form className={styles.formRow} onSubmit={(e) => void handleAddExpense(e)}>
-                <div className={styles.field}>
-                  <label className={styles.fieldLabel}>Descrição</label>
-                  <input
-                    className={styles.input}
-                    value={expDesc}
-                    onChange={(e) => setExpDesc(e.target.value)}
-                    placeholder="Ex.: Mercado da semana"
-                    required
-                  />
-                </div>
-                <div className={styles.field} style={{ maxWidth: 140 }}>
-                  <label className={styles.fieldLabel}>Valor (R$)</label>
-                  <input
-                    className={styles.input}
-                    value={expAmount}
-                    onChange={(e) => setExpAmount(e.target.value)}
-                    placeholder="125,90"
-                    required
-                  />
-                </div>
-                <div className={styles.field} style={{ maxWidth: 140 }}>
-                  <label className={styles.fieldLabel}>Tipo</label>
-                  <select
-                    className={styles.select}
-                    value={expType}
-                    onChange={(e) =>
-                      setExpType(e.target.value as 'collective' | 'individual')
-                    }
-                  >
-                    <option value="collective">Coletiva</option>
-                    <option value="individual">Individual</option>
-                  </select>
-                </div>
-                {expType === 'individual' && (
+              <form className={styles.stackList} onSubmit={(e) => void handleAddExpense(e)}>
+                <div className={styles.formRow}>
                   <div className={styles.field}>
-                    <label className={styles.fieldLabel}>Para quem?</label>
+                    <label className={styles.fieldLabel}>Descrição</label>
+                    <input
+                      className={styles.input}
+                      value={expDesc}
+                      onChange={(e) => setExpDesc(e.target.value)}
+                      placeholder="Ex.: Mercado da semana"
+                      required
+                    />
+                  </div>
+                  <div className={styles.field} style={{ maxWidth: 130 }}>
+                    <label className={styles.fieldLabel}>Valor (R$)</label>
+                    <input
+                      className={styles.input}
+                      value={expAmount}
+                      onChange={(e) => setExpAmount(e.target.value)}
+                      placeholder="125,90"
+                      required
+                    />
+                  </div>
+                </div>
+                <div className={styles.formRow}>
+                  <div className={styles.field} style={{ maxWidth: 135 }}>
+                    <label className={styles.fieldLabel}>Divisão</label>
                     <select
                       className={styles.select}
-                      value={expBeneficiary}
-                      onChange={(e) => setExpBeneficiary(e.target.value)}
+                      value={expType}
+                      onChange={(e) =>
+                        setExpType(e.target.value as 'collective' | 'individual')
+                      }
                     >
-                      <option value="">Selecione...</option>
+                      <option value="collective">Coletiva (igual)</option>
+                      <option value="individual">Individual</option>
+                    </select>
+                  </div>
+                  <div className={styles.field} style={{ maxWidth: 145 }}>
+                    <label className={styles.fieldLabel}>Quem pagou</label>
+                    <select
+                      className={styles.select}
+                      value={expPaidBy}
+                      onChange={(e) => setExpPaidBy(e.target.value)}
+                    >
                       {data.residentStats.map((r) => (
                         <option key={r.userId} value={r.userId}>
                           {r.displayName}
@@ -1051,364 +1414,352 @@ export function InaraWorkspace({
                       ))}
                     </select>
                   </div>
-                )}
-                <Button type="submit" size="sm">
-                  Lançar
-                </Button>
+                  <div className={styles.field} style={{ maxWidth: 130 }}>
+                    <label className={styles.fieldLabel}>Categoria</label>
+                    <select
+                      className={styles.select}
+                      value={expCategory}
+                      onChange={(e) => setExpCategory(e.target.value)}
+                    >
+                      <option value="casa">Casa</option>
+                      <option value="mercado">Mercado</option>
+                      <option value="contas">Contas</option>
+                      <option value="limpeza">Limpeza</option>
+                      <option value="pets">Pets</option>
+                    </select>
+                  </div>
+                  {expType === 'individual' && (
+                    <div className={styles.field}>
+                      <label className={styles.fieldLabel}>Para quem?</label>
+                      <select
+                        className={styles.select}
+                        value={expBeneficiary}
+                        onChange={(e) => setExpBeneficiary(e.target.value)}
+                      >
+                        <option value="">Selecione...</option>
+                        {data.residentStats.map((r) => (
+                          <option key={r.userId} value={r.userId}>
+                            {r.displayName}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                </div>
+                <label className={styles.checkLabel}>
+                  <input
+                    type="checkbox"
+                    checked={expMirrorFinance}
+                    onChange={(e) => setExpMirrorFinance(e.target.checked)}
+                  />
+                  Espelhar minha cota no meu Finanças pessoal
+                </label>
+                <div>
+                  <Button type="submit" size="sm">
+                    Lançar despesa
+                  </Button>
+                </div>
               </form>
             </section>
           </div>
 
           <section className={styles.sectionCard}>
-            <h2 className={styles.sectionTitle}>Histórico de Despesas</h2>
-            {data.expenses.map((exp) => (
-              <div key={exp.id} className={styles.listItem}>
-                <div>
-                  <strong>{exp.description}</strong>
-                  <div className={styles.subtitle}>
-                    Pago por {exp.paidByName} · {exp.expenseDate} ·{' '}
-                    {exp.expenseType === 'collective' ? 'Coletiva' : `Para ${exp.beneficiaryName || 'individual'}`}
+            <h2 className={styles.sectionTitle}>
+              <span>Contas da casa a vencer (Finanças do Hub)</span>
+              <Link href="/financas" className={styles.inlineLink}>
+                Abrir Finanças →
+              </Link>
+            </h2>
+            {(data.householdBills?.recurring.length ?? 0) === 0 &&
+            (data.householdBills?.pendingTransactions.length ?? 0) === 0 ? (
+              <p className={styles.subtitle}>
+                Nenhuma conta fixa ou lançamento pendente marcado como &ldquo;Casa&rdquo; no seu
+                módulo Finanças.
+              </p>
+            ) : (
+              <div className={styles.stackList}>
+                {(data.householdBills?.recurring ?? []).map((b) => (
+                  <div key={b.id} className={styles.listItem}>
+                    <div>
+                      <strong>{b.title}</strong>
+                      <div className={styles.subtitle}>
+                        Conta fixa · vence todo dia {b.dueDay} · {b.category}
+                      </div>
+                    </div>
+                    <strong>{formatCentsToBrl(b.amountCents)}</strong>
+                  </div>
+                ))}
+                {(data.householdBills?.pendingTransactions ?? []).map((tx) => (
+                  <div key={tx.id} className={styles.listItem}>
+                    <div>
+                      <strong>{tx.title}</strong>
+                      <div className={styles.subtitle}>
+                        Pendente em {tx.txDate} · {tx.category}
+                      </div>
+                    </div>
+                    <strong>{formatCentsToBrl(tx.amountCents)}</strong>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className={styles.sectionCard}>
+            <h2 className={styles.sectionTitle}>Histórico de Despesas da Casa</h2>
+            {data.expenses.length === 0 ? (
+              <p className={styles.subtitle}>Nenhuma despesa registrada ainda.</p>
+            ) : (
+              data.expenses.map((exp) => (
+                <div key={exp.id} className={styles.listItem}>
+                  <div>
+                    <strong>{exp.description}</strong>
+                    <div className={styles.subtitle}>
+                      Pago por {exp.paidByName} · {exp.expenseDate} ·{' '}
+                      {exp.expenseType === 'collective'
+                        ? 'Coletiva'
+                        : `Para ${exp.beneficiaryName || 'individual'}`}
+                    </div>
+                  </div>
+                  <div className={styles.inlineActions}>
+                    <strong>{formatCentsToBrl(exp.amountCents)}</strong>
+                    <span
+                      className={
+                        exp.status === 'settled' ? styles.urgencyBaixa : styles.urgencyNormal
+                      }
+                    >
+                      {exp.status === 'settled' ? 'Quitada' : 'Pendente'}
+                    </span>
                   </div>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <strong>{formatCentsToBrl(exp.amountCents)}</strong>
-                  <span className={exp.status === 'settled' ? styles.urgencyBaixa : styles.urgencyNormal}>
-                    {exp.status === 'settled' ? 'Quitada' : 'Pendente'}
-                  </span>
-                </div>
-              </div>
-            ))}
+              ))
+            )}
           </section>
         </>
       )}
 
-      {data && tab === 'mural' && (
+      {data && tab === 'journal' && (
         <section className={styles.sectionCard}>
           <h2 className={styles.sectionTitle}>
             <span>
-              <StickyNote size={16} aria-hidden="true" /> Mural da Casa
+              <Newspaper size={16} aria-hidden="true" /> Jornal da Casa
             </span>
+            {!isResident && (
+              <Button
+                size="sm"
+                disabled={generatingJournal}
+                onClick={() => void handleGenerateTodayJournal()}
+              >
+                <Sparkles size={14} aria-hidden="true" />
+                <span>{generatingJournal ? 'Gerando...' : 'Gerar edição de hoje'}</span>
+              </Button>
+            )}
           </h2>
+
+          <div className={styles.tabBar}>
+            {(
+              [
+                ['all', 'Tudo'],
+                ['reports', 'Relatório Diário'],
+                ['notices', 'Avisos'],
+              ] as const
+            ).map(([k, lbl]) => (
+              <button
+                key={k}
+                type="button"
+                className={`${styles.tabBtn} ${journalFilter === k ? styles.tabBtnActive : ''}`}
+                onClick={() => setJournalFilter(k)}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+
           <form className={styles.formRow} onSubmit={(e) => void handleAddNote(e)}>
             <div className={styles.field} style={{ maxWidth: 220 }}>
-              <label className={styles.fieldLabel}>Título</label>
+              <label className={styles.fieldLabel}>Título do aviso</label>
               <input
                 className={styles.input}
                 value={noteTitle}
                 onChange={(e) => setNoteTitle(e.target.value)}
-                placeholder="Ex.: Aviso importante"
+                placeholder="Ex.: Entrega amanhã"
               />
             </div>
             <div className={styles.field}>
-              <label className={styles.fieldLabel}>Recado</label>
+              <label className={styles.fieldLabel}>Publicar aviso no Jornal</label>
               <input
                 className={styles.input}
                 value={noteBody}
                 onChange={(e) => setNoteBody(e.target.value)}
-                placeholder="Escreva um recado para todos..."
+                placeholder="Escreva um recado para todos os moradores..."
                 required
               />
             </div>
             <Button type="submit" size="sm">
-              Fixar no Mural
+              <Pin size={14} aria-hidden="true" /> Publicar
             </Button>
           </form>
 
-          {data.notes.map((n) => (
-            <div key={n.id} className={styles.listItem}>
-              <div>
-                <strong>{n.title || 'Recado'}</strong>
-                <div className={styles.subtitle}>{n.body}</div>
-              </div>
-              <span className={styles.statHint}>{n.authorName}</span>
+          {journalTimeline.length === 0 ? (
+            <p className={styles.subtitle}>
+              Nenhuma edição ou aviso publicado ainda. Gere a edição de hoje ou deixe um recado
+              acima.
+            </p>
+          ) : (
+            <div className={styles.stackList}>
+              {journalTimeline.map((entry) =>
+                entry.kind === 'report' ? (
+                  <article key={`rep-${entry.id}`} className={styles.journalBox}>
+                    <div className={styles.listItemRow} style={{ marginBottom: 6 }}>
+                      <span className={styles.journalMetaBadge}>Relatório Diário da Inara</span>
+                      <span className={styles.statHint}>{entry.dateLabel}</span>
+                    </div>
+                    <div>{entry.content}</div>
+                  </article>
+                ) : (
+                  <article key={`not-${entry.id}`} className={styles.listItem}>
+                    <div>
+                      <div className={styles.inlineActions} style={{ marginBottom: 4 }}>
+                        <span className={styles.journalMetaBadge}>Aviso</span>
+                        <strong>{entry.title}</strong>
+                      </div>
+                      <div className={styles.subtitle}>{entry.body}</div>
+                    </div>
+                    <span className={styles.statHint}>{entry.authorName}</span>
+                  </article>
+                )
+              )}
             </div>
-          ))}
+          )}
         </section>
       )}
 
-      {data && tab === 'config' && (
-        <>
-          <section className={styles.sectionCard}>
-            <h2 className={styles.sectionTitle}>
-              <span>
-                <Bot size={16} aria-hidden="true" /> Vincular meu Telegram
-              </span>
-              <Button size="sm" onClick={() => void handleGenerateLinkCode()}>
-                Gerar código /vincular
-              </Button>
-            </h2>
-            <p className={styles.subtitle}>
-              Gere um código temporário (10 min) e envie <code>/vincular CODIGO</code> no chat da
-              Inara no Telegram.
-            </p>
-            {linkCode && (
-              <div className={styles.codeBox}>/vincular {linkCode.code}</div>
-            )}
-            <div className={styles.availabilityGrid}>
-              {data.residentStats.map((r) => (
-                <div key={r.userId} className={styles.availChip}>
-                  <CheckCircle2 size={14} aria-hidden="true" />
-                  <strong>{r.displayName}</strong>
-                  <span>
-                    {r.telegramLinked
-                      ? `Vinculado (${r.telegramUsername || 'Telegram'})`
-                      : 'Não vinculado'}
-                  </span>
+      {data && tab === 'horarios' && isResident && (
+        <section className={styles.sectionCard}>
+          <h2 className={styles.sectionTitle}>
+            <span>
+              <Clock size={16} aria-hidden="true" /> Meus Horários
+            </span>
+          </h2>
+          <p className={styles.subtitle}>
+            Informe quando você está dormindo, trabalhando ou estudando para a Inara respeitar seus
+            horários e distribuir tarefas com justiça.
+          </p>
+          <form className={styles.formRow} onSubmit={(e) => void handleAddResidentSchedule(e)}>
+            <div className={styles.field} style={{ maxWidth: 140 }}>
+              <label className={styles.fieldLabel}>Tipo</label>
+              <select
+                className={styles.select}
+                value={schedType}
+                onChange={(e) =>
+                  setSchedType(e.target.value as 'sleep' | 'work' | 'study' | 'busy')
+                }
+              >
+                <option value="work">Trabalho</option>
+                <option value="sleep">Sono</option>
+                <option value="study">Estudo</option>
+                <option value="busy">Ocupado</option>
+              </select>
+            </div>
+            <div className={styles.field}>
+              <label className={styles.fieldLabel}>Rótulo</label>
+              <input
+                className={styles.input}
+                value={schedLabel}
+                onChange={(e) => setSchedLabel(e.target.value)}
+                placeholder="Ex.: Expediente"
+              />
+            </div>
+            <div className={styles.field} style={{ maxWidth: 110 }}>
+              <label className={styles.fieldLabel}>Início</label>
+              <input
+                className={styles.input}
+                type="time"
+                value={schedStart}
+                onChange={(e) => setSchedStart(e.target.value)}
+              />
+            </div>
+            <div className={styles.field} style={{ maxWidth: 110 }}>
+              <label className={styles.fieldLabel}>Fim</label>
+              <input
+                className={styles.input}
+                type="time"
+                value={schedEnd}
+                onChange={(e) => setSchedEnd(e.target.value)}
+              />
+            </div>
+            <div className={styles.field} style={{ minWidth: '100%' }}>
+              <span className={styles.fieldLabel}>Dias</span>
+              <div className={styles.chipRow}>
+                {DOW_SHORT.map((lbl, idx) => (
+                  <button
+                    key={lbl}
+                    type="button"
+                    className={`${styles.miniBtn} ${schedDays.includes(idx) ? styles.miniBtnPrimary : ''}`}
+                    onClick={() =>
+                      setSchedDays((prev) =>
+                        prev.includes(idx)
+                          ? prev.length > 1
+                            ? prev.filter((d) => d !== idx)
+                            : prev
+                          : [...prev, idx].sort()
+                      )
+                    }
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <Button type="submit" size="sm" disabled={availBusy}>
+              Adicionar horário
+            </Button>
+          </form>
+
+          {resSchedules.length === 0 ? (
+            <p className={styles.subtitle}>Nenhum bloco de horário cadastrado ainda.</p>
+          ) : (
+            <div className={styles.stackList}>
+              {resSchedules.map((sc, i) => (
+                <div key={sc.id ?? i} className={styles.listItem}>
+                  <div>
+                    <strong>{sc.label}</strong> ({sc.startHhmm}–{sc.endHhmm})
+                    <div className={styles.subtitle}>
+                      {sc.daysOfWeek.map((d) => DOW_SHORT[d]).join(', ')}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className={styles.miniBtn}
+                    onClick={async () => {
+                      const next = resSchedules.filter((_, idx) => idx !== i);
+                      await fetch('/api/inara/morador/availability', {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ schedules: next }),
+                      });
+                      await loadResidentAvailability();
+                    }}
+                  >
+                    <Trash2 size={12} aria-hidden="true" />
+                  </button>
                 </div>
               ))}
             </div>
-          </section>
-
-          {!isResident && (
-            <>
-              <section className={styles.sectionCard}>
-                <h2 className={styles.sectionTitle}>Persona & Regras da Casa</h2>
-                <form
-                  style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
-                  onSubmit={(e) => void handleSaveSettings(e)}
-                >
-                  <div className={styles.formRow}>
-                    <div className={styles.field}>
-                      <label className={styles.fieldLabel}>Modo de Persona</label>
-                      <select
-                        className={styles.select}
-                        value={settingsForm.personaMode}
-                        onChange={(e) =>
-                          setSettingsForm((p) => ({
-                            ...p,
-                            personaMode: e.target.value as HouseSettings['personaMode'],
-                          }))
-                        }
-                      >
-                        <option value="acolhedora">Acolhedora</option>
-                        <option value="sindica">Síndica</option>
-                        <option value="relutante">Relutante (baixa energia)</option>
-                      </select>
-                    </div>
-                    <div className={styles.field}>
-                      <label className={styles.fieldLabel}>
-                        Termostato de Sarcasmo ({settingsForm.sarcasmLevel}/3)
-                      </label>
-                      <input
-                        className={styles.input}
-                        type="range"
-                        min={0}
-                        max={3}
-                        value={settingsForm.sarcasmLevel}
-                        onChange={(e) =>
-                          setSettingsForm((p) => ({
-                            ...p,
-                            sarcasmLevel: Number(e.target.value),
-                          }))
-                        }
-                      />
-                    </div>
-                    <div className={styles.field}>
-                      <label className={styles.fieldLabel}>Ociosidade (min)</label>
-                      <input
-                        className={styles.input}
-                        type="number"
-                        min={30}
-                        max={1440}
-                        value={settingsForm.idleTimeMin}
-                        onChange={(e) =>
-                          setSettingsForm((p) => ({
-                            ...p,
-                            idleTimeMin: Number(e.target.value),
-                          }))
-                        }
-                      />
-                    </div>
-                  </div>
-
-                  <div className={styles.field}>
-                    <label className={styles.fieldLabel}>Endereço da Casa</label>
-                    <input
-                      className={styles.input}
-                      value={settingsForm.houseAddress}
-                      onChange={(e) =>
-                        setSettingsForm((p) => ({ ...p, houseAddress: e.target.value }))
-                      }
-                    />
-                  </div>
-                  <div className={styles.field}>
-                    <label className={styles.fieldLabel}>Regras da Casa</label>
-                    <textarea
-                      className={styles.textarea}
-                      value={settingsForm.houseRules}
-                      onChange={(e) =>
-                        setSettingsForm((p) => ({ ...p, houseRules: e.target.value }))
-                      }
-                    />
-                  </div>
-                  <div>
-                    <Button type="submit" size="sm">
-                      Salvar configurações
-                    </Button>
-                  </div>
-                </form>
-              </section>
-
-              <div className={styles.twoCol}>
-                <section className={styles.sectionCard}>
-                  <h2 className={styles.sectionTitle}>Atalhos Rápidos (!wifi, !pix...)</h2>
-                  <form className={styles.formRow} onSubmit={(e) => void handleAddShortcut(e)}>
-                    <div className={styles.field} style={{ maxWidth: 120 }}>
-                      <label className={styles.fieldLabel}>Comando</label>
-                      <input
-                        className={styles.input}
-                        value={shortcutCmd}
-                        onChange={(e) => setShortcutCmd(e.target.value)}
-                        placeholder="!wifi"
-                        required
-                      />
-                    </div>
-                    <div className={styles.field}>
-                      <label className={styles.fieldLabel}>Título</label>
-                      <input
-                        className={styles.input}
-                        value={shortcutTitle}
-                        onChange={(e) => setShortcutTitle(e.target.value)}
-                        placeholder="Wi-Fi da Casa"
-                      />
-                    </div>
-                    <div className={styles.field} style={{ minWidth: '100%' }}>
-                      <label className={styles.fieldLabel}>Resposta</label>
-                      <input
-                        className={styles.input}
-                        value={shortcutResp}
-                        onChange={(e) => setShortcutResp(e.target.value)}
-                        placeholder="Rede: ... / Senha: ..."
-                        required
-                      />
-                    </div>
-                    <Button type="submit" size="sm">
-                      Salvar atalho
-                    </Button>
-                  </form>
-
-                  {data.shortcuts.map((s) => (
-                    <div key={s.id} className={styles.listItem}>
-                      <div>
-                        <code>{s.command}</code> · <strong>{s.title}</strong>
-                        <div className={styles.subtitle}>{s.responseText}</div>
-                      </div>
-                      <button
-                        type="button"
-                        className={styles.miniBtn}
-                        onClick={() =>
-                          void fetch(`/api/inara/shortcuts?id=${encodeURIComponent(s.id)}`, {
-                            method: 'DELETE',
-                          }).then(() => loadAll())
-                        }
-                      >
-                        <Trash2 size={13} aria-hidden="true" />
-                      </button>
-                    </div>
-                  ))}
-                </section>
-
-                <section className={styles.sectionCard}>
-                  <h2 className={styles.sectionTitle}>Rotinas Automáticas (Cron)</h2>
-                  <form
-                    className={styles.formRow}
-                    onSubmit={async (e) => {
-                      e.preventDefault();
-                      if (!customRoutineName.trim()) return;
-                      const res = await fetch('/api/inara/routines', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                          name: customRoutineName.trim(),
-                          scheduleHhmm: customRoutineHhmm,
-                          daysOfWeek: [0, 1, 2, 3, 4, 5, 6],
-                        }),
-                      });
-                      if (res.ok) {
-                        setCustomRoutineName('');
-                        notify('Rotina customizada criada!');
-                        void loadAll();
-                      }
-                    }}
-                  >
-                    <div className={styles.field}>
-                      <label className={styles.fieldLabel}>Nova rotina customizada</label>
-                      <input
-                        className={styles.input}
-                        value={customRoutineName}
-                        onChange={(e) => setCustomRoutineName(e.target.value)}
-                        placeholder="Ex.: Colocar lixo na rua"
-                      />
-                    </div>
-                    <div className={styles.field} style={{ maxWidth: 110 }}>
-                      <label className={styles.fieldLabel}>Horário BRT</label>
-                      <input
-                        className={styles.input}
-                        type="time"
-                        value={customRoutineHhmm}
-                        onChange={(e) => setCustomRoutineHhmm(e.target.value)}
-                      />
-                    </div>
-                    <Button type="submit" size="sm">
-                      Criar rotina
-                    </Button>
-                  </form>
-
-                  {data.routines.map((rt) => (
-                    <div key={rt.id} className={styles.listItem}>
-                      <div>
-                        <strong>{rt.name}</strong>
-                        <div className={styles.subtitle}>
-                          {rt.scheduleHhmm ? `Horário: ${rt.scheduleHhmm} BRT` : 'Intervalo'} ·{' '}
-                          {rt.isActive ? 'Ativa' : 'Pausada'}
-                        </div>
-                      </div>
-                      <div style={{ display: 'flex', gap: 6 }}>
-                        <button
-                          type="button"
-                          className={styles.miniBtn}
-                          onClick={() => void handleToggleRoutine(rt.routineKey, rt.isActive)}
-                        >
-                          {rt.isActive ? 'Pausar' : 'Ativar'}
-                        </button>
-                        <button
-                          type="button"
-                          className={`${styles.miniBtn} ${styles.miniBtnPrimary}`}
-                          onClick={() => void handleRunRoutineNow(rt.routineKey)}
-                        >
-                          <Play size={11} aria-hidden="true" /> Executar agora
-                        </button>
-                        {rt.routineKey.startsWith('custom_') && (
-                          <button
-                            type="button"
-                            className={styles.miniBtn}
-                            onClick={() =>
-                              void fetch(
-                                `/api/inara/routines?key=${encodeURIComponent(rt.routineKey)}`,
-                                { method: 'DELETE' }
-                              ).then(() => loadAll())
-                            }
-                          >
-                            <Trash2 size={11} aria-hidden="true" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </section>
-              </div>
-            </>
           )}
-        </>
+        </section>
       )}
 
-      {data && tab === 'pantry' && (
-        <InaraPantryPanel isResident={isResident} onNotify={notify} />
+      {data && tab === 'settings' && (
+        <InaraSettingsPanel
+          isResident={isResident}
+          onNotify={notify}
+          onDataChanged={() => void loadAll()}
+        />
       )}
 
-      {data && tab === 'recipes' && !isResident && (
-        <InaraRecipesPanel onNotify={notify} />
-      )}
+      {data && tab === 'pantry' && <InaraPantryPanel isResident={isResident} onNotify={notify} />}
+
+      {data && tab === 'recipes' && !isResident && <InaraRecipesPanel onNotify={notify} />}
 
       {data && tab === 'chat' && !isResident && (
         <InaraChatPanel onNotify={notify} onDataChanged={() => void loadAll()} />
